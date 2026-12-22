@@ -13,9 +13,11 @@ import { sl } from 'date-fns/locale'
 
 interface NotificationBellProps {
   userId?: string | null
+  /** Page with the full list; differs between customers and partners */
+  allNotificationsHref?: string
 }
 
-export function NotificationBell({ userId }: NotificationBellProps) {
+export function NotificationBell({ userId, allNotificationsHref = '/obvestila' }: NotificationBellProps) {
   const { notifications, unreadCount, loading, markRead, markAllRead } = useNotifications()
 
   if (!userId) return null
@@ -120,7 +122,7 @@ export function NotificationBell({ userId }: NotificationBellProps) {
             size="sm"
             className="w-full text-xs text-slate-600 hover:text-slate-900"
             onClick={() => {
-              window.location.href = '/obvestila'
+              window.location.href = allNotificationsHref
             }}
           >
             Vsa obvestila

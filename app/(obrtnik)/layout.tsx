@@ -62,7 +62,7 @@ export default async function ObrtknikLayout({
         {/* Top Bar with Notification Bell & Availability Toggle */}
         <div className="flex items-center justify-between p-4 md:p-6 border-b md:border-b-0 gap-4">
           <AvailabilityToggle initialStatus={profile.is_available || false} obrtnikId={profile.id} />
-          <NotificationBellClient userId={user.id} />
+          <NotificationBellClient userId={user.id} allNotificationsHref="/partner-dashboard/notifications" />
         </div>
 
         <main className="flex-1 p-4 md:p-6 pb-24 md:pb-0">

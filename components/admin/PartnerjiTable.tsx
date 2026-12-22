@@ -60,7 +60,7 @@ export function PartnerjiTable({ partnerji, currentPage, totalPages }: Partnerji
   const openEditDialog = (partner: Partner) => {
     setEditBusinessName(partner.podjetje ?? partner.ime)
     setEditTelefon(partner.telefon ?? '')
-    setEditTier('start')
+    setEditTier(partner.subscriptionTier ?? 'start')
     setEditError(null)
     setEditSuccess(false)
     setEditDialog({ open: true, partner })
@@ -71,11 +71,13 @@ export function PartnerjiTable({ partnerji, currentPage, totalPages }: Partnerji
     setEditSaving(true)
     setEditError(null)
     setEditSuccess(false)
+    // Send the tier only when it was changed, so other edits cannot overwrite it
+    const tierChanged = editTier !== (editDialog.partner.subscriptionTier ?? 'start')
     try {
       const result = await updatePartner(editDialog.partner.id, {
         business_name: editBusinessName,
         telefon: editTelefon,
-        subscription_tier: editTier,
+        ...(tierChanged ? { subscription_tier: editTier } : {}),
       })
       if (!result.success) { setEditError(result.error ?? 'Napaka pri shranjevanju'); return }
       setEditSuccess(true)

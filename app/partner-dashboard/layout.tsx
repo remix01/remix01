@@ -46,7 +46,7 @@ export default async function PartnerDashboardLayout({ children }: { children: R
       />
       <main className="min-w-0 flex flex-1 flex-col overflow-y-auto pb-20 md:pb-0">
         <div className="flex items-center justify-end border-b px-4 py-2 lg:px-6">
-          <NotificationBellClient userId={user.id} />
+          <NotificationBellClient userId={user.id} allNotificationsHref="/partner-dashboard/notifications" />
         </div>
         {children}
       </main>
