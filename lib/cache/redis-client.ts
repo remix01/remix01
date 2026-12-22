@@ -34,7 +34,13 @@ export function getRedis(): Redis | null {
   }
 
   try {
-    _redis = new Redis({ url, token })
+    _redis = new Redis({
+      url,
+      token,
+      // The SDK default (5 retries, exponential backoff) stalls every caller for
+      // ~4s when Redis is unreachable. All callers degrade gracefully, so fail fast.
+      retry: { retries: 1, backoff: () => 100 },
+    })
     console.log('[Redis] Client initialized')
     return _redis
   } catch (err) {
