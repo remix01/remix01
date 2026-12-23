@@ -68,6 +68,8 @@ export async function requireAdmin(allowedRoles?: AdminRole[]): Promise<AdminCon
     .maybeSingle()
 
   if (adminByAuthUserIdError) {
+    // Fail closed, but keep a DB outage distinguishable from a real non-admin.
+    console.error('[admin-auth] admin_users lookup failed:', adminByAuthUserIdError)
     throw new AdminAuthError('FORBIDDEN')
   }
 

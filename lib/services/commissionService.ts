@@ -103,6 +103,11 @@ export const commissionService = {
           commission_id: commissionId,
           inquiry_id: commission.inquiry_id,
         },
+      }, {
+        // Overlapping runs of the same attempt must not pay twice (the cron lock
+        // is skipped when Redis is down). Scoped per attempt because Stripe
+        // replays a stored failure when a key is reused.
+        idempotencyKey: `commission-transfer-${commissionId}-${commission.transfer_attempts || 0}`,
       })
 
       // Update commission log with transfer info

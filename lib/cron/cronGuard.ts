@@ -113,7 +113,7 @@ export function withCronGuard(opts: CronGuardOptions, handler: Handler): Handler
           // Proceed unlocked so a Redis outage does not silently drop jobs.
           redisError = true
           acquired = null
-          cronLog('warn', jobName, 'lock_redis_error:proceeding_unlocked', { err: String(err) })
+          cronLog('warn', jobName, 'lock_redis_error:proceeding_unlocked', { err: describeError(err) })
         }
         if (!redisError && acquired === null) {
           // NX returned null → another instance holds the lock
@@ -148,6 +148,12 @@ export function withCronGuard(opts: CronGuardOptions, handler: Handler): Handler
       }
     }
   }
+}
+
+/** `fetch failed` hides the real reason (ENOTFOUND, ECONNREFUSED, ...) in `cause`. */
+function describeError(err: unknown): string {
+  const cause = err instanceof Error ? err.cause : undefined
+  return cause ? `${String(err)} (cause: ${String(cause)})` : String(err)
 }
 
 function cronLog(
