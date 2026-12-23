@@ -85,13 +85,13 @@ export async function collectBusinessMetrics(): Promise<MetricSample[]> {
   // ── AI usage ─────────────────────────────────────────────────────────────
   const { data: aiUsage } = await supabase
     .from('ai_usage_logs')
-    .select('tokens_used, cost_eur')
+    .select('tokens_input, tokens_output, cost_usd')
     .gte('created_at', h24ago)
 
-  const totalTokens = (aiUsage ?? []).reduce((sum: number, r: any) => sum + (r.tokens_used ?? 0), 0)
-  const totalCostEur = (aiUsage ?? []).reduce((sum: number, r: any) => sum + (r.cost_eur ?? 0), 0)
+  const totalTokens = (aiUsage ?? []).reduce((sum: number, r: any) => sum + (r.tokens_input ?? 0) + (r.tokens_output ?? 0), 0)
+  const totalCostUsd = (aiUsage ?? []).reduce((sum: number, r: any) => sum + Number(r.cost_usd ?? 0), 0)
   samples.push({ name: 'liftgo_ai_tokens_24h', value: totalTokens })
-  samples.push({ name: 'liftgo_ai_cost_eur_24h', value: Math.round(totalCostEur * 100) / 100 })
+  samples.push({ name: 'liftgo_ai_cost_usd_24h', value: Math.round(totalCostUsd * 100) / 100 })
 
   // ── Users & profiles ─────────────────────────────────────────────────────
   const { count: totalProfiles } = await supabase

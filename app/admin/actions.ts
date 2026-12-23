@@ -458,7 +458,7 @@ export async function getAdminOffers(
 
   let query = supabaseAdmin
     .from('ponudbe')
-    .select('id, status, created_at, povprasevanje_id, obrtnik_id, cena, price_estimate, message', { count: 'exact' })
+    .select('id, status, created_at, povprasevanje_id, obrtnik_id, price_estimate, message', { count: 'exact' })
 
   if (statusFilter !== 'vse') {
     query = query.eq('status', statusFilter)
@@ -497,7 +497,7 @@ export async function getAdminOffers(
     .map((row: any) => {
       const inquiry = inquiryMap[row.povprasevanje_id]
       const craftworker = craftworkerMap[row.obrtnik_id]
-      const amount = row.price_estimate ?? row.cena ?? null
+      const amount = row.price_estimate ?? null
 
       return {
         id: row.id,
