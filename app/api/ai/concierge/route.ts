@@ -1,13 +1,18 @@
+import { randomUUID } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { executeAgent, AgentAccessError, QuotaExceededError } from '@/lib/ai/orchestrator'
+import { AgentAccessError, QuotaExceededError } from '@/lib/ai/orchestrator'
 import { isAgentAccessible, type AIAgentType } from '@/lib/agents/ai-router'
 import { determineRouting } from '@/lib/ai/concierge-routing'
 import { detectLanguage } from '@/lib/ai/concierge-language'
 import type { ConciergeLanguage } from '@/lib/ai/concierge-types'
 import { buildCacheKey, getCachedResponse, setCachedResponse } from '@/lib/ai-cache'
 import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
+import { isFlagOn } from '@/lib/concierge/flags'
+import { logExplorationEvent } from '@/lib/concierge/trace'
+import { planAndMatch } from '@/lib/concierge/plan-and-match'
+import { runConciergeAgent } from '@/lib/concierge/run-agent'
 
 interface ConciergeRequest {
   message: string
@@ -177,8 +182,22 @@ export async function POST(req: NextRequest) {
     if (rateLimitResponse) return rateLimitResponse
 
     const language = detectLanguage(message, body.language || 'sl')
+
+    // Additive concierge layer: everything below is a no-op while its flag is off.
+    const requestId = randomUUID()
+    const plannerEnabled = isFlagOn('CONCIERGE_PLANNER_ENABLED')
+    const owner = user ? { user_id: user.id } : {}
+    const traceField = isFlagOn('CONCIERGE_TRACE_RESPONSE_ENABLED') ? { _trace: { requestId } } : {}
+    await logExplorationEvent(requestId, 'description_received', {
+      ...owner,
+      language,
+      messageLength: message.length,
+      hasImage: Boolean(body.imageUrl),
+    })
+
     const cacheUserScope = user?.id || 'anonymous'
-    const cacheKey = buildCacheKey(`concierge:${cacheUserScope}:${language}:${message}`)
+    // Separate key, so switching the planner off cannot serve its cached answers.
+    const cacheKey = buildCacheKey(`concierge:${plannerEnabled ? 'planner:' : ''}${cacheUserScope}:${language}:${message}`)
     const cached = await getCachedResponse(cacheKey)
     if (cached) {
       return NextResponse.json({
@@ -187,10 +206,12 @@ export async function POST(req: NextRequest) {
         cached: true,
         intent: 'cached',
         usedAgents: [],
+        ...traceField,
       })
     }
 
     const routing = determineRouting(message, Boolean(body.imageUrl))
+    await logExplorationEvent(requestId, 'category_detected', { ...owner, intent: routing.intent })
 
     if (!user) {
       return NextResponse.json({
@@ -199,18 +220,26 @@ export async function POST(req: NextRequest) {
         intent: routing.intent,
         usedAgents: [],
         canSubmitInquiry: true,
+        ...traceField,
       })
     }
 
     const [userContext, tier, role] = await Promise.all([getUserContext(user.id), getTier(user.id), getUserRole(user.id)])
     const allowedAgents = filterAgentsByTier(routing.requiredAgents, tier)
-    const fallbackAgents: AIAgentType[] =
+    let fallbackAgents: AIAgentType[] =
       allowedAgents.length > 0 ? allowedAgents : (['work_description'] as AIAgentType[])
 
-    const results = await Promise.all(
+    // null means "answer with the existing logic below".
+    const plannedReply =
+      plannerEnabled && role !== 'obrtnik' && !body.imageUrl
+        ? await planAndMatch(message, { requestId, userId: user.id, language, city: body.location?.city })
+        : null
+    if (plannedReply) fallbackAgents = ['work_description']
+
+    const results = plannedReply ? [{ agentType: fallbackAgents[0], response: plannedReply }] : await Promise.all(
       fallbackAgents.map(async (agentType) => {
         try {
-          const response = await executeAgent({
+          const response = await runConciergeAgent({
             userId: user.id,
             agentType,
             userMessage: message,
@@ -239,6 +268,12 @@ export async function POST(req: NextRequest) {
       proactiveSuggestion,
     })
 
+    await logExplorationEvent(requestId, 'recommendation_generated', {
+      ...owner,
+      source: plannedReply ? 'planner' : 'agents',
+      usedAgents: fallbackAgents,
+    })
+
     await setCachedResponse(cacheKey, finalMessage)
 
     return NextResponse.json({
@@ -248,6 +283,7 @@ export async function POST(req: NextRequest) {
       usedAgents: fallbackAgents,
       canSubmitInquiry: true,
       topCategories: userContext.topCategories,
+      ...traceField,
     })
   } catch (error) {
     console.error('[ai/concierge] POST error:', error)

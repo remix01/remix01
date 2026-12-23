@@ -1,0 +1,94 @@
+/** Both inquiry routes hold back craftsman messages only while approval is on. */
+const inserts: Array<{ table: string; row: any }> = []
+const push = jest.fn(async () => {})
+const enqueue = jest.fn(async (..._args: any[]) => {})
+const send = jest.fn(async (..._args: any[]) => ({ data: { id: 'mail' }, error: null }))
+
+jest.mock('@/lib/supabase-admin', () => {
+  const from = (table: string) => {
+    let inserting = false
+    const list = table === 'obrtnik_profiles' ? [{ id: 'm1' }] : table === 'profiles' ? [{ id: 'm1', email: 'mojster@example.com' }] : []
+    const one = () => ({
+      data: table === 'categories' ? { id: 'c1' } : inserting ? { id: 'p1', narocnik_id: 'u1', title: 'Popravilo', status: 'odprto' } : null,
+      error: null,
+    })
+    const query: any = new Proxy({}, {
+      get(_t, prop) {
+        if (prop === 'then') return (resolve: (v: unknown) => void) => resolve({ data: list, error: null })
+        if (prop === 'single' || prop === 'maybeSingle') return async () => one()
+        if (prop === 'insert') return (row: unknown) => { inserting = true; inserts.push({ table, row }); return query }
+        return () => query
+      },
+    })
+    return query
+  }
+  return { supabaseAdmin: { from } }
+})
+jest.mock('@/lib/supabase/server', () => ({
+  createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: 'u1' } }, error: null }) } }),
+}))
+jest.mock('@/lib/csrf/with-csrf', () => ({ withCsrf: (h: unknown) => h }))
+jest.mock('@/lib/rate-limit/with-rate-limit', () => ({ withRateLimit: (_l: unknown, h: unknown) => h }))
+jest.mock('@/lib/rate-limit/limiters', () => ({ inquiryLimiter: {} }))
+jest.mock('@/lib/dal/categories', () => ({ getOrCreateCategory: async () => 'c1' }))
+jest.mock('@/lib/dal/locations', () => ({ getOrCreateLocation: async (c: string) => c }))
+jest.mock('@/lib/google/geocoding', () => ({ geocodeLocation: async () => null }))
+jest.mock('@/lib/push-notifications', () => ({ sendPushToObrtnikiByCategory: () => push() }))
+jest.mock('@/lib/notifications', () => ({ sendNotification: async () => {} }))
+jest.mock('@/lib/jobs/queue', () => ({ enqueue: (...a: any[]) => enqueue(...a) }))
+jest.mock('@/lib/analytics/funnel', () => ({ trackFunnelEvent: () => {}, FUNNEL_EVENTS: {} }))
+jest.mock('@/lib/email/email-logs', () => ({ writeEmailLog: async () => {} }))
+jest.mock('@/lib/resend', () => ({
+  getResendClient: () => ({ emails: { send: (...a: any[]) => send(...a) } }),
+  getDefaultFrom: () => 'x@example.com',
+  resolveEmailRecipients: (to: string) => ({ to }),
+}))
+jest.mock('@/lib/email/security', () => ({
+  ...jest.requireActual('@/lib/email/security'),
+  checkEmailRateLimit: async () => ({ allowed: true }),
+}))
+
+import { NextRequest } from 'next/server'
+import { POST as authenticated } from '@/app/api/povprasevanje/route'
+import { POST as guest } from '@/app/api/povprasevanje/public/route'
+
+const submit = async (handler: any) => {
+  const res = await handler(new NextRequest('http://localhost/api/povprasevanje', {
+    method: 'POST',
+    // jest workers lose crypto.randomUUID (jest.config.cjs globals), which the guest route uses without this header
+    headers: { 'x-vercel-id': 'test' },
+    body: JSON.stringify({ storitev: 'Vodovod', lokacija: 'Ljubljana', opis: 'Popravilo pipe v kopalnici', stranka_email: 'stranka@example.com', stranka_telefon: '040111222' }),
+  }))
+  await new Promise((r) => setTimeout(r, 20)) // let fire-and-forget sends run
+  return res
+}
+const toCraftsman = () =>
+  [...send.mock.calls, ...enqueue.mock.calls.map((c) => [c[1]])].filter(([m]) => m?.to === 'mojster@example.com')
+const inquiryRow = () => inserts.find((i) => i.table === 'povprasevanja')!.row
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  inserts.length = 0
+  jest.spyOn(console, 'log').mockImplementation(() => {})
+})
+afterEach(() => {
+  delete process.env.CONCIERGE_APPROVAL_ENABLED
+  jest.restoreAllMocks()
+})
+
+describe.each([['authenticated', authenticated], ['guest', guest]])('%s inquiry', (_name, handler) => {
+  it('flag off: sends as before and does not mention approval_state', async () => {
+    expect((await submit(handler)).status).toBeLessThan(300)
+    expect(inquiryRow()).not.toHaveProperty('approval_state')
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(toCraftsman().length).toBeGreaterThan(0)
+  })
+
+  it('flag on: saves as pending and contacts no craftsman', async () => {
+    process.env.CONCIERGE_APPROVAL_ENABLED = 'true'
+    expect((await submit(handler)).status).toBeLessThan(300)
+    expect(inquiryRow().approval_state).toBe('pending')
+    expect(push).not.toHaveBeenCalled()
+    expect(toCraftsman()).toEqual([])
+  })
+})
