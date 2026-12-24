@@ -2,7 +2,34 @@
 
 Review date: 24 December 2026 · Branch: `claude/modest-clarke-zqk09e` · Live application: `889cfde`
 
-## Decision
+## Status update – 24 December 2026, 22:15 UTC
+
+**The six migrations are already in production.** Pull request #818 was merged into `main` at 21:45:52 UTC. The Supabase integration then applied them by itself and reported success at 21:46:36. This is the risk described as B2. The assessment below was written before that and is kept as the record.
+
+Result of the read-only preflight from section 6, run after the fact:
+
+| Check | Expected before migration | Found |
+|---|---|---|
+| Latest migration | `20261224081729` | `20261224130400` – all six recorded |
+| Nightly `escrow-auto-release` job | Present | **Removed** |
+| Escrow, holds, disputes, commissions | 0 rows | 0 rows |
+| Offers with an unknown status | None | None |
+| Tables with another owner | None | None |
+| `referrals` exists | Yes | Yes |
+
+**The new application is not live.** Vercel blocked the production deployment of `3b764bc`, pointing to its verified-commits rule; GitHub reports that commit as unverified. The old application (`889cfde`) therefore runs on the new schema, the interim state described in section 1. No runtime errors were logged from the merge until 22:13 UTC, and the main pages respond.
+
+**The blocked version still contains the seven-day automatic release.** The fix was committed after #818 was merged. Do not force that deployment; release the version with the fix.
+
+Next steps, in this order:
+
+1. Merge the escrow fix into `main` with a merge method that gives a verified commit ("Squash and merge" or "Create a merge commit" on GitHub, not "Rebase and merge"). This also releases the application.
+2. Check the release, then continue with steps 5 and 6 of the execution order in section 6.
+3. Still confirm the backup (B1). The rollback script applies only while no new data has been stored.
+
+---
+
+## Decision (before the merge)
 
 **NO-GO today.** The SQL itself is ready; the conditions around it are not.
 
