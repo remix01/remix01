@@ -6,6 +6,8 @@
    `supabase_migrations.schema_migrations`, z istimi verzijami in vsebino.
 2. **Čakajoče migracije** – novejše datoteke, ki v produkciji še niso uvedene.
 
+`rollback/` vsebuje skripte za povrnitev; zaženejo se samo ročno in z odobritvijo.
+
 `migrations_legacy/` je arhiv starih datotek. Nekatere so bile v produkciji uvedene pod
 drugo verzijo, nekatere ročno, nekatere nikoli. **Ne zaganjajte jih** – več jih ima
 ohlapnejše pravice od sedanjih.
@@ -20,7 +22,7 @@ ohlapnejše pravice od sedanjih.
 | `20261224130200_commission_logs_missing_columns` | pred objavo | Manjkajoča commission migracija |
 | `20261224130300_escrow_alignment` | pred objavo | Escrow stolpci, omejitve in pravice; ukine nočni SQL posel, ki je sredstva označil kot izplačana brez Stripa |
 | `20261224130400_missing_application_objects` | pred objavo | Tabele in stolpci, ki jih aplikacija že uporablja |
-| `20261224190000_restrict_craftsman_columns` | **šele po objavi nove različice** | Skrije kontaktne in plačilne podatke izvajalcev. Stara različica bere `select('*')` in bi prenehala delovati. |
+| `migrations_after_release/20261224190000_restrict_craftsman_columns` | **šele po objavi nove različice** | Skrije kontaktne in plačilne podatke izvajalcev. Stara različica bere `select('*')` in bi prenehala delovati. |
 
 Po uvedbi vrstico iz tabele izbrišite.
 
@@ -28,7 +30,9 @@ Po uvedbi vrstico iz tabele izbrišite.
 
 - Nova sprememba = nova datoteka `YYYYMMDDHHMMSS_opis.sql`. Uvedenih datotek ne spreminjamo.
 - V Supabase SQL urejevalniku sheme ne spreminjamo ročno.
-- Uvedba: `supabase db push`. Dokler nova različica aplikacije ni objavljena, `20261224190000` začasno umaknite iz mape, sicer se uvede skupaj z drugimi.
+- **Objava v `main` je hkrati uvedba migracij.** Supabase integracija z GitHubom ob objavi v `main` uvede vse
+  čakajoče datoteke iz `migrations/`. Zato so migracije, ki morajo počakati na aplikacijo, v
+  `migrations_after_release/`; v `migrations/` jih prestavite šele, ko nova različica teče.
   Če migracijo uvedete z orodjem, ki ji dodeli svojo verzijo (npr. MCP `apply_migration`), datoteko
   preimenujte v verzijo iz `supabase migration list`.
 - Nova tabela: vklopite RLS in izrecno odvzemite pravice `anon` in `authenticated`; privzeto jih Supabase dodeli obema.
