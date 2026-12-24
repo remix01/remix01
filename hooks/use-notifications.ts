@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 
 export interface Notification {
@@ -18,6 +18,15 @@ export function useNotifications() {
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(true)
+  // Reads already reflected in unreadCount. Marking a notification as read is
+  // reported twice (PATCH response and realtime UPDATE) but must count once.
+  const countedReads = useRef(new Set<string>())
+
+  const countRead = useCallback((notificationId: string) => {
+    if (countedReads.current.has(notificationId)) return
+    countedReads.current.add(notificationId)
+    setUnreadCount(prev => Math.max(0, prev - 1))
+  }, [])
 
   // Fetch notifications from API
   const fetchNotifications = useCallback(async () => {
@@ -28,6 +37,9 @@ export function useNotifications() {
       const result = await response.json()
       if (result.success) {
         setNotifications(result.data.notifications)
+        for (const n of result.data.notifications as Notification[]) {
+          if (n.read) countedReads.current.add(n.id)
+        }
         setUnreadCount(result.data.unreadCount)
       }
     } catch (error) {
@@ -50,12 +62,12 @@ export function useNotifications() {
             n.id === notificationId ? { ...n, read: true } : n
           )
         )
-        setUnreadCount(prev => Math.max(0, prev - 1))
+        countRead(notificationId)
       }
     } catch (error) {
       console.error('[useNotifications] Mark read error:', error)
     }
-  }, [])
+  }, [countRead])
 
   // Mark all notifications as read
   const markAllRead = useCallback(async () => {
@@ -127,7 +139,7 @@ export function useNotifications() {
             
             // Recalculate unread count
             if ((payload.new as Notification).read) {
-              setUnreadCount(prev => Math.max(0, prev - 1))
+              countRead(payload.new.id)
             }
           }
         )
@@ -143,7 +155,7 @@ export function useNotifications() {
     return () => {
       mounted = false
     }
-  }, [fetchNotifications])
+  }, [fetchNotifications, countRead])
 
   return {
     notifications,

@@ -17,6 +17,7 @@ export type Partner = {
   tip: string
   email: string
   telefon?: string
+  subscriptionTier?: string | null
   createdAt: Date
   status: 'PENDING' | 'AKTIVEN' | 'SUSPENDIRAN' | 'ZAVRNJEN'
   ocena: number

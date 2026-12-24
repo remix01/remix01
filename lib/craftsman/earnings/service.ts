@@ -56,8 +56,8 @@ export const earningsService = {
 
     const { data: payouts, error: payoutsError } = await supabase
       .from('payouts')
-      .select('id, created_at, amount_eur, ponudba_id')
-      .eq('obrtnik_id', partner.id)
+      .select('id, created_at, amount_eur:amount, ponudba_id:offer_id')
+      .eq('craftsman_id', partner.id)
       .order('created_at', { ascending: false })
       .limit(10)
       .returns<PayoutRow[]>()
