@@ -1,5 +1,6 @@
 // Data Access Layer - Obrtnik Profiles
 import { createClient } from '@/lib/supabase/server'
+import { supabaseAdmin } from '@/lib/supabase-admin'
 
 export interface ObrtnikiFilter {
   minRating?: number
@@ -32,8 +33,6 @@ export interface ObrtnikiPublic {
   created_at: string
   profiles: {
     id: string
-    email: string
-    phone: string | null
     full_name: string
     location_city: string | null
     location_region: string | null
@@ -47,7 +46,7 @@ export interface ObrtnikiPublic {
 export async function listVerifiedObrtniki(
   filters?: ObrtnikiFilter
 ): Promise<ObrtnikiPublic[]> {
-  const supabase = await createClient()
+  const supabase = supabaseAdmin
 
   let query = supabase
     .from('obrtnik_profiles')
@@ -66,8 +65,6 @@ export async function listVerifiedObrtniki(
        created_at,
        profiles!inner(
          id,
-         email,
-         phone,
          full_name,
          location_city,
          location_region
@@ -151,7 +148,7 @@ export async function listVerifiedObrtniki(
  * Get single obrtnik_profile by ID
  */
 export async function getObrtnikiById(id: string): Promise<ObrtnikiPublic | null> {
-  const supabase = await createClient()
+  const supabase = supabaseAdmin
 
   const { data, error } = await supabase
     .from('obrtnik_profiles')
@@ -159,7 +156,8 @@ export async function getObrtnikiById(id: string): Promise<ObrtnikiPublic | null
       `id, business_name, description, tagline, is_verified, avg_rating,
        total_reviews, is_available, subscription_tier, hourly_rate,
        years_experience, created_at,
-       profiles!inner(*),
+       website_url, facebook_url, instagram_url,
+       profiles!inner(id, full_name, location_city, location_region),
        obrtnik_categories(categories(name, slug, icon_name))`
     )
     .eq('id', id)
@@ -198,7 +196,7 @@ export async function getActiveSpecialnosti(): Promise<Array<{ name: string; slu
  * Get unique cities from verified obrtnik profiles
  */
 export async function getActiveLokacije(): Promise<string[]> {
-  const supabase = await createClient()
+  const supabase = supabaseAdmin
   const { data, error } = await supabase
     .from('obrtnik_profiles')
     .select('profiles!inner(location_city)')

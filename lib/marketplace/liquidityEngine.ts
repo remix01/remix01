@@ -16,6 +16,7 @@ import { taskOrchestrator } from '@/lib/services/taskOrchestrator'
 import { workerBroadcast } from './workerBroadcast'
 import { instantOffer } from './instantOffer'
 import { createAdminClient } from '@/lib/supabase/server'
+import { sendNotification } from '@/lib/notifications'
 
 function slaHoursForUrgency(urgency: string | null): number {
   switch (urgency) {
@@ -32,9 +33,9 @@ export const liquidityEngine = {
    */
   async onNewRequest(
     requestId: string,
-    lat: number,
-    lng: number,
-    categoryId: string,
+    lat: number | null | undefined,
+    lng: number | null | undefined,
+    categoryId: string | null | undefined,
     userId: string
   ): Promise<{ success: boolean }> {
     try {
@@ -63,16 +64,17 @@ export const liquidityEngine = {
           .eq('povprasevanje_id', requestId)
           .maybeSingle()
 
-        if (!existing) {
-          await (supabaseRetry as any).from('lead_retry_queue').insert({
+        if (!existing && categoryId) {
+          const { error: retryError } = await (supabaseRetry as any).from('lead_retry_queue').insert({
             povprasevanje_id: requestId,
-            lat,
-            lng,
+            lat: matchResult.location?.lat ?? null,
+            lng: matchResult.location?.lng ?? null,
             category_id: categoryId,
             user_id: userId,
             next_retry_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
             last_error: matchResult.error ?? 'no_matches',
-          }).catch((e: any) => console.error('[LiquidityEngine] Failed to enqueue retry:', String(e)))
+          })
+          if (retryError) console.error('[LiquidityEngine] Failed to enqueue retry:', retryError.message)
         }
 
         // P2 fix: leave task in current state ('new'), not 'matched' — no match happened
@@ -90,7 +92,8 @@ export const liquidityEngine = {
 
       // 2. Persist lead_assignments for all matches (rank 1 = active, rest = skipped until escalated)
       const fallbackFlags = (matchResult as any).fallbackSteps ?? []
-      await this.createLeadAssignments(requestId, matchResult.matches, urgency, fallbackFlags, 'system')
+      const assigned = await this.createLeadAssignments(requestId, matchResult.matches, urgency, fallbackFlags, 'system')
+      if (!assigned) return { success: false }
 
       // 3. Try instant offer for rank-1 (PRO+ only)
       const rank1 = matchResult.matches[0]
@@ -100,11 +103,17 @@ export const liquidityEngine = {
       await workerBroadcast.notifyMatched(requestId, [rank1.partnerId])
 
       // 5. Update task status to 'matched'
-      await taskOrchestrator.updateTaskStatus(requestId, 'matched', {
-        matchCount: matchResult.matches.length,
-        topPartnerId: rank1.partnerId,
-        topScore: rank1.score,
-      })
+      // requestId is a povpraševanje; only the older flow also has a task for it.
+      // The leads are already saved, so this must not turn into a retry.
+      try {
+        await taskOrchestrator.updateTaskStatus(requestId, 'matched', {
+          matchCount: matchResult.matches.length,
+          topPartnerId: rank1.partnerId,
+          topScore: rank1.score,
+        })
+      } catch (error) {
+        console.warn('[LiquidityEngine] Task status not updated (non-fatal):', String(error))
+      }
 
       console.log(JSON.stringify({
         level: 'info',
@@ -139,7 +148,7 @@ export const liquidityEngine = {
     urgency?: string | null,
     fallbackFlags: string[] = [],
     assignedBy = 'system',
-  ): Promise<void> {
+  ): Promise<boolean> {
     const supabase = createAdminClient()
     const slaHours = slaHoursForUrgency(urgency ?? null)
     const expiresAt = new Date(Date.now() + slaHours * 60 * 60 * 1000).toISOString()
@@ -157,8 +166,10 @@ export const liquidityEngine = {
 
     const { error } = await supabase.from('lead_assignments' as any).insert(rows)
     if (error) {
+      // 23505: a parallel run already assigned this request
+      if (error.code === '23505') return true
       console.error('[LiquidityEngine] Failed to insert lead_assignments:', error.message)
-      return
+      return false
     }
 
     // Increment active_lead_count + daily_leads_today + last_lead_assigned_at for rank-1
@@ -166,8 +177,8 @@ export const liquidityEngine = {
       const rank1PartnerId = (matches as any[])[0].partnerId
       await (supabase as any).rpc('increment_active_leads', { p_obrtnik_id: rank1PartnerId })
       // P1 fix: also update daily counter so daily_lead_limit filter is effective
-      await (supabase as any).rpc('increment_daily_leads', { p_obrtnik_id: rank1PartnerId })
-        .catch((e: any) => console.warn('[LiquidityEngine] increment_daily_leads failed (non-fatal):', String(e)))
+      const { error: dailyError } = await (supabase as any).rpc('increment_daily_leads', { p_obrtnik_id: rank1PartnerId })
+      if (dailyError) console.warn('[LiquidityEngine] increment_daily_leads failed (non-fatal):', dailyError.message)
       // Notify PRO+ partners assigned via fallback step 3 (Rec 1)
       const overCapMatches = (matches as any[]).filter((m: any) =>
         fallbackFlags.includes('ignore_lead_cap_premium') &&
@@ -175,17 +186,17 @@ export const liquidityEngine = {
         (m.subscriptionTier?.toLowerCase() === 'pro' || m.subscriptionTier?.toLowerCase() === 'elite' || m.subscriptionTier?.toLowerCase() === 'enterprise')
       )
       for (const m of overCapMatches) {
-        await (supabase as any).from('notifications').insert({
-          user_id: m.partnerId,
+        await sendNotification({
+          userId: m.partnerId,
           type: 'lead_escalation',
           title: 'Dodeljeni ste bili zunaj rednega procesa',
-          body: 'Prejeli ste lead izven vaše normalne kapacitete. Prosimo potrdite ali zavrnite v roku 1 ure.',
+          message: 'Prejeli ste lead izven vaše normalne kapacitete. Prosimo potrdite ali zavrnite v roku 1 ure.',
           link: '/partner-dashboard/povprasevanja',
           metadata: { povprasevanje_id: requestId, fallback_reason: 'lead_cap_skip' },
-          read: false,
-        }).catch((e: any) => console.warn('[LiquidityEngine] fallback notify failed:', String(e)))
+        })
       }
     }
+    return true
   },
 
   /**
@@ -254,24 +265,6 @@ export const liquidityEngine = {
       }))
     } catch (error) {
       console.error('[LiquidityEngine] escalateLead error:', String(error))
-    }
-  },
-
-  /**
-   * Expand search radius when initial matching fails (future: re-run with larger bounds).
-   */
-  async expandSearchRadius(
-    requestId: string,
-    lat: number,
-    lng: number,
-    categoryId: string,
-    userId: string,
-    currentRadius: number = 40
-  ): Promise<void> {
-    const expandedRadius = currentRadius < 75 ? 75 : 150
-    console.warn(`[LiquidityEngine] Expanding radius: ${currentRadius}km → ${expandedRadius}km for ${requestId}`)
-    if (expandedRadius > 150) {
-      console.warn('[LiquidityEngine] Max radius exceeded — admin notification needed')
     }
   },
 }

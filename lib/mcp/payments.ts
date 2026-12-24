@@ -1,5 +1,6 @@
 import Stripe from 'stripe'
 import { createClient } from '@/lib/supabase/server'
+import { supabaseAdmin } from '@/lib/supabase-admin'
 
 // Lazy-initialize to avoid crash during build when STRIPE_SECRET_KEY is absent
 let _stripe: Stripe | null = null
@@ -76,12 +77,13 @@ export async function createObrtnikStripeAccount(params: {
       },
     })
 
-    // Save account ID to obrtnik_profiles
-    const supabase = await createClient()
-    await supabase
+    // stripe_account_id is a server-only column
+    const { error: saveError } = await supabaseAdmin
       .from('obrtnik_profiles')
       .update({ stripe_account_id: account.id } as any)
       .eq('id', params.obrtknikId)
+
+    if (saveError) throw new Error(saveError.message)
 
     return { accountId: account.id }
   } catch (error) {

@@ -1,6 +1,7 @@
 import { isStructuredError } from '@/lib/utils/error'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { supabaseAdmin } from '@/lib/supabase-admin'
 import { matchObrtnikiForPovprasevanje } from '@/lib/agent/liftgo-agent'
 import { runRouteGuardrails } from '@/lib/agents/guardrails-access'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
@@ -59,7 +60,8 @@ export async function POST(request: NextRequest) {
     }
 
     // 5. Save results to Supabase
-    const { error: insertError } = await supabase
+    // (only the service role may write agent_matches)
+    const { error: insertError } = await supabaseAdmin
       .from('agent_matches' as any)
       .insert({
         povprasevanje_id: povprasevanjeId,

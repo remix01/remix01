@@ -69,7 +69,7 @@ describe('centralized notification gateway', () => {
 
   // --- payload structure preserved ---
 
-  it('populates both message/body and link/action_url for backwards compat', async () => {
+  it('writes only columns that exist in the notifications table', async () => {
     await sendNotification({
       userId: 'u1',
       type: 'nova_ponudba',
@@ -82,9 +82,9 @@ describe('centralized notification gateway', () => {
     const row = insertMock.mock.calls[0][0]
     expect(row.message).toBe('Hello')
     expect(row.body).toBe('Hello')
-    expect(row.link).toBe('/path')
+    expect(row).not.toHaveProperty('link')
     expect(row.action_url).toBe('/path')
-    expect(row.metadata).toEqual({ key: 'val' })
+    expect(row).not.toHaveProperty('metadata')
     expect(row.data).toEqual({ key: 'val' })
     expect(row.read).toBe(false)
   })
@@ -159,7 +159,7 @@ describe('centralized notification gateway', () => {
       userId: 'u-push',
       title: 'Nova',
       body: 'Dobili ste ponudbo',
-      data: { url: '/narocnik/povprasevanja/1' },
+      data: { link: '/narocnik/povprasevanja/1' },
     })
   })
 

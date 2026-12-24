@@ -1,13 +1,18 @@
 import { awardReferralBonus } from '@/lib/referral/referralService'
 import { NextRequest, NextResponse } from 'next/server'
-import { createAdminClient } from '@/lib/supabase/server'
 
 /**
  * Job completion webhook - award referral bonuses
  * POST /api/webhooks/job-completed
- * Called when a job/task is marked as completed
+ * Called by our own backend when a job/task is marked as completed.
+ * It grants credit, so it needs the shared secret: Authorization: Bearer CRON_SECRET
  */
 export async function POST(request: NextRequest) {
+  const secret = process.env.CRON_SECRET
+  if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
   try {
     const { partnerId, jobId } = await request.json()
     

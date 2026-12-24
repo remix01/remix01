@@ -1,5 +1,6 @@
 // Data Access Layer - Jobs (Povprasevanja)
 import { createClient } from '@/lib/supabase/server'
+import { CRAFTSMAN_PUBLIC_COLUMNS, CRAFTSMAN_CONTACT_PROFILE_COLUMNS } from '@/lib/dal/craftsman-columns'
 import type { 
   Povprasevanje,
   Ponudba
@@ -21,8 +22,8 @@ export async function getPublicPovprasevanjeDetail(id: string): Promise<Povprase
       ponudbe(
         *,
         obrtnik:obrtnik_profiles(
-          *,
-          profile:profiles(*)
+          ${CRAFTSMAN_PUBLIC_COLUMNS},
+          profile:profiles(${CRAFTSMAN_CONTACT_PROFILE_COLUMNS})
         )
       )
     `)
@@ -52,8 +53,8 @@ export async function getJobOffers(povprasevanjeId: string): Promise<Ponudba[]> 
     .select(`
       *,
       obrtnik:obrtnik_profiles(
-        *,
-        profile:profiles(*)
+        ${CRAFTSMAN_PUBLIC_COLUMNS},
+        profile:profiles(${CRAFTSMAN_CONTACT_PROFILE_COLUMNS})
       ),
       povprasevanje:povprasevanja(*),
       ocena:ocene(*)

@@ -165,11 +165,34 @@ export async function updatePonudbaAction(
       return { success: false, error: 'Nimate dostopa do te ponudbe' }
     }
 
-    if (existing.status === 'sprejeta') {
-      return { success: false, error: 'Sprejete ponudbe ni mogoče urejati' }
+    if (existing.status !== 'poslana' && existing.status !== 'draft') {
+      return { success: false, error: 'Zaključene ponudbe ni mogoče urejati' }
     }
 
-    const result = await updatePonudba(ponudbaId, updates)
+    // Server action arguments come from the browser: pass on only the editable fields
+    const payload: { message?: string; price_estimate?: number; available_date?: string | null } = {}
+    if (updates?.message !== undefined) {
+      const message = typeof updates.message === 'string' ? updates.message.trim() : ''
+      if (!message || message.length > 2000) {
+        return { success: false, error: 'Sporočilo mora imeti od 1 do 2000 znakov' }
+      }
+      payload.message = message
+    }
+    if (updates?.price_estimate !== undefined) {
+      const price = Number(updates.price_estimate)
+      if (!Number.isFinite(price) || price <= 0) {
+        return { success: false, error: 'Cena mora biti večja od 0' }
+      }
+      payload.price_estimate = price
+    }
+    if (updates?.available_date !== undefined) {
+      payload.available_date = updates.available_date || null
+    }
+    if (Object.keys(payload).length === 0) {
+      return { success: false, error: 'Ni sprememb za shranjevanje' }
+    }
+
+    const result = await updatePonudba(ponudbaId, payload as any)
     if (!result) return { success: false, error: 'Napaka pri urejanju ponudbe' }
 
     revalidatePath('/partner-dashboard')

@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/select'
 import { Copy, Send, Edit2, Check, Camera } from 'lucide-react'
 import { TierGate } from '@/components/partner/tier-gate'
+import { CRAFTSMAN_PUBLIC_COLUMNS } from '@/lib/dal/craftsman-columns'
 
 const CATEGORIES = [
   'Gradnja & adaptacije',
@@ -79,7 +80,7 @@ export default function OfferGeneratorPage() {
 
         const { data: partnerData } = await supabase
           .from('obrtnik_profiles')
-          .select('*')
+          .select(CRAFTSMAN_PUBLIC_COLUMNS)
           .eq('id', user.id)
           .maybeSingle()
 

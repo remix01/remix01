@@ -109,7 +109,7 @@ async function _handler(request: NextRequest) {
         .select('id')
         .eq('user_id', p.narocnik_id)
         .eq('type', 'izbira_ponudbe_reminder')
-        .contains('metadata', { dedupe_key: dedupeKey })
+        .contains('data', { dedupe_key: dedupeKey })
         .limit(1)
 
       if (existing?.length) continue
@@ -122,9 +122,9 @@ async function _handler(request: NextRequest) {
         title: '⏰ Čas za izbiro ponudbe',
         body: `Za povpraševanje "${p.title}" ste prejeli ${offerCount} ponudb. Izberite najprimernejšo.`,
         message: `Za povpraševanje "${p.title}" ste prejeli ${offerCount} ponudb. Izberite najprimernejšo.`,
-        link: `/povprasevanja/${p.id}`,
+        action_url: `/povprasevanja/${p.id}`,
         read: false,
-        metadata: { povprasevanje_id: p.id, offer_count: offerCount, dedupe_key: dedupeKey, reminder_window_days: 7 },
+        data: { povprasevanje_id: p.id, offer_count: offerCount, dedupe_key: dedupeKey, reminder_window_days: 7 },
       }, 'api.cron.notification-sweep.reminder')
         reminders++
       } catch (error: any) {
