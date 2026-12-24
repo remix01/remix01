@@ -6,6 +6,7 @@ import { getAdminInquiryFormOptions, getAdminPovprasevanja } from '@/app/admin/a
 
 const statusColors: Record<string, string> = {
   odprto: 'bg-green-100 text-green-800',
+  dodeljeno: 'bg-indigo-100 text-indigo-800',
   v_teku: 'bg-blue-100 text-blue-800',
   zakljuceno: 'bg-gray-100 text-gray-800',
   preklicano: 'bg-red-100 text-red-800',
@@ -74,6 +75,7 @@ export default async function PovprasevanjaPage({ searchParams }: PageProps) {
           >
             <option value="vse">Vsi statusi</option>
             <option value="odprto">Odprto</option>
+            <option value="dodeljeno">Dodeljeno</option>
             <option value="v_teku">V teku</option>
             <option value="zakljuceno">Zaključeno</option>
             <option value="preklicano">Preklicano</option>

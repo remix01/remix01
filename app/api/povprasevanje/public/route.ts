@@ -648,9 +648,9 @@ export async function POST(request: NextRequest) {
           try {
             const { data: obrtniks } = await supabaseAdmin
               .from('obrtnik_profiles')
-              .select('id')
+              .select('id, obrtnik_categories!inner(category_id)')
               .eq('is_verified', true)
-              .contains('service_category_ids', [category_id])
+              .eq('obrtnik_categories.category_id', category_id)
               .limit(50)
 
             if (!obrtniks?.length) return

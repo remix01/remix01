@@ -8,6 +8,13 @@ describe('marketplace status transitions', () => {
     expect(() => assertPovprasevanjeTransition('v_izvedbi', 'sporno')).not.toThrow()
   })
 
+  test('accepting an offer moves an open or direct request to v_teku', () => {
+    expect(canTransitionPovprasevanje('odprto', 'v_teku')).toBe(true)
+    expect(canTransitionPovprasevanje('dodeljeno', 'v_teku')).toBe(true)
+    expect(canTransitionPovprasevanje('v_teku', 'zakljuceno')).toBe(true)
+    expect(canTransitionPovprasevanje('v_teku', 'preklicano')).toBe(false)
+  })
+
   test('blocks invalid povprasevanje transitions', () => {
     expect(canTransitionPovprasevanje('odprto', 'zakljuceno')).toBe(false)
     expect(() => assertPovprasevanjeTransition('odprto', 'zakljuceno')).toThrow('Neveljaven prehod statusa.')

@@ -9,6 +9,15 @@ import { createPonudba } from '@/lib/dal/ponudbe'
 import { ServiceError } from './serviceError'
 import type { PonudbaInsert } from '@/types/marketplace'
 
+/** Open requests take offers from anyone; a direct request only from its craftsman. */
+function acceptsOffers(
+  request: { status: string; obrtnik_id: string | null },
+  obrtnikId: string
+): boolean {
+  if (request.status === 'dodeljeno') return request.obrtnik_id === obrtnikId
+  return ['odprto', 'new', 'matched'].includes(request.status)
+}
+
 export const offerService = {
   /**
    * Get offers for authenticated user
@@ -110,7 +119,7 @@ export const offerService = {
     // Verify the request exists and is open for offers
     const { data: inquiry } = await supabaseAdmin
       .from('povprasevanja')
-      .select('id, status')
+      .select('id, status, obrtnik_id')
       .eq('id', data.request_id)
       .maybeSingle()
 
@@ -122,7 +131,7 @@ export const offerService = {
       )
     }
 
-    if (!['odprto', 'new', 'matched'].includes(inquiry.status)) {
+    if (!acceptsOffers(inquiry, data.partner_id)) {
       throw new ServiceError(
         'Povpraševanje ne sprejema več ponudb',
         'VALIDATION',
@@ -193,7 +202,7 @@ export const offerService = {
     // Verify povprasevanje exists and allows new offers
     const { data: pov } = await supabaseAdmin
       .from('povprasevanja')
-      .select('id, status')
+      .select('id, status, obrtnik_id')
       .eq('id', data.povprasevanje_id)
       .maybeSingle()
 
@@ -205,7 +214,7 @@ export const offerService = {
       )
     }
 
-    if (!['odprto', 'new', 'matched'].includes(pov.status)) {
+    if (!acceptsOffers(pov, userId)) {
       throw new ServiceError(
         'Povpraševanje ne sprejema več ponudb',
         'VALIDATION',

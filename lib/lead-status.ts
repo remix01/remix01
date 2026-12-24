@@ -20,6 +20,7 @@ const LEGACY_TO_CANONICAL_STATUS: Record<string, CanonicalLeadStatus> = {
   expired: 'expired',
 
   odprto: 'new',
+  dodeljeno: 'matched',
   v_teku: 'in_progress',
   zakljuceno: 'completed',
   zaključeno: 'completed',

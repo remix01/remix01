@@ -43,6 +43,7 @@ export default async function PovprasevanjeDetailPage({ params }: Props) {
 
   const statusLabels: Record<string, string> = {
     odprto: 'Odprto',
+    dodeljeno: 'Poslano mojstru',
     v_teku: 'V teku',
     zakljuceno: 'Zaključeno',
     preklicano: 'Preklicano',
@@ -50,6 +51,7 @@ export default async function PovprasevanjeDetailPage({ params }: Props) {
 
   const statusColors: Record<string, string> = {
     odprto: 'bg-primary/10 text-primary',
+    dodeljeno: 'bg-indigo-100 text-indigo-700',
     v_teku: 'bg-amber-100 text-amber-700',
     zakljuceno: 'bg-muted text-muted-foreground',
     preklicano: 'bg-red-100 text-red-800',

@@ -206,7 +206,8 @@ export async function getOpenPovprasevanjaForObrtnik(
       category:categories(*),
       ponudbe(id, status, obrtnik_id)
     `)
-    .eq('status', toLegacyInquiryStatus('new'))
+    // RLS shows 'dodeljeno' requests only to the craftsman they were sent to
+    .in('status', ['odprto', 'dodeljeno'])
 
   if (categoryIds && categoryIds.length > 0) {
     query = query.in('category_id', categoryIds)
