@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { backfillCommissions, releaseEscrow, resumeSettlement, secureFunds } from '@/lib/services/escrowSettlement'
+import { backfillCommissions, resumeSettlement, secureFunds } from '@/lib/services/escrowSettlement'
 import { reconcilePayments } from '@/lib/services/paymentReconciliationService'
 
 export const maxDuration = 60
@@ -15,7 +15,12 @@ const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
  *  1. finish settlements that were interrupted
  *  2. bring payments with a lost webhook in line with Stripe
  *  3. collect authorisations that are about to expire
- *  4. pay the craftsmen whose term for complaints is over
+ *  4. add missing commission records
+ *
+ * It never decides on a payout: that takes the customer's confirmation
+ * (POST /api/escrow/release) or an admin. The path keeps its old name because
+ * vercel.json and monitoring use it.
+ *
  * Every row is handled on its own: one failure does not stop the others.
  */
 export async function GET(request: NextRequest) {
@@ -54,19 +59,13 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  const results: { id: string; success: boolean }[] = []
   for (const id of await ids('secure_funds', table()
     .in('status', ['paid', 'disputed'])
     .is('stripe_capture_status', null)
     .lt('paid_at', ago(SECURE_FUNDS_AFTER_DAYS * 86_400_000))
     .limit(20))) {
-    await attempt('secure_funds', id, () => secureFunds(id))
-  }
-
-  const results: { id: string; success: boolean; payoutPending?: boolean }[] = []
-  for (const id of await ids('release', table().eq('status', 'paid').lt('release_due_at', new Date().toISOString()).order('release_due_at').limit(20))) {
-    const result = await attempt('release', id, () =>
-      releaseEscrow(id, 'paid', { actor: 'system', actorId: 'cron-auto-release', reason: 'auto_release_timeout' }))
-    results.push({ id, success: result?.status === 'released', ...(result?.payoutPending && { payoutPending: true }) })
+    results.push({ id, success: (await attempt('secure_funds', id, () => secureFunds(id).then(() => true))) ?? false })
   }
 
   await attempt('commissions', undefined, () => backfillCommissions())

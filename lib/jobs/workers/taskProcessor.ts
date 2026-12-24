@@ -4,8 +4,7 @@
  * Processes all orchestrator-generated jobs:
  * - match_request: Run matching algorithm and update task status
  * - notify_partners: Send notifications to matched partners
- * - create_escrow: Create payment escrow
- * - release_escrow: Release escrow payment
+ * - create_escrow, release_escrow: No-op, only people start or release a payment
  * - cancel_escrow: Cancel/refund escrow
  * - activate_guarantee: Trigger SLA guarantee
  * - task_started: Update task timeline
@@ -17,8 +16,7 @@ import { taskOrchestrator } from '@/lib/services/taskOrchestrator'
 import { matchPartnersForRequest } from '@/lib/agents/matching/smartMatchingAgent'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { stripe } from '@/lib/stripe/client'
-import { getEscrowTransaction } from '@/lib/escrow'
-import { refundEscrow, releaseEscrow, syncEscrowWithPaymentIntent } from '@/lib/services/escrowSettlement'
+import { refundEscrow, syncEscrowWithPaymentIntent } from '@/lib/services/escrowSettlement'
 import { enqueue } from '../queue'
 
 /**
@@ -119,24 +117,12 @@ export async function handleCreateEscrow(job: Job): Promise<void> {
 
 /**
  * Handle release_escrow job
- * Pays the craftsman, but only once the term for complaints is over: a queued job
- * is not the customer's confirmation.
+ * A queued job is not a decision to pay: the customer confirms the work
+ * (POST /api/escrow/release) or an admin decides. Kept for messages that are
+ * already in the queue.
  */
 export async function handleReleaseEscrow(job: Job): Promise<void> {
-  const { escrowId } = job.data
-  if (!escrowId) throw new Error('[release_escrow] Missing escrowId')
-
-  const escrow = await getEscrowTransaction(escrowId)
-  if (!escrow) throw new Error(`[release_escrow] Escrow ${escrowId} not found`)
-  if (escrow.status !== 'paid') {
-    console.warn(`[release_escrow] Escrow ${escrowId} is '${escrow.status}', skipping`)
-    return
-  }
-  if (!escrow.release_due_at || new Date(escrow.release_due_at) > new Date()) {
-    console.info(`[release_escrow] Escrow ${escrowId} is not due yet, the cron will release it`)
-    return
-  }
-  await releaseEscrow(escrowId, 'paid', { actor: 'system', actorId: 'job', reason: 'release_due' })
+  console.info('[TaskProcessor] release_escrow skipped, the payout needs a confirmation', { escrowId: job.data?.escrowId })
 }
 
 /**

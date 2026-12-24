@@ -75,6 +75,33 @@ export async function getEscrowByPaymentIntent(stripePaymentIntentId: string) {
   return data
 }
 
+/**
+ * Takes a dispute back whose record could not be saved. Not an allowed transition
+ * (disputed -> paid), because a webhook must never lift a real dispute.
+ * Returns false when the escrow is no longer disputed.
+ */
+export async function undoUnsavedDispute(escrow: { id: string; stripe_release_status: string | null }): Promise<boolean> {
+  const { data, error } = await supabaseAdmin
+    .from('escrow_transactions')
+    // A release that was already confirmed must stay queued for payout
+    .update({ status: 'paid', stripe_release_status: escrow.stripe_release_status })
+    .eq('id', escrow.id)
+    .eq('status', 'disputed')
+    .select('id')
+  if (error) throw new Error(`[ESCROW] undoUnsavedDispute: ${error.message}`)
+  if (!data?.length) return false
+
+  await writeAuditLog({
+    transactionId: escrow.id,
+    eventType: 'dispute_resolved',
+    actor: 'system',
+    statusBefore: 'disputed',
+    statusAfter: 'paid',
+    metadata: { reason: 'dispute_not_saved' },
+  })
+  return true
+}
+
 // ── POSODOBI STATUS (z audit logom)
 export async function updateEscrowStatus(params: {
   transactionId:  string
