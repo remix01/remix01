@@ -60,9 +60,9 @@ async function getReviews(obrtnikId: string) {
       .select(`
         id,
         rating,
-        rating_quality,
-        rating_punctuality,
-        rating_value,
+        quality_rating,
+        punctuality_rating,
+        price_rating,
         comment,
         created_at,
         profiles!ocene_narocnik_id_fkey(full_name)
@@ -335,7 +335,7 @@ export default async function ObrtnikProfilePage(props: Props) {
 
                     {/* Sub-ratings */}
                     <div className="grid grid-cols-3 gap-2 text-sm pt-3 border-t">
-                      {review.rating_quality && (
+                      {review.quality_rating && (
                         <div>
                           <div className="text-slate-500">Kakovost</div>
                           <div className="flex items-center gap-1">
@@ -343,7 +343,7 @@ export default async function ObrtnikProfilePage(props: Props) {
                               <div
                                 key={i}
                                 className={`w-2 h-2 rounded-full ${
-                                  i < Math.floor(review.rating_quality)
+                                  i < Math.floor(review.quality_rating)
                                     ? 'bg-yellow-400'
                                     : 'bg-slate-300'
                                 }`}
@@ -352,7 +352,7 @@ export default async function ObrtnikProfilePage(props: Props) {
                           </div>
                         </div>
                       )}
-                      {review.rating_punctuality && (
+                      {review.punctuality_rating && (
                         <div>
                           <div className="text-slate-500">Točnost</div>
                           <div className="flex items-center gap-1">
@@ -360,7 +360,7 @@ export default async function ObrtnikProfilePage(props: Props) {
                               <div
                                 key={i}
                                 className={`w-2 h-2 rounded-full ${
-                                  i < Math.floor(review.rating_punctuality)
+                                  i < Math.floor(review.punctuality_rating)
                                     ? 'bg-yellow-400'
                                     : 'bg-slate-300'
                                 }`}
@@ -369,7 +369,7 @@ export default async function ObrtnikProfilePage(props: Props) {
                           </div>
                         </div>
                       )}
-                      {review.rating_value && (
+                      {review.price_rating && (
                         <div>
                           <div className="text-slate-500">Vrednost</div>
                           <div className="flex items-center gap-1">
@@ -377,7 +377,7 @@ export default async function ObrtnikProfilePage(props: Props) {
                               <div
                                 key={i}
                                 className={`w-2 h-2 rounded-full ${
-                                  i < Math.floor(review.rating_value)
+                                  i < Math.floor(review.price_rating)
                                     ? 'bg-yellow-400'
                                     : 'bg-slate-300'
                                 }`}

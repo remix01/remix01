@@ -95,7 +95,7 @@ export default function PovprasevanjeDetailPage() {
           categories:category_id(name, icon_name)
         `)
         .eq('id', id)
-        .eq('status', 'odprto')
+        .in('status', ['odprto', 'dodeljeno'])
         .maybeSingle()
 
       if (error) {

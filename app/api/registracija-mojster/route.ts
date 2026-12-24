@@ -97,14 +97,14 @@ async function postHandler(request: NextRequest) {
       })
     }
     
-    // Create obrtnik_profiles entry with initial plan
+    // Everyone starts on START; the Stripe webhook upgrades the plan after payment
     const { error: profileError } = await supabase
       .from('obrtnik_profiles')
       .insert({
         id: userId,
         business_name: validatedData.companyName,
         description: 'Mojster brez opisa',
-        subscription_tier: validatedData.planSelected === 'pro' ? 'pro' : 'start',
+        subscription_tier: 'start',
         is_verified: false,
         created_at: new Date().toISOString(),
       } as any)

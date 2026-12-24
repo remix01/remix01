@@ -79,7 +79,6 @@ export const subscriptionService = {
     const profileUpdate: import('@/types/supabase').Database['public']['Tables']['profiles']['Update'] = {
       stripe_customer_id: customerId,
       subscription_tier: tier,
-      stripe_subscription_id: stripeSubscriptionId ?? null,
     }
     const { error } = await supabaseAdmin
       .from('profiles')
@@ -96,6 +95,7 @@ export const subscriptionService = {
       .update({
         stripe_customer_id: customerId,
         subscription_tier: tier,
+        stripe_subscription_id: stripeSubscriptionId ?? null,
       })
       .eq('id', profileId)
 

@@ -60,7 +60,7 @@ export function OfferForm({
         supabase
           .from('povprasevanja')
           .select('id, title')
-          .eq('status', 'odprto')
+          .in('status', ['odprto', 'dodeljeno'])
           .order('created_at', { ascending: false })
           .limit(30),
         supabase

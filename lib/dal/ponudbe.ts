@@ -282,7 +282,7 @@ export async function acceptPonudbaFull(
 ): Promise<Ponudba> {
   const supabase = await createClient()
 
-  // Try atomic RPC first (requires migration 20260518_accept_ponudba_rpc.sql).
+  // Atomic RPC (migration 20261224_customer_flow_and_access_fixes.sql).
   // Cast to any because the generated types don't include this new function yet.
   const { data: rpcData, error: rpcError } = await (supabase as any).rpc('accept_ponudba', {
     p_ponudba_id: ponudbaId,
@@ -309,7 +309,12 @@ export async function acceptPonudbaFull(
     return accepted
   }
 
-  // RPC not available yet — fall back to sequential writes
+  // The RPC ran and refused: report why instead of retrying without its checks
+  if (!['PGRST202', '42883'].includes(rpcError.code)) {
+    throw new Error(rpcError.message)
+  }
+
+  // RPC not deployed — fall back to sequential writes
   console.warn('[v0] accept_ponudba RPC not available, using sequential writes:', rpcError.message)
 
   // Authorization: ensure the narocnik owns the povprasevanje
@@ -343,6 +348,9 @@ export async function acceptPonudbaFull(
     throw new Error('Ponudba je že sprejeta')
   }
 
+  // Check both transitions before the first write, so a refusal changes nothing
+  assertPovprasevanjeTransition(pov.status, 'v_teku')
+
   // Step 1: Accept the selected ponudba
   assertPonudbaTransition(ponudbaData.status, 'sprejeta')
   const { error: acceptError } = await supabase
@@ -360,12 +368,11 @@ export async function acceptPonudbaFull(
     .neq('id', ponudbaId)
     .eq('status', 'poslana')
 
-  // Step 3: Update povprasevanje — set to v_izvedbi and link obrtnik
-  assertPovprasevanjeTransition(pov.status, 'v_izvedbi')
+  // Step 3: Update povprasevanje — set to v_teku and link obrtnik
   const { error: povError } = await supabase
     .from('povprasevanja')
     .update({
-      status: 'v_izvedbi',
+      status: 'v_teku',
       obrtnik_id: ponudbaData.obrtnik_id,
     })
     .eq('id', povprasevanjeId)

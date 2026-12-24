@@ -12,6 +12,7 @@ export const metadata = {
 
 const statusBadgeColors = {
   odprto: 'bg-blue-100 text-blue-800',
+  dodeljeno: 'bg-indigo-100 text-indigo-800',
   v_teku: 'bg-amber-100 text-amber-800',
   zakljuceno: 'bg-green-100 text-green-800',
   preklicano: 'bg-slate-100 text-slate-800',
@@ -42,7 +43,7 @@ export default async function InquiriesPage() {
        location_city,
        created_at,
        status,
-       priority,
+       urgency,
        ponudbe:ponudbe(count)`
     )
     .eq('narocnik_id', user.id)
@@ -75,7 +76,7 @@ export default async function InquiriesPage() {
             <div className="space-y-3 p-3 md:hidden">
               {povprasevanja?.map((inquiry) => {
                 const offerCount = (inquiry.ponudbe as any)?.[0]?.count || 0
-                const urgency = inquiry.priority || inquiry.urgency || 'normalno'
+                const urgency = inquiry.urgency || 'normalno'
                 const title = inquiry.title || 'Brez naslova'
                 const location = inquiry.location_city || inquiry.lokacija || 'Lokacija ni navedena'
 
@@ -133,7 +134,7 @@ export default async function InquiriesPage() {
                 <tbody className="divide-y divide-slate-200">
                   {povprasevanja?.map((inquiry) => {
                     const offerCount = (inquiry.ponudbe as any)?.[0]?.count || 0
-                    const urgency = inquiry.priority || inquiry.urgency || 'normalno'
+                    const urgency = inquiry.urgency || 'normalno'
                     const title = inquiry.title || 'Brez naslova'
                     const location = inquiry.location_city || inquiry.lokacija || 'Lokacija ni navedena'
                     const category = inquiry.category_id || inquiry.kategorija || 'Ni določena'

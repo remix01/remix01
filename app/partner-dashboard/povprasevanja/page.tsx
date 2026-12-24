@@ -81,7 +81,7 @@ export default async function PovprasevanjePage({
            categories:category_id(name, icon_name)`,
           { count: 'exact' },
         )
-        .eq('status', 'odprto')
+        .in('status', ['odprto', 'dodeljeno'])
         .order('created_at', { ascending: false })
         .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1)
 

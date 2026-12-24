@@ -6,6 +6,7 @@ export type UserRole = 'narocnik' | 'obrtnik'
 export type UrgencyLevel = 'normalno' | 'kmalu' | 'nujno'
 export type PovprasevanjeStatus = 
   | 'odprto' 
+  | 'dodeljeno'
   | 'v_teku' 
   | 'zakljuceno' 
   | 'preklicano'
