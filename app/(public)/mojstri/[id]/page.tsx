@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import { notFound } from 'next/navigation'
 import Image from 'next/image'
 import Link from 'next/link'
-import { Star, MapPin, Phone, Globe, Facebook, Instagram, Calendar, Clock, Badge, AlertCircle } from 'lucide-react'
+import { Star, MapPin, Globe, Facebook, Instagram, Calendar, Clock, Badge, AlertCircle } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import type { ServiceAreaDisplay, ServiceAreaRow, ReviewDisplay } from '@/lib/types'
 import { toServiceAreaDisplayList } from '@/lib/types'
@@ -33,7 +33,6 @@ export default function MojsterDetailPage({ params }: PageProps) {
             total_reviews, is_available, subscription_tier, hourly_rate,
             service_radius_km, years_experience, working_since, response_time_hours,
             website_url, facebook_url, instagram_url, ajpes_id,
-            profiles!inner(full_name, first_name, last_name, avatar_url, location_city, location_region, phone),
             portfolio_items(id, title, description, image_urls, category, completed_at, price_approx, is_featured, sort_order),
             ocene(id, rating, quality_rating, punctuality_rating, price_rating, comment, photos,
                   obrtnik_reply, replied_at, created_at,
@@ -50,6 +49,14 @@ export default function MojsterDetailPage({ params }: PageProps) {
           notFound()
           return
         }
+
+        // Rows in profiles are not public; this view holds only the public card
+        const { data: card } = await (supabase as any)
+          .from('obrtnik_public_view')
+          .select('full_name, first_name, last_name, avatar_url, location_city, location_region')
+          .eq('id', id)
+          .maybeSingle()
+        ;(data as any).profiles = card ?? {}
 
         // Transform service areas to display type
         const serviceAreasRaw = (data.service_areas as ServiceAreaRow[]) || []
@@ -186,14 +193,6 @@ export default function MojsterDetailPage({ params }: PageProps) {
                     Pošlji povpraševanje
                   </button>
                 </Link>
-                {profile.phone && (
-                  <a href={`tel:${profile.phone}`} className="flex-1 sm:flex-none">
-                    <button className="w-full sm:w-auto px-6 py-3 border border-border rounded-lg font-semibold hover:bg-muted transition-colors flex items-center justify-center gap-2 min-h-[48px]">
-                      <Phone className="w-4 h-4" />
-                      Pokliči
-                    </button>
-                  </a>
-                )}
               </div>
 
               {/* Social Links */}

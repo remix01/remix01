@@ -14,7 +14,7 @@
 
 import { Job } from '../queue'
 import { taskOrchestrator } from '@/lib/services/taskOrchestrator'
-import { matchingService } from '@/lib/services/matchingService'
+import { matchPartnersForRequest } from '@/lib/agents/matching/smartMatchingAgent'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { enqueue } from '../queue'
 
@@ -29,13 +29,13 @@ export async function handleMatchRequest(job: Job): Promise<void> {
     console.log('[TaskProcessor] Processing match_request', { taskId })
 
     // Run matching algorithm
-    const matches = await matchingService.findMatches(
-      requestId,
-      lat,
-      lng,
-      categoryId,
-      taskId
-    )
+    // (a queue worker has no signed-in user, so not through matchingService)
+    const matches = await matchPartnersForRequest({ requestId, lat, lng, categoryId })
+    if (!matches.matches.length) {
+      // Retry on a technical failure; the matcher itself alerts admins when nobody fits
+      if (!('location' in matches)) throw new Error(matches.error ?? 'Matching failed')
+      return
+    }
 
     // Update task to 'matched' status
     await taskOrchestrator.updateTaskStatus(taskId, 'matched', {

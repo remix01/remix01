@@ -104,6 +104,14 @@ export function withIdempotency(
 
     try {
       const response = await handler(req, ctx)
+
+      // A server error is not a result. Storing it would replay the failure for
+      // 24 hours; without it the client can retry with the same key.
+      if (response.status >= 500) {
+        await releaseLock(key)
+        return response
+      }
+
       const clonedResponse = response.clone()
 
       let responseBody: unknown
@@ -157,13 +165,31 @@ async function acquireLock(key: string): Promise<'ok' | 'duplicate' | 'error'> {
 
   if (error) {
     if (error.code === '23505') {
-      return 'duplicate'
+      return (await takeOverStaleLock(key)) ? 'ok' : 'duplicate'
     }
     console.error('[Idempotency] Lock acquisition failed — rejecting request:', error.message)
     return 'error'
   }
 
   return 'ok'
+}
+
+/**
+ * A crashed or timed-out function never releases its lock. Longer than any
+ * route's maxDuration, so a request that is still running keeps it.
+ */
+const STALE_LOCK_MS = 10 * 60 * 1000
+
+async function takeOverStaleLock(key: string): Promise<boolean> {
+  const { data, error } = await supabaseAdmin
+    .from('idempotency_keys')
+    .update({ created_at: new Date().toISOString() })
+    .eq('key', key)
+    .eq('status', 'processing')
+    .lt('created_at', new Date(Date.now() - STALE_LOCK_MS).toISOString())
+    .select('key')
+
+  return !error && (data?.length ?? 0) > 0
 }
 
 async function cacheResponse(

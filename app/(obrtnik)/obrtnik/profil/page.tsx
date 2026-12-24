@@ -11,6 +11,7 @@ import { FileUploadZone } from '@/components/file-upload-zone'
 import { uploadFile, generateFilePath } from '@/lib/storage'
 import { isValidCertificateFile } from '@/lib/partner/certificates'
 import { AlertCircle, CheckCircle, LogOut, Upload } from 'lucide-react'
+import { CRAFTSMAN_PUBLIC_COLUMNS } from '@/lib/dal/craftsman-columns'
 
 export default function ProfilPage() {
   const router = useRouter()
@@ -86,7 +87,7 @@ export default function ProfilPage() {
       // Load obrtnik profile
       const { data: obrtnikProfile } = await supabase
         .from('obrtnik_profiles')
-        .select('*')
+        .select(CRAFTSMAN_PUBLIC_COLUMNS)
         .eq('id', user.id)
         .maybeSingle()
 

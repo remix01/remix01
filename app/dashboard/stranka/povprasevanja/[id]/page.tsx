@@ -283,7 +283,6 @@ export default async function InquiryDetailPage({
           </p>
           <MarkCompleteButton
             povprasevanjeId={id}
-            acceptedOfferId={acceptedOffer.id}
           />
         </Card>
       )}

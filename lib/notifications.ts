@@ -1,6 +1,7 @@
 import 'server-only'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import type { Json } from '@/types/supabase'
 import { sendWebPushToUser } from '@/lib/push/web-subscription-service'
 
 export type NotificationType =
@@ -60,25 +61,18 @@ export const PUSH_NOTIFICATION_TYPES: NotificationType[] = [
   'SUBSCRIPTION_EXPIRING_7D',
 ]
 
-// Returns both new canonical columns and legacy aliases so old rows and new rows
-// are queryable regardless of which migration version the DB is on.
-// Return type is `any` because we intentionally write legacy compat columns
-// (link, metadata) that are not in the generated Supabase Insert type.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function buildInsertRow(p: NotificationPayload): any {
+// Only columns that exist: the table has action_url and data. Writing the old
+// link/metadata columns made PostgREST reject the whole insert.
+function buildInsertRow(p: NotificationPayload) {
   return {
     user_id: p.userId,
     type: p.type,
     title: p.title,
-    // canonical new columns
     body: p.message,
-    action_url: p.link ?? null,
-    data: p.metadata ?? null,
-    read: false,
-    // legacy column aliases preserved for backward compat
     message: p.message,
-    link: p.link ?? null,
-    metadata: p.metadata ?? null,
+    action_url: p.link ?? null,
+    data: (p.metadata ?? null) as Json,
+    read: false,
   }
 }
 
@@ -137,7 +131,7 @@ export async function sendNotificationBatch(
           userId: p.userId,
           title: p.title,
           body: p.message,
-          data: p.link ? { url: p.link } : undefined,
+          data: p.link ? { link: p.link } : undefined,
         }).catch((e) => console.error('[notifications] web push error:', e))
       }
     }

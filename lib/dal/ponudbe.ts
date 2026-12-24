@@ -1,5 +1,6 @@
 // Data Access Layer - Ponudbe & Ocene
 import { createClient } from '@/lib/supabase/server'
+import { CRAFTSMAN_PUBLIC_COLUMNS, CRAFTSMAN_CONTACT_PROFILE_COLUMNS } from '@/lib/dal/craftsman-columns'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { sendNotification } from '@/lib/notifications'
 import { enqueue } from '@/lib/jobs/queue'
@@ -35,8 +36,8 @@ export async function getPonudba(id: string): Promise<Ponudba | null> {
       *,
       povprasevanje:povprasevanja(*),
       obrtnik:obrtnik_profiles(
-        *,
-        profile:profiles(*)
+        ${CRAFTSMAN_PUBLIC_COLUMNS},
+        profile:profiles(${CRAFTSMAN_CONTACT_PROFILE_COLUMNS})
       ),
       ocena:ocene(*)
     `)
@@ -62,8 +63,8 @@ export async function getPonudbeForPovprasevanje(povprasevanjeId: string): Promi
     .select(`
       *,
       obrtnik:obrtnik_profiles(
-        *,
-        profile:profiles(*)
+        ${CRAFTSMAN_PUBLIC_COLUMNS},
+        profile:profiles(${CRAFTSMAN_CONTACT_PROFILE_COLUMNS})
       ),
       ocena:ocene(*)
     `)
@@ -124,8 +125,8 @@ export async function createPonudba(ponudba: PonudbaInsert): Promise<Ponudba | n
       *,
       povprasevanje:povprasevanja(*),
       obrtnik:obrtnik_profiles(
-        *,
-        profile:profiles(*)
+        ${CRAFTSMAN_PUBLIC_COLUMNS},
+        profile:profiles(${CRAFTSMAN_CONTACT_PROFILE_COLUMNS})
       )
     `)
     .maybeSingle()
@@ -221,8 +222,8 @@ export async function updatePonudba(id: string, updates: PonudbaUpdate & { lock_
       *,
       povprasevanje:povprasevanja(*),
       obrtnik:obrtnik_profiles(
-        *,
-        profile:profiles(*)
+        ${CRAFTSMAN_PUBLIC_COLUMNS},
+        profile:profiles(${CRAFTSMAN_CONTACT_PROFILE_COLUMNS})
       )
     `)
     .maybeSingle()
@@ -460,7 +461,7 @@ export async function getOcenaByPonudba(ponudbaId: string): Promise<Ocena | null
     .select(`
       *,
       narocnik:profiles!ocene_narocnik_id_fkey(*),
-      obrtnik:obrtnik_profiles(*)
+      obrtnik:obrtnik_profiles(${CRAFTSMAN_PUBLIC_COLUMNS})
     `)
     .eq('ponudba_id', ponudbaId)
     .maybeSingle()
@@ -529,7 +530,7 @@ export async function createOcena(ocena: OcenaInsert): Promise<Ocena | null> {
     .select(`
       *,
       narocnik:profiles!ocene_narocnik_id_fkey(*),
-      obrtnik:obrtnik_profiles(*)
+      obrtnik:obrtnik_profiles(${CRAFTSMAN_PUBLIC_COLUMNS})
     `)
     .maybeSingle()
 

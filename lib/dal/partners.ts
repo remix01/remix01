@@ -1,5 +1,6 @@
 // Data Access Layer - Partners (Obrtniki)
-import { createClient } from '@/lib/supabase/server'
+import { supabaseAdmin } from '@/lib/supabase-admin'
+import { CRAFTSMAN_PUBLIC_COLUMNS, CRAFTSMAN_PUBLIC_PROFILE_COLUMNS } from '@/lib/dal/craftsman-columns'
 import type { 
   ObrtnikProfile, 
   ObrtnikFilters 
@@ -15,13 +16,13 @@ export async function listVerifiedObrtnikiWithFilters(
     offset?: number
   }
 ): Promise<ObrtnikProfile[]> {
-  const supabase = await createClient()
+  const supabase = supabaseAdmin
   
   let query = supabase
     .from('obrtnik_profiles')
     .select(`
-      *,
-      profile:profiles(*),
+      ${CRAFTSMAN_PUBLIC_COLUMNS},
+      profile:profiles(${CRAFTSMAN_PUBLIC_PROFILE_COLUMNS}),
       obrtnik_categories(
         category:categories(*)
       )
@@ -41,7 +42,7 @@ export async function listVerifiedObrtnikiWithFilters(
 
   // Location filter
   if (filters?.location_city) {
-    query = query.filter('profile', 'cs', JSON.stringify({ location_city: filters.location_city }))
+    query = query.eq('location_city', filters.location_city)
   }
 
   // Category filter (join through obrtnik_categories)
@@ -93,13 +94,13 @@ export async function listVerifiedObrtnikiWithFilters(
  * Get obrtnik by ID with all relations (for public profile page)
  */
 export async function getPublicObrtnikProfile(obrtnikId: string): Promise<ObrtnikProfile | null> {
-  const supabase = await createClient()
+  const supabase = supabaseAdmin
   
   const { data, error } = await supabase
     .from('obrtnik_profiles')
     .select(`
-      *,
-      profile:profiles(*),
+      ${CRAFTSMAN_PUBLIC_COLUMNS},
+      profile:profiles(${CRAFTSMAN_PUBLIC_PROFILE_COLUMNS}),
       obrtnik_categories(
         category:categories(*)
       )
@@ -135,14 +136,14 @@ export async function getTopRatedObrtnikiByCategory(
   categoryId: string,
   limit: number = 5
 ): Promise<ObrtnikProfile[]> {
-  const supabase = await createClient()
+  const supabase = supabaseAdmin
   
   const { data, error } = await supabase
     .from('obrtnik_categories')
     .select(`
       obrtnik:obrtnik_profiles(
-        *,
-        profile:profiles(*)
+        ${CRAFTSMAN_PUBLIC_COLUMNS},
+        profile:profiles(${CRAFTSMAN_PUBLIC_PROFILE_COLUMNS})
       )
     `)
     .eq('category_id', categoryId)
@@ -166,13 +167,13 @@ export async function searchObrtnikiByName(
   searchTerm: string,
   limit: number = 10
 ): Promise<ObrtnikProfile[]> {
-  const supabase = await createClient()
+  const supabase = supabaseAdmin
   
   const { data, error } = await supabase
     .from('obrtnik_profiles')
     .select(`
-      *,
-      profile:profiles(*)
+      ${CRAFTSMAN_PUBLIC_COLUMNS},
+      profile:profiles(${CRAFTSMAN_PUBLIC_PROFILE_COLUMNS})
     `)
     .eq('is_verified', true)
     .or(`business_name.ilike.%${searchTerm}%,description.ilike.%${searchTerm}%`)
@@ -194,16 +195,16 @@ export async function getNearbyObrtnikiByCity(
   city: string,
   limit: number = 10
 ): Promise<ObrtnikProfile[]> {
-  const supabase = await createClient()
+  const supabase = supabaseAdmin
   
   const { data: profiles, error } = await supabase
     .from('obrtnik_profiles')
     .select(`
-      *,
-      profile:profiles(*)
+      ${CRAFTSMAN_PUBLIC_COLUMNS},
+      profile:profiles(${CRAFTSMAN_PUBLIC_PROFILE_COLUMNS})
     `)
     .eq('is_verified', true)
-    .filter('profile.location_city', 'eq', city)
+    .eq('location_city', city)
     .order('avg_rating', { ascending: false })
     .limit(limit)
 
@@ -219,7 +220,7 @@ export async function getNearbyObrtnikiByCity(
  * Get obrtnik availability status
  */
 export async function getObrtnikAvailability(obrtnikId: string): Promise<boolean> {
-  const supabase = await createClient()
+  const supabase = supabaseAdmin
   
   const { data, error } = await supabase
     .from('obrtnik_profiles')
@@ -239,7 +240,7 @@ export async function getObrtnikAvailability(obrtnikId: string): Promise<boolean
  * Count total verified obrtniki by category
  */
 export async function countObrtnikiByCategory(categoryId: string): Promise<number> {
-  const supabase = await createClient()
+  const supabase = supabaseAdmin
   
   const { count, error } = await supabase
     .from('obrtnik_categories')

@@ -1,5 +1,7 @@
 // Data Access Layer - Profiles
-import { createClient, createPublicClient } from '@/lib/supabase/server'
+import { createClient } from '@/lib/supabase/server'
+import { supabaseAdmin } from '@/lib/supabase-admin'
+import { CRAFTSMAN_PUBLIC_COLUMNS, CRAFTSMAN_PUBLIC_PROFILE_COLUMNS } from '@/lib/dal/craftsman-columns'
 import type { 
   Profile, 
   ProfileInsert, 
@@ -94,13 +96,13 @@ export async function updateProfile(userId: string, updates: ProfileUpdate): Pro
  * Get obrtnik profile with base profile data
  */
 export async function getObrtnikProfile(obrtnikId: string): Promise<ObrtnikProfile | null> {
-  const supabase = await createClient()
+  const supabase = supabaseAdmin
   
   const { data, error } = await supabase
     .from('obrtnik_profiles')
     .select(`
-      *,
-      profile:profiles(*)
+      ${CRAFTSMAN_PUBLIC_COLUMNS},
+      profile:profiles(${CRAFTSMAN_PUBLIC_PROFILE_COLUMNS})
     `)
     .eq('id', obrtnikId)
     .maybeSingle()
@@ -117,13 +119,13 @@ export async function getObrtnikProfile(obrtnikId: string): Promise<ObrtnikProfi
  * Get obrtnik profile with categories
  */
 export async function getObrtnikWithCategories(obrtnikId: string): Promise<ObrtnikProfile | null> {
-  const supabase = await createClient()
+  const supabase = supabaseAdmin
   
   const { data, error } = await supabase
     .from('obrtnik_profiles')
     .select(`
-      *,
-      profile:profiles(*),
+      ${CRAFTSMAN_PUBLIC_COLUMNS},
+      profile:profiles(${CRAFTSMAN_PUBLIC_PROFILE_COLUMNS}),
       obrtnik_categories(
         category:categories(*)
       )
@@ -157,13 +159,13 @@ export async function listObrtniki(filters?: {
   limit?: number
   offset?: number
 }): Promise<ObrtnikProfile[]> {
-  const supabase = await createClient()
+  const supabase = supabaseAdmin
   
   let query = supabase
     .from('obrtnik_profiles')
     .select(`
-      *,
-      profile:profiles(*)
+      ${CRAFTSMAN_PUBLIC_COLUMNS},
+      profile:profiles(${CRAFTSMAN_PUBLIC_PROFILE_COLUMNS})
     `)
     .eq('is_verified', true)
 
@@ -176,7 +178,7 @@ export async function listObrtniki(filters?: {
   }
 
   if (filters?.location_city) {
-    query = query.eq('profile.location_city', filters.location_city)
+    query = query.eq('location_city', filters.location_city)
   }
 
   if (filters?.category_id) {
@@ -235,13 +237,13 @@ export async function listObrtnikiPublic(filters?: {
   limit?: number
   offset?: number
 }): Promise<ObrtnikProfile[]> {
-  const supabase = createPublicClient()
+  const supabase = supabaseAdmin
 
   let query = supabase
     .from('obrtnik_profiles')
     .select(`
-      *,
-      profile:profiles(*)
+      ${CRAFTSMAN_PUBLIC_COLUMNS},
+      profile:profiles(${CRAFTSMAN_PUBLIC_PROFILE_COLUMNS})
     `)
     .eq('is_verified', true)
 
@@ -254,7 +256,7 @@ export async function listObrtnikiPublic(filters?: {
   }
 
   if (filters?.location_city) {
-    query = query.eq('profile.location_city', filters.location_city)
+    query = query.eq('location_city', filters.location_city)
   }
 
   if (filters?.category_id) {
@@ -308,7 +310,7 @@ export async function createObrtnikProfile(profile: ObrtnikProfileInsert): Promi
   const { data, error } = await supabase
     .from('obrtnik_profiles')
     .insert(profile)
-    .select()
+    .select(CRAFTSMAN_PUBLIC_COLUMNS)
     .maybeSingle()
 
   if (error) {
@@ -316,7 +318,7 @@ export async function createObrtnikProfile(profile: ObrtnikProfileInsert): Promi
     return null
   }
 
-  return data as ObrtnikProfile | null
+  return data as unknown as ObrtnikProfile | null
 }
 
 /**
@@ -329,7 +331,7 @@ export async function updateObrtnikProfile(obrtnikId: string, updates: ObrtnikPr
     .from('obrtnik_profiles')
     .update(updates)
     .eq('id', obrtnikId)
-    .select()
+    .select(CRAFTSMAN_PUBLIC_COLUMNS)
     .maybeSingle()
 
   if (error) {
@@ -337,7 +339,7 @@ export async function updateObrtnikProfile(obrtnikId: string, updates: ObrtnikPr
     return null
   }
 
-  return data as ObrtnikProfile | null
+  return data as unknown as ObrtnikProfile | null
 }
 
 /**

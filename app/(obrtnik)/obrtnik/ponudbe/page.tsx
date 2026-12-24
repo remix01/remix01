@@ -131,7 +131,7 @@ export default function PonudbesPage() {
           povprasevanja(id, title, location_city)
         `)
         .eq('obrtnik_id', obrtnikProfile.id)
-        .in('status', ['zavrnjena', 'preklicana'])
+        .in('status', ['zavrnjena', 'preklicana', 'umaknjena'])
         .order('created_at', { ascending: false })
         .range(0, PAGE_SIZE)
 
@@ -198,7 +198,7 @@ export default function PonudbesPage() {
         .from('ponudbe')
         .select(`id, status, price_estimate, created_at, povprasevanja(id, title, location_city)`)
         .eq('obrtnik_id', obrtnikProfile.id)
-        .in('status', ['zavrnjena', 'preklicana'])
+        .in('status', ['zavrnjena', 'preklicana', 'umaknjena'])
         .order('created_at', { ascending: false })
         .range(from, from + PAGE_SIZE)
       if (data) {
@@ -565,7 +565,7 @@ export default function PonudbesPage() {
                       <p className="font-medium text-gray-600">€{ponudba.price_estimate}</p>
                     </div>
                     <Badge variant="outline">
-                      {ponudba.status === 'zavrnjena' ? '✗ Zavrnjena' : 'Preklicana'}
+                      {ponudba.status === 'zavrnjena' ? '✗ Zavrnjena' : ponudba.status === 'umaknjena' ? 'Umaknjena' : 'Preklicana'}
                     </Badge>
                   </div>
                 </Card>

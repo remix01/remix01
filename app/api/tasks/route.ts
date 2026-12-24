@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
 
     // Route to appropriate orchestrator action
     if (action === 'create_task') {
-      const task = await taskOrchestrator.createTask(data)
+      const task = await taskOrchestrator.createTask({ ...data, userId: user.id })
 
       liquidityEngine.onNewRequest(
         data.requestId,

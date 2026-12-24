@@ -1,10 +1,17 @@
 import Stripe from 'stripe'
+import { stripe as stripeProxy } from '@/lib/stripe'
 import { subscriptionService } from '@/lib/services/subscription.service'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { sendSubscriptionExpiringNotification } from '@/lib/agents/notifications/smartNotificationAgent'
 
 export async function handleSubscriptionUpdated(event: Stripe.Event) {
-  const subscription = event.data.object as Stripe.Subscription
+  const snapshot = event.data.object as Stripe.Subscription
+  // Events can arrive late or out of order (a retry of an old one after a newer
+  // one). The snapshot in the event may be outdated, so ask Stripe for the
+  // current state; a deleted subscription is final and needs no lookup.
+  const subscription = event.type === 'customer.subscription.deleted'
+    ? snapshot
+    : await stripeProxy.subscriptions.retrieve(snapshot.id)
   const customerId = subscription.customer as string
 
   if (!customerId) {

@@ -1,3 +1,4 @@
+import { matchPartnersForRequest } from '@/lib/agents/matching/smartMatchingAgent'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
@@ -306,14 +307,10 @@ async function postHandler(req: NextRequest) {
 
       // Notify matched craftsmen by email and schedule reminders (24h/48h)
       if (finalCategoryId) {
-        const { data: matchedProfiles } = await supabaseAdmin
-          .from('obrtnik_profiles')
-          .select('id')
-          .eq('category_id', finalCategoryId)
-          .eq('is_verified', true)
+        const { matches } = await matchPartnersForRequest({ requestId: data.id })
 
-        if (matchedProfiles?.length) {
-          const profileIds = matchedProfiles.map((m) => m.id)
+        if (matches.length) {
+          const profileIds = matches.map((m) => m.partnerId)
           const { data: profileEmails } = await supabaseAdmin
             .from('profiles')
             .select('id, email, full_name')
@@ -377,6 +374,15 @@ export async function GET(req: Request) {
       `, { count: 'exact' })
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1)
+
+    // The service role skips row level security: only admins may list everyone's requests
+    const { data: admin } = await supabaseAdmin
+      .from('admin_users')
+      .select('id')
+      .eq('auth_user_id', user.id)
+      .eq('aktiven', true)
+      .maybeSingle()
+    if (!admin) query = query.eq('narocnik_id', user.id)
 
     if (search) {
       query = query.or(

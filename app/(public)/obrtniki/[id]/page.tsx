@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
-import { Star, MapPin, ArrowLeft, Briefcase, Phone, Mail, Globe, Facebook, Instagram, AlertCircle } from 'lucide-react'
+import { Star, MapPin, ArrowLeft, Briefcase, Globe, Facebook, Instagram, AlertCircle } from 'lucide-react'
 import { Breadcrumb } from '@/components/seo/breadcrumb'
 import { getObrtnikiById, getObrtnikiPovprasevanja } from '@/lib/dal/obrtniki'
 import { createClient } from '@/lib/supabase/client'
@@ -223,20 +223,6 @@ export default async function ObrtnikProfilePage(props: Props) {
             <div className="grid md:grid-cols-2 gap-6">
               {/* Contact Cards */}
               <div className="space-y-3">
-                {obrtnik.profiles.phone && (
-                  <a href={`tel:${obrtnik.profiles.phone}`} className="flex items-center gap-3 p-3 rounded-lg bg-slate-50 hover:bg-slate-100 transition">
-                    <Phone className="w-5 h-5 text-blue-600 flex-shrink-0" />
-                    <span>{obrtnik.profiles.phone}</span>
-                  </a>
-                )}
-                
-                {obrtnik.profiles.email && (
-                  <a href={`mailto:${obrtnik.profiles.email}`} className="flex items-center gap-3 p-3 rounded-lg bg-slate-50 hover:bg-slate-100 transition">
-                    <Mail className="w-5 h-5 text-blue-600 flex-shrink-0" />
-                    <span className="break-all">{obrtnik.profiles.email}</span>
-                  </a>
-                )}
-                
                 {obrtnik.website_url && (
                   <a href={obrtnik.website_url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 p-3 rounded-lg bg-slate-50 hover:bg-slate-100 transition">
                     <Globe className="w-5 h-5 text-blue-600 flex-shrink-0" />

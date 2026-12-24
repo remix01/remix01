@@ -31,7 +31,8 @@ export async function GET(req: Request) {
       includeUnverified: !!admin,
     })
 
-    return NextResponse.json(data)
+    // The phone number is for admins only; the public list is unauthenticated
+    return NextResponse.json(admin ? data : data.map((item) => ({ ...item, telefon: null })))
   } catch (error) {
     console.error('[obrtniki] error:', error)
     return handleServiceError(error)

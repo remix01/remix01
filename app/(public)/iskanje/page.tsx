@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Search, MapPin, Star, Filter } from 'lucide-react'
 import Link from 'next/link'
+import { CRAFTSMAN_PUBLIC_COLUMNS } from '@/lib/dal/craftsman-columns'
 
 interface SearchFilters {
   query: string
@@ -55,7 +56,7 @@ export default function SearchPage() {
     try {
       let query = supabase
         .from('obrtnik_profiles')
-        .select('*', { count: 'exact' })
+        .select(CRAFTSMAN_PUBLIC_COLUMNS, { count: 'exact' })
         .eq('is_verified', true)
 
       if (filters.verified) {
