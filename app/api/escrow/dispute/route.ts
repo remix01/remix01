@@ -1,13 +1,25 @@
 import { NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { getEscrowTransaction, updateEscrowStatus } from '@/lib/escrow'
+import { getEscrowTransaction, undoUnsavedDispute, updateEscrowStatus } from '@/lib/escrow'
 import { checkRateLimit } from '@/lib/rateLimit'
 import { validateStringLength, collectErrors } from '@/lib/validation'
 import { apiSuccess, badRequest, conflict, internalError, unauthorized } from '@/lib/api-response'
 import { enqueue } from '@/lib/jobs/queue'
 import { withIdempotency } from '@/lib/idempotency/withIdempotency'
 import { escrowParty } from '@/lib/services/escrowAccess'
+
+/** True when the insert went through although its response was lost. */
+async function disputeWasSaved(escrowId: string): Promise<boolean> {
+  const { data, error } = await supabaseAdmin
+    .from('escrow_disputes')
+    .select('id')
+    .eq('escrow_id', escrowId)
+    .in('status', ['open', 'investigating', 'escalated'])
+    .limit(1)
+  if (error) throw new Error(error.message)
+  return !!data?.length
+}
 
 /** Stops the payout until an admin decides. Only for the two parties. */
 async function handler(request: NextRequest) {
@@ -32,24 +44,27 @@ async function handler(request: NextRequest) {
     const openedBy = escrow ? escrowParty(escrow, user) : null
     // Outsiders get the same answer as for a transaction that does not exist
     if (!escrow || !openedBy) return badRequest('Escrow transaction not found.')
-    if (escrow.status !== 'paid') {
-      return escrow.status === 'disputed'
-        ? conflict('A dispute is already open for this transaction.')
-        : badRequest('Disputes are only allowed for paid transactions.')
+    // 'disputed' may also mean that an earlier attempt stopped before its record was
+    // saved, or a chargeback. The insert below adds the record; a unique index
+    // refuses a second open one.
+    if (escrow.status !== 'paid' && escrow.status !== 'disputed') {
+      return badRequest('Disputes are only allowed for paid transactions.')
     }
 
-    // Status first: from here on neither the customer nor the cron can release it.
+    // Status first: from here on nobody can release it.
     // stripe_release_status is cleared so that an earlier, still unpaid release
     // is not repeated by the payout cron.
     const metadata = { reason: reason.trim(), openedBy }
-    await updateEscrowStatus({
-      transactionId: escrow.id,
-      newStatus: 'disputed',
-      actor: openedBy,
-      actorId: user.id,
-      extraFields: { stripe_release_status: null },
-      metadata,
-    })
+    if (escrow.status === 'paid') {
+      await updateEscrowStatus({
+        transactionId: escrow.id,
+        newStatus: 'disputed',
+        actor: openedBy,
+        actorId: user.id,
+        extraFields: { stripe_release_status: null },
+        metadata,
+      })
+    }
 
     const { error: disputeErr } = await supabaseAdmin.from('escrow_disputes').insert({
       escrow_id: escrow.id,
@@ -59,14 +74,9 @@ async function handler(request: NextRequest) {
       description: description?.trim() || null,
       status: 'open',
     })
-    if (disputeErr) {
-      await updateEscrowStatus({
-        transactionId: escrow.id,
-        newStatus: 'paid',
-        actor: 'system',
-        metadata: { reason: 'dispute_not_saved' },
-      })
-      if (disputeErr.code === '23505') return conflict('This transaction already had a dispute.')
+    if (disputeErr?.code === '23505') return conflict('A dispute is already open for this transaction.')
+    if (disputeErr && !(await disputeWasSaved(escrow.id))) {
+      if (escrow.status === 'paid') await undoUnsavedDispute(escrow)
       throw new Error(disputeErr.message)
     }
 

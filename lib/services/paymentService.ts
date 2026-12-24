@@ -6,7 +6,7 @@
  */
 
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { calculateEscrow, ESCROW_AUTO_RELEASE_DAYS } from '@/lib/stripe/escrow'
+import { calculateEscrow } from '@/lib/stripe/escrow'
 import { stripe } from '@/lib/stripe/client'
 import { writeAuditLog } from '@/lib/escrow'
 import { sendNotification } from '@/lib/notifications'
@@ -87,7 +87,6 @@ export const paymentService = {
       // cancelled one gets a new one
     }, { idempotencyKey: `escrow-create:${ponudbaId}:${amount}:${previous?.length ?? 0}` })
 
-    const releaseDays = Number(process.env.ESCROW_AUTO_RELEASE_DAYS) || ESCROW_AUTO_RELEASE_DAYS
     const { data: escrow, error: insertError } = await supabaseAdmin
       .from('escrow_transactions')
       .insert({
@@ -103,7 +102,6 @@ export const paymentService = {
         stripe_payment_intent_id: pi.id,
         status: 'pending',
         description: povprasevanje.title?.slice(0, 500) ?? null,
-        release_due_at: new Date(Date.now() + releaseDays * 86_400_000).toISOString(),
       })
       .select('id')
       .single()

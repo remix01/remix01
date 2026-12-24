@@ -9,7 +9,7 @@ Review date: 24 December 2026 · Branch: `claude/modest-clarke-zqk09e` · Live a
 | Step | Decision | What is missing |
 |---|---|---|
 | Six database migrations | **NO-GO → GO** when B1–B3 are closed | Backup confirmation, control over automatic migration, read-only preflight |
-| Application release | **NO-GO** | B4: the code still releases escrow after seven days without confirmation |
+| Application release | **NO-GO** | B1–B3, because the migrations come first. B4 is closed in code |
 | Accepting escrow payments | **NO-GO** | B5–B8 |
 | `20261224190000` (hides craftsman contact and payout data) | **After the release only** | The new application must be live |
 
@@ -22,13 +22,13 @@ Nothing was executed, deployed or configured in production for this review.
 | **B1** | No evidence yet that a recent, restorable backup exists | Migrations | Owner, in the Supabase dashboard |
 | **B2** | **A push to `main` starts Supabase's migration step against production.** It ran and failed three times today. It failed only because the repository did not match the production history; this branch fixes that, so the next merge could apply the pending migrations by itself | Migrations, merge | Owner decides: turn off "Deploy to production", or accept the merge as the execution |
 | **B3** | The read-only preflight (section 6) has not been run, because no SQL was allowed in this review | Migrations | Claude, after approval |
-| **B4** | Seven-day automatic release is still in the new code and conflicts with the business rule | Release | Code change, after the policy in section 3 is approved |
+| ~~B4~~ | Seven-day automatic release. **Closed in code on this branch, not deployed** | – | Done |
 | **B5** | The live Stripe webhook receives no `payment_intent.*` event | Payments | Owner, or Claude after approval |
 | **B6** | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` is missing in production; `/api/health` returns 503 because of it | Payments | Owner, in Vercel |
 | **B7** | Stripe pays the platform balance out to the bank automatically every Monday, so held customer money would leave the account | Payments | Owner decision |
 | **B8** | The configured Upstash Redis host no longer exists (`ENOTFOUND`) | Payments | Owner |
 
-B4–B8 do not make the six migrations unsafe.
+B5–B8 do not make the six migrations unsafe.
 
 ---
 
@@ -134,13 +134,17 @@ If the job belongs to another database user, migration 5 fails and rolls back co
 
 ### Seven-day automatic release: finding
 
-**The business rule is not met yet.** In the new code:
+**The new code now meets the business rule.** Three places released money by date; all are removed on this branch:
 
-- `release_due_at` is set to payment + 7 days in `lib/services/paymentService.ts`.
-- The daily `/api/cron/escrow-auto-release` transfers the money once that date passes, without checking completion.
-- `ESCROW_AUTO_RELEASE_DAYS=0` does **not** switch this off; the code then uses 7.
+- the daily `/api/cron/escrow-auto-release` no longer releases anything. It only finishes interrupted settlements, reconciles with Stripe, collects expiring authorisations and adds commission records;
+- a queued `release_escrow` job no longer pays;
+- new payments get no `release_due_at`, and `ESCROW_AUTO_RELEASE_DAYS` is no longer used.
 
-One part must stay: a card authorisation is normally valid for [7 days](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method). The job therefore collects the money after five days and holds it on the platform account. **That is holding, not releasing**, but customers must be told about it in the terms.
+A payout starts only from the customer's confirmation or a finance admin. The hourly retry repeats only payouts that were already decided.
+
+**Remaining gap:** nobody is reminded yet. If a customer does not respond, the money stays held until an admin acts, so someone must check unconfirmed payments by hand until step 2 below exists.
+
+One part must stay: a card authorisation is normally valid for [7 days](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method). The daily job therefore collects the money after five days and holds it on the platform account. **That is holding, not releasing**, but customers must be told about it in the terms.
 
 ### Proposed policy
 
@@ -162,7 +166,7 @@ The day counts are proposals for you to confirm.
 
 **Implementation, in two steps**
 
-1. **Before the release (small):** remove the time-based release from the nightly job and stop setting `release_due_at` at payment. Keep recovery, reconciliation and collection of expiring authorisations. Customer and finance-admin release already exist. Test: an old, unconfirmed payment is never released.
+1. **Before the release: done.** Time-based release removed, with tests that an old, unconfirmed payment is never released.
 2. **Afterwards:** a seventh migration with completion, confirmation, reminder and escalation fields, and a database rule that `released` also requires a confirmation. Add the reminders and the admin queue.
 
 "Confirm completion" on the customer page currently closes the request but does not release the payment. Step 2 should join the two actions.
@@ -214,7 +218,7 @@ No secret values were read. Status comes from application behaviour, not from th
 | Upstash Redis | ❌ **Host does not exist** | Repeated `ENOTFOUND` in production logs |
 | QStash | ⚠️ Not verified | Check that messages are delivered |
 | `EMAIL_PROVIDER`, `SENTRY_DSN` | ⚠️ Reported missing | Optional for startup. Without `SENTRY_DSN`, check that errors reach Sentry |
-| `ESCROW_AUTO_RELEASE_DAYS` | ⚠️ Not verified | Must not be used as an off switch |
+| `ESCROW_AUTO_RELEASE_DAYS` | Not used by the new code | Can be removed from Vercel after the release |
 
 ---
 
@@ -261,7 +265,7 @@ SELECT to_regclass('public.referrals') IS NOT NULL;
 1. Close B1 and B2; run the preflight.
 2. Run the six files in one transaction with `lock_timeout = 5s` and a 60-second statement limit. Record the six versions in the migration history in the same transaction, so that the integration does not run them again.
 3. Check that the nightly job is gone, the new constraints exist, `/api/health` is unchanged and there are no new database errors. Submit and accept a test offer.
-4. Release the application with B4 fixed.
+4. Release the application.
 5. Add the four Stripe events. Complete one small test payment, including release and refund.
 6. Move `20261224190000` into `supabase/migrations/` and apply it.
 
@@ -285,7 +289,7 @@ The full suite was run again on both versions: live `889cfde` and this branch.
 
 | | Live version | This branch |
 |---|---|---|
-| Passed | 696 | 752 |
+| Passed | 696 | 763 |
 | Failed | 75 | 73 |
 | Failing only on this branch | – | **0** |
 
@@ -336,7 +340,7 @@ The migrations become **GO** when:
 - [ ] A release date for the application is set, the same day if possible
 - [ ] Explicit approval is given for execution
 
-The application release additionally needs B4. Live escrow payments additionally need B5–B8.
+The application release follows the migrations. Live escrow payments additionally need B5–B8.
 
 **Until B2 is decided, do not merge this branch into `main`.**
 

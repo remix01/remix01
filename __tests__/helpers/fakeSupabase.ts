@@ -29,7 +29,8 @@ export function fakeSupabase(tables: Record<string, Row[]>, unique: Record<strin
         writes.push({ table, op, payload })
         hits.forEach((row) => Object.assign(row, payload))
       }
-      return hits.slice(0, max)
+      // Copies, as from a real database: later updates must not change them
+      return hits.slice(0, max).map((row) => ({ ...row }))
     }
     const one = (required: boolean) => {
       if (conflicts()) return Promise.resolve(duplicate)

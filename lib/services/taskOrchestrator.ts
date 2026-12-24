@@ -294,7 +294,7 @@ export const taskOrchestrator = {
           break
 
         case 'completed':
-          // The payout waits for the customer's confirmation or release_due_at
+          // The payout waits for the customer's confirmation or an admin
           await enqueue('request_review', { taskId })
           break
 

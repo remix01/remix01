@@ -6,7 +6,7 @@
  *   and authorises the card; the server cannot do that for them.
  * - task.completed: the craftsman can set this status, so it is not a confirmation.
  *   The payout follows when the customer confirms (POST /api/escrow/release) or
- *   when release_due_at passes without a dispute (cron escrow-auto-release).
+ *   an admin decides. Time alone never releases money.
  */
 
 import { eventBus } from '../eventBus'
