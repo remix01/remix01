@@ -207,6 +207,24 @@ describe('acceptPonudbaFull', () => {
     expect(mockFrom).not.toHaveBeenCalled()
   })
 
+  it('refuses an earlier offer once the request is assigned to another craftsman', async () => {
+    const builders: Record<string, unknown>[] = []
+    mockFrom.mockImplementation((table: string) => {
+      const b = makeBuilder(
+        table === 'povprasevanja'
+          ? { data: { id: POVP_ID, narocnik_id: NAROCNIK_ID, status: 'dodeljeno', obrtnik_id: OTHER_USER }, error: null }
+          : { data: { id: PONUDBA_ID, obrtnik_id: OBRTNIK_ID, povprasevanje_id: POVP_ID, status: 'poslana' }, error: null }
+      )
+      builders.push(b)
+      return b
+    })
+
+    await expect(
+      acceptPonudbaFull(PONUDBA_ID, POVP_ID, NAROCNIK_ID)
+    ).rejects.toThrow('dodeljeno drugemu mojstru')
+    builders.forEach((b) => expect(b.update).not.toHaveBeenCalled())
+  })
+
   it('moves the request to v_teku, a status the database allows', async () => {
     const updates: unknown[] = []
     mockFrom.mockImplementation((table: string) => {

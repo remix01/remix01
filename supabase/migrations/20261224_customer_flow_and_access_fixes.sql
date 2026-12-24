@@ -16,7 +16,10 @@ CREATE INDEX IF NOT EXISTS idx_povprasevanja_lead_fingerprint
 -- 'dodeljeno' = sent directly to, or assigned to, one craftsman
 ALTER TABLE public.povprasevanja DROP CONSTRAINT IF EXISTS povprasevanja_status_check;
 ALTER TABLE public.povprasevanja ADD CONSTRAINT povprasevanja_status_check
-  CHECK (status IN ('odprto', 'dodeljeno', 'v_teku', 'zakljuceno', 'preklicano'));
+  CHECK (status IN (
+    'odprto', 'dodeljeno', 'v_teku', 'v_izvedbi', 'zakljuceno',
+    'ocenjeno', 'sporno', 'preklicano', 'arhivirano'
+  ));
 
 -- The assigned craftsman could not read a request once it left 'odprto'
 DROP POLICY IF EXISTS "Obrtnik sees assigned povprasevanja" ON public.povprasevanja;
