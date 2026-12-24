@@ -118,6 +118,7 @@ Cycles are checked in code before insertion. With at most six tasks this is triv
 - Adds `action_type`, `approval_level`, `payload_hash`, `expires_at`, `decided_at`, `consumed_at` and anchors.
 - Replaces the policies that let any signed-in user approve. This part should be done in **Phase 0**.
 - Decisions go through `decide_approval()`; execution goes through `consume_approval()`. One approval runs one exact payload once.
+- Only level 2 exists in the database. The column constraint refuses level 3, and both functions refuse any other level even if the constraint were removed. Administrators are no exception (ADR-08).
 
 ## 5. What the database cannot guarantee
 
@@ -369,7 +370,7 @@ ALTER TABLE public.hitl_approvals
   ADD COLUMN IF NOT EXISTS povprasevanje_id  uuid REFERENCES public.povprasevanja(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS job_id            uuid REFERENCES public.agent_jobs(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS action_type       text,
-  ADD COLUMN IF NOT EXISTS approval_level    smallint CHECK (approval_level IN (2, 3)),
+  ADD COLUMN IF NOT EXISTS approval_level    smallint CHECK (approval_level = 2),  -- level 3 is not representable (ADR-08)
   ADD COLUMN IF NOT EXISTS payload_hash      text,
   ADD COLUMN IF NOT EXISTS expires_at        timestamptz,
   ADD COLUMN IF NOT EXISTS decided_at        timestamptz,
@@ -395,9 +396,9 @@ BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'unauthenticated' USING ERRCODE = '42501'; END IF;
   SELECT * INTO r FROM hitl_approvals WHERE id = p_id FOR UPDATE;
   IF NOT FOUND
-     OR (r.approval_level = 2 AND r.approver_id IS DISTINCT FROM auth.uid())
-     OR (r.approval_level = 3 AND NOT is_admin())
-     OR r.approval_level IS NULL THEN
+     -- only level 2 can be decided; level 3 is refused for everyone, admins included (ADR-08)
+     OR r.approval_level IS DISTINCT FROM 2
+     OR r.approver_id IS DISTINCT FROM auth.uid() THEN
     RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
   END IF;
   IF r.status <> 'pending' THEN RAISE EXCEPTION 'already decided'; END IF;
@@ -419,7 +420,7 @@ RETURNS boolean
 LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
   WITH upd AS (
     UPDATE hitl_approvals SET consumed_at = now()
-     WHERE id = p_id AND status = 'approved' AND consumed_at IS NULL
+     WHERE id = p_id AND approval_level = 2 AND status = 'approved' AND consumed_at IS NULL
        AND expires_at > now() AND action_type = p_action AND payload_hash = p_payload_hash
     RETURNING 1)
   SELECT EXISTS (SELECT 1 FROM upd);
@@ -484,6 +485,9 @@ CREATE POLICY "customer_reads_own_dependencies" ON public.intent_task_dependenci
 | User inserts a forged engine run | Rejected by RLS |
 | User reads budget columns | Permission denied |
 | Correct approver approves | Accepted |
+| Row with level 3 is inserted | Rejected by the constraint |
+| Constraint removed: named approver who is an admin decides level 3 | `forbidden` |
+| Constraint removed: approved level 3 row is consumed | Refused |
 | Approval used with a different payload, then correctly, then again | Refused, accepted, refused |
 
 These checks cover the logic of the proposal only. They do not replace tests against a copy of the live schema.

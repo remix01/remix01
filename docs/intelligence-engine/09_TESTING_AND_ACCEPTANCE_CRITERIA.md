@@ -52,6 +52,7 @@ Status: proposal. No test in this document exists yet, unless marked "existing".
 | ST-15 | Update or delete in evidence tables | Rejected |
 | ST-16 | 20 parallel budget reservations with a limit of 4 | Exactly 4 succeed |
 | ST-17 | `support_agent` tool list | No code or file tools (fails today, F-06) |
+| ST-18 | Admin decides, or the server consumes, a level 3 approval | Refused; the row cannot even be stored |
 
 ## 4. Regression tests
 
