@@ -1,19 +1,16 @@
 import Stripe from 'stripe'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { enqueue } from '@/lib/jobs/queue'
-import { applyStripePaymentEvent } from '@/lib/services/paymentStateService'
 
 export async function handlePaymentFailed(event: Stripe.Event) {
   const pi = event.data.object as Stripe.PaymentIntent
 
-  await applyStripePaymentEvent({
-    stripeEvent: event,
+  // A declined card does not end the payment: the customer can try another one on
+  // the same PaymentIntent. The escrow stays 'pending'; it is cancelled only by
+  // payment_intent.canceled.
+  console.info('[WEBHOOK] Payment attempt failed', {
     paymentIntentId: pi.id,
-    eventKind: 'payment_failed',
-    metadata: {
-      failureCode: pi.last_payment_error?.code,
-      failureMessage: pi.last_payment_error?.message,
-    },
+    failureCode: pi.last_payment_error?.code,
   })
 
   // Send payment failure email

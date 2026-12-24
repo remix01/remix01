@@ -1651,6 +1651,7 @@ export type Database = {
           created_at: string
           description: string | null
           hold_id: string | null
+          escrow_id: string | null
           id: string
           opened_by: string
           opened_by_role: string
@@ -1666,6 +1667,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           hold_id?: string | null
+          escrow_id?: string | null
           id?: string
           opened_by: string
           opened_by_role: string
@@ -1681,6 +1683,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           hold_id?: string | null
+          escrow_id?: string | null
           id?: string
           opened_by?: string
           opened_by_role?: string
@@ -1999,6 +2002,8 @@ export type Database = {
           created_at: string
           updated_at: string
           inquiry_id: string | null
+          ponudba_id: string | null
+          user_id: string | null
           partner_id: string | null
           customer_email: string
           amount_total_cents: number
@@ -2027,6 +2032,8 @@ export type Database = {
           created_at?: string
           updated_at?: string
           inquiry_id?: string | null
+          ponudba_id?: string | null
+          user_id?: string | null
           partner_id?: string | null
           customer_email: string
           amount_total_cents: number
@@ -2055,6 +2062,8 @@ export type Database = {
           created_at?: string
           updated_at?: string
           inquiry_id?: string | null
+          ponudba_id?: string | null
+          user_id?: string | null
           partner_id?: string | null
           customer_email?: string
           amount_total_cents?: number

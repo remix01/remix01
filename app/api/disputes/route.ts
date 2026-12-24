@@ -27,6 +27,7 @@ export async function GET(request: NextRequest) {
         `
         id,
         hold_id,
+        escrow_id,
         opened_by,
         reason,
         description,
@@ -57,7 +58,7 @@ export async function GET(request: NextRequest) {
 
     const result = (disputes || []).map((dispute) => ({
       id: dispute.id,
-      escrowId: dispute.hold_id,
+      escrowId: dispute.escrow_id ?? dispute.hold_id,
       reason: dispute.reason,
       description: dispute.description,
       status: dispute.status,

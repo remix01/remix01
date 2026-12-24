@@ -21,11 +21,12 @@ describe('marketplace status transitions', () => {
     expect(canTransitionPovprasevanje('v_teku', 'preklicano')).toBe(false)
   })
 
-  test.each([
-    '20261224_customer_flow_and_access_fixes.sql',
-    '20261224120000_request_status_and_direct_accept.sql',
-  ])('%s allows every request status', (file) => {
-    const sql = fs.readFileSync(path.join(process.cwd(), 'supabase/migrations', file), 'utf8')
+  test('the last status constraint in the migrations allows every request status', () => {
+    const dir = path.join(process.cwd(), 'supabase/migrations')
+    const sql = fs.readdirSync(dir).sort()
+      .map((file) => fs.readFileSync(path.join(dir, file), 'utf8'))
+      .filter((text) => /povprasevanja_status_check\s+CHECK \(status IN/.test(text))
+      .at(-1) ?? ''
     const check = sql.match(/povprasevanja_status_check\s+CHECK \(status IN \(([^)]*)\)/)?.[1] ?? ''
     const allowed = [...check.matchAll(/'(\w+)'/g)].map((m) => m[1])
     expect(allowed.sort()).toEqual(Object.keys(POVPRASEVANJE_TRANSITIONS).sort())

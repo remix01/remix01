@@ -3,11 +3,9 @@ import { BaseAgent } from '../base/BaseAgent'
 import type { AgentType, AgentMessage, AgentResponse } from '../base/types'
 import { runGuardrails } from '@/lib/agent/guardrails'
 import { checkPermission, type Session } from '@/lib/agent/permissions'
-import { assertTransition } from '@/lib/agent/state-machine'
 import { workingMemory } from '@/lib/agent/memory/workingMemory'
 import { messageBus } from '../base/MessageBus'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { enqueue } from '@/lib/jobs/queue'
 import { tracer } from '@/lib/observability/tracing'
 import { v4 as uuidv4 } from 'uuid'
 
@@ -87,13 +85,13 @@ export class EscrowAgent extends BaseAgent {
           response = await this.acceptOffer(payload as any, userId, sessionId, message.correlationId)
           break
         case 'captureEscrow':
-          response = await this.captureEscrow(payload as any, userId, sessionId, message.correlationId)
+          response = this.moneyActionRefused(action)
           break
         case 'releaseEscrow':
-          response = await this.releaseEscrow(payload as any, userId, sessionId, message.correlationId)
+          response = this.moneyActionRefused(action)
           break
         case 'refundEscrow':
-          response = await this.refundEscrow(payload as any, userId, sessionId, message.correlationId)
+          response = this.moneyActionRefused(action)
           break
         case 'escrowStatus':
           response = await this.getStatus(payload as any, userId)
@@ -262,271 +260,17 @@ export class EscrowAgent extends BaseAgent {
     }
   }
 
-  private async captureEscrow(
-    payload: { escrowId: string },
-    userId: string,
-    sessionId: string,
-    correlationId: string
-  ): Promise<AgentResponse> {
-    const startTime = Date.now()
-    try {
-      // 1. Check state transition
-      try {
-        await assertTransition('escrow', payload.escrowId, 'captured', sessionId)
-      } catch (error: unknown) {
-        this.log('state_transition_failed', { error: (error as any).error })
-        return {
-          success: false,
-          error: (error as any).error || 'Invalid state transition',
-          handledBy: this.type,
-          durationMs: Date.now() - startTime,
-        }
-      }
-
-      // 2. Update DB
-      const { error } = await supabaseAdmin
-        .from('escrows')
-        .update({ status: 'captured', updated_at: new Date().toISOString() })
-        .eq('id', payload.escrowId)
-
-      if (error) {
-        this.log('capture_escrow_failed', { error: getErrorMessage(error) })
-        return {
-          success: false,
-          error: 'Failed to capture escrow',
-          handledBy: this.type,
-          durationMs: Date.now() - startTime,
-        }
-      }
-
-      // 3. Enqueue Stripe capture job
-      try {
-        await enqueue('stripe_capture_payment', {
-          escrowId: payload.escrowId,
-        })
-      } catch (err) {
-        console.warn('[EscrowAgent] Failed to enqueue stripe_capture_payment:', err)
-      }
-
-      // 4. Mark completed
-      workingMemory.markCompleted(sessionId, 'captureEscrow')
-
-      // 5. Broadcast event
-      const eventMessage = {
-        id: uuidv4(),
-        from: this.type as AgentType,
-        to: 'notify' as AgentType,
-        type: 'event' as const,
-        action: 'escrow_captured',
-        payload: { escrowId: payload.escrowId, userId },
-        correlationId,
-        sessionId,
-        userId,
-        timestamp: Date.now(),
-        priority: 'high' as const,
-      }
-
-      try {
-        await messageBus.send(eventMessage)
-      } catch (err) {
-        console.warn('[EscrowAgent] Failed to broadcast escrow_captured event:', err)
-      }
-
-      this.log('escrow_captured', { escrowId: payload.escrowId })
-
-      return {
-        success: true,
-        data: { escrowId: payload.escrowId },
-        handledBy: this.type,
-        durationMs: Date.now() - startTime,
-      }
-    } catch (error: unknown) {
-      this.log('capture_escrow_error', { error: (error as Error)?.message })
-      return {
-        success: false,
-        error: (error as Error)?.message || 'Failed to capture escrow',
-        handledBy: this.type,
-        durationMs: Date.now() - startTime,
-      }
-    }
-  }
-
-  private async releaseEscrow(
-    payload: { escrowId: string },
-    userId: string,
-    sessionId: string,
-    correlationId: string
-  ): Promise<AgentResponse> {
-    const startTime = Date.now()
-    try {
-      // 1. Check state transition
-      try {
-        await assertTransition('escrow', payload.escrowId, 'released', sessionId)
-      } catch (error: unknown) {
-        this.log('state_transition_failed', { error: (error as any).error })
-        return {
-          success: false,
-          error: (error as any).error || 'Invalid state transition',
-          handledBy: this.type,
-          durationMs: Date.now() - startTime,
-        }
-      }
-
-      // 2. Update DB
-      const { error } = await supabaseAdmin
-        .from('escrows')
-        .update({ status: 'released', released_at: new Date().toISOString() })
-        .eq('id', payload.escrowId)
-
-      if (error) {
-        this.log('release_escrow_failed', { error: getErrorMessage(error) })
-        return {
-          success: false,
-          error: 'Failed to release escrow',
-          handledBy: this.type,
-          durationMs: Date.now() - startTime,
-        }
-      }
-
-      // 3. Enqueue Stripe release job
-      try {
-        await enqueue('stripe_release_payment', {
-          escrowId: payload.escrowId,
-        })
-      } catch (err) {
-        console.warn('[EscrowAgent] Failed to enqueue stripe_release_payment:', err)
-      }
-
-      // 4. Mark completed
-      workingMemory.markCompleted(sessionId, 'releaseEscrow')
-
-      // 5. Broadcast event
-      const eventMessage = {
-        id: uuidv4(),
-        from: this.type as AgentType,
-        to: 'notify' as AgentType,
-        type: 'event' as const,
-        action: 'escrow_released',
-        payload: { escrowId: payload.escrowId, userId },
-        correlationId,
-        sessionId,
-        userId,
-        timestamp: Date.now(),
-        priority: 'high' as const,
-      }
-
-      try {
-        await messageBus.send(eventMessage)
-      } catch (err) {
-        console.warn('[EscrowAgent] Failed to broadcast escrow_released event:', err)
-      }
-
-      this.log('escrow_released', { escrowId: payload.escrowId })
-
-      return {
-        success: true,
-        data: { escrowId: payload.escrowId },
-        handledBy: this.type,
-        durationMs: Date.now() - startTime,
-      }
-    } catch (error: unknown) {
-      this.log('release_escrow_error', { error: (error as Error)?.message })
-      return {
-        success: false,
-        error: (error as Error)?.message || 'Failed to release escrow',
-        handledBy: this.type,
-        durationMs: Date.now() - startTime,
-      }
-    }
-  }
-
-  private async refundEscrow(
-    payload: { escrowId: string; reason?: string },
-    userId: string,
-    sessionId: string,
-    correlationId: string
-  ): Promise<AgentResponse> {
-    const startTime = Date.now()
-    try {
-      // 1. Check state transition
-      try {
-        await assertTransition('escrow', payload.escrowId, 'refunded', sessionId)
-      } catch (error: unknown) {
-        this.log('state_transition_failed', { error: (error as any).error })
-        return {
-          success: false,
-          error: (error as any).error || 'Invalid state transition',
-          handledBy: this.type,
-          durationMs: Date.now() - startTime,
-        }
-      }
-
-      // 2. Update DB
-      const { error } = await supabaseAdmin
-        .from('escrows')
-        .update({ status: 'refunded', refunded_at: new Date().toISOString() })
-        .eq('id', payload.escrowId)
-
-      if (error) {
-        this.log('refund_escrow_failed', { error: getErrorMessage(error) })
-        return {
-          success: false,
-          error: 'Failed to refund escrow',
-          handledBy: this.type,
-          durationMs: Date.now() - startTime,
-        }
-      }
-
-      // 3. Enqueue Stripe refund job
-      try {
-        await enqueue('stripe_refund_payment', {
-          escrowId: payload.escrowId,
-          reason: payload.reason,
-        })
-      } catch (err) {
-        console.warn('[EscrowAgent] Failed to enqueue stripe_refund_payment:', err)
-      }
-
-      // 4. Mark completed
-      workingMemory.markCompleted(sessionId, 'refundEscrow')
-
-      // 5. Broadcast event
-      const eventMessage = {
-        id: uuidv4(),
-        from: this.type as AgentType,
-        to: 'notify' as AgentType,
-        type: 'event' as const,
-        action: 'escrow_refunded',
-        payload: { escrowId: payload.escrowId, userId, reason: payload.reason },
-        correlationId,
-        sessionId,
-        userId,
-        timestamp: Date.now(),
-        priority: 'high' as const,
-      }
-
-      try {
-        await messageBus.send(eventMessage)
-      } catch (err) {
-        console.warn('[EscrowAgent] Failed to broadcast escrow_refunded event:', err)
-      }
-
-      this.log('escrow_refunded', { escrowId: payload.escrowId })
-
-      return {
-        success: true,
-        data: { escrowId: payload.escrowId },
-        handledBy: this.type,
-        durationMs: Date.now() - startTime,
-      }
-    } catch (error: unknown) {
-      this.log('refund_escrow_error', { error: (error as Error)?.message })
-      return {
-        success: false,
-        error: (error as Error)?.message || 'Failed to refund escrow',
-        handledBy: this.type,
-        durationMs: Date.now() - startTime,
-      }
+  /**
+   * Money moves only through lib/services/escrowSettlement.ts, started by the
+   * customer's button, an admin or the cron - never by a chat message.
+   */
+  private moneyActionRefused(action: string): AgentResponse {
+    this.log('money_action_refused', { action })
+    return {
+      success: false,
+      error: 'Denarja prek pomočnika ni mogoče premikati. Uporabite gumb v aplikaciji.',
+      handledBy: this.type,
+      durationMs: 0,
     }
   }
 

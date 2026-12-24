@@ -59,11 +59,16 @@ export function PovprasevanjeDetailClient({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ponudbaId: activePonudba.id })
       })
-      if (res.ok) {
+      if (res.status === 202) {
+        // Confirmed, but the craftsman cannot be paid yet
+        const data = await res.json().catch(() => null)
+        alert(data?.message ?? 'Delo je potrjeno, izplačilo še čaka.')
+      } else if (res.ok) {
         alert('✅ Plačilo uspešno sproščeno!')
         router.refresh()
       } else {
-        alert('Napaka pri sproščanju plačila.')
+        const data = await res.json().catch(() => null)
+        alert(data?.message ?? data?.error ?? 'Napaka pri sproščanju plačila.')
       }
     } catch {
       alert('Napaka pri sproščanju plačila.')

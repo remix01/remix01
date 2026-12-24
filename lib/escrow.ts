@@ -18,7 +18,7 @@ export const ALLOWED_ESCROW_TRANSITIONS: Record<EscrowStatus, EscrowStatus[]> = 
   disputed: ['released', 'refunded', 'resolving'],
   cancelled: [],
   releasing: ['paid', 'released', 'cancelled', 'refunded'],
-  resolving: ['disputed', 'released', 'refunded'],
+  resolving: ['disputed', 'released', 'refunded', 'paid'],
 }
 
 // ── AUDIT LOG
@@ -38,30 +38,18 @@ export async function writeAuditLog(params: {
   metadata?:     Record<string, unknown>
 }): Promise<void> {
   try {
-    await supabaseAdmin.from('escrow_audit_log').insert({
+    const { error } = await supabaseAdmin.from('escrow_audit_log').insert({
       transaction_id: params.transactionId,
       action: params.eventType,
       performed_by: null,
       old_state: params.statusBefore ? { status: params.statusBefore, actor: params.actor } as import('@/types/supabase').Json : null,
-      new_state: { status: params.statusAfter, actor: params.actor, amount_cents: params.amountCents, stripe_event_id: params.stripeEventId, ...(params.metadata ?? {}) } as import('@/types/supabase').Json,
+      new_state: { status: params.statusAfter, actor: params.actor, actor_id: params.actorId, amount_cents: params.amountCents, stripe_event_id: params.stripeEventId, ...(params.metadata ?? {}) } as import('@/types/supabase').Json,
     })
+    if (error) console.error('[AUDIT LOG FAIL]', error.message, { transactionId: params.transactionId })
   } catch (err) {
     // Audit log nikoli ne sme blokirati glavnega toka
     console.error('[AUDIT LOG FAIL]', err)
   }
-}
-
-// ── IDEMPOTENTNOST
-/**
- * Preveri ali je bil Stripe event že obdelan.
- * Ključno za preprečitev dvojnega procesiranja.
- */
-export async function isStripeEventProcessed(
-  stripeEventId: string
-): Promise<boolean> {
-  // stripe_event_id idempotency not tracked in current schema — always allow processing
-  void stripeEventId
-  return false
 }
 
 // ── STANJE TRANSAKCIJE

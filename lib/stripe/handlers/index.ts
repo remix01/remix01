@@ -1,6 +1,6 @@
 import Stripe from 'stripe'
 import { handleCheckoutCompleted } from './checkoutCompleted'
-import { handlePaymentSucceeded } from './paymentSucceeded'
+import { handlePaymentSucceeded, syncEscrowPayment } from './paymentSucceeded'
 import { handlePaymentFailed } from './paymentFailed'
 import { handleSubscriptionUpdated } from './subscriptionUpdated'
 import { handleConnectAccount } from './connectAccount'
@@ -42,6 +42,13 @@ async function handleChargeRefunded(event: Stripe.Event) {
     : charge.payment_intent?.id
 
   if (!piId) return
+  // Subscription charges have a customer and no escrow
+  if (charge.customer) return
+  // The event is also sent for partial refunds, which leave the escrow open
+  if (charge.refunded === false) {
+    console.warn('[WEBHOOK] Partial refund, escrow status unchanged', { paymentIntentId: piId, amountRefunded: charge.amount_refunded })
+    return
+  }
 
   const { applied, reason, currentStatus } = await applyStripePaymentEvent({
     stripeEvent: event,
@@ -51,6 +58,10 @@ async function handleChargeRefunded(event: Stripe.Event) {
     metadata: { refundAmount: charge.amount_refunded },
   })
 
+  if (!applied && currentStatus === 'released') {
+    console.error('[WEBHOOK] Refund of an escrow that was already paid out, reverse the transfer in Stripe', { paymentIntentId: piId })
+  }
+
   if (!applied && isTransientSkip(reason, currentStatus)) {
     throw new Error(
       `[WEBHOOK] charge.refunded out-of-order for ${piId} (${reason}, status=${currentStatus ?? 'none'}), needs Stripe retry`
@@ -58,9 +69,26 @@ async function handleChargeRefunded(event: Stripe.Event) {
   }
 }
 
+/** The customer's bank reversed the payment: stop the payout until it is resolved. */
+async function handleChargeDisputed(event: Stripe.Event) {
+  const dispute = event.data.object as Stripe.Dispute
+  const piId = typeof dispute.payment_intent === 'string' ? dispute.payment_intent : dispute.payment_intent?.id
+  if (!piId) return
+
+  await applyStripePaymentEvent({
+    stripeEvent: event,
+    paymentIntentId: piId,
+    eventKind: 'dispute_opened',
+    metadata: { stripeDisputeId: dispute.id, reason: dispute.reason },
+  })
+}
+
 export const stripeWebhookHandlers: Record<string, StripeWebhookHandler> = {
   'checkout.session.completed': handleCheckoutCompleted,
   'payment_intent.succeeded': handlePaymentSucceeded,
+  'payment_intent.amount_capturable_updated': syncEscrowPayment,
+  'payment_intent.canceled': syncEscrowPayment,
+  'charge.dispute.created': handleChargeDisputed,
   'payment_intent.payment_failed': handlePaymentFailed,
   'customer.subscription.updated': handleSubscriptionUpdated,
   'customer.subscription.created': handleSubscriptionUpdated,
