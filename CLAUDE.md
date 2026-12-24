@@ -246,10 +246,10 @@ public/                → Static assets
 └── ...
 
 supabase/              → Supabase configuration
-├── migrations/         → Database migrations
-│   └── 20260324_add_hitl_approval_system.sql
-├── functions/          → PostgreSQL functions
-└── config.toml
+├── README.md           → Rules and pending migrations ⚠️ READ FIRST
+├── migrations/         → Only source of truth: production history + pending
+├── migrations_legacy/  → Archive, never run
+└── schema.sql          → Outdated snapshot
 
 types/                 → TypeScript type definitions
 ├── database.ts

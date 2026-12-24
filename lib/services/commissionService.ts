@@ -1,211 +1,41 @@
 /**
- * Commission Service — Tracks platform commissions on completed jobs
- * 
- * Responsibilities:
- * - Create commission logs when jobs complete
- * - Track commission status through lifecycle
- * - Handle Stripe transfers to partner accounts
- * - Manage retries for failed transfers
- * - Emit events for analytics and notifications
+ * Commission Service — reports on platform commissions.
+ *
+ * The rows are written by escrowSettlement.ts when a craftsman is actually paid.
+ * This service must not transfer money itself: a second way to pay the same job
+ * would be a second payment.
  */
 
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { stripe } from '@/lib/stripe'
-import { STRIPE_PRODUCTS } from '@/lib/stripe/config'
-import type { Database } from '@/types/supabase'
-
-export type CommissionStatus = 
-  | 'pending' | 'earned' | 'transferred' | 'failed' | 'refunded'
-
-interface CommissionLogParams {
-  escrowId: string
-  partnerId: string
-  inquiryId?: string
-  grossAmountCents: number
-  commissionRate: number  // 0.10 for 10%, 0.05 for 5%
-  stripeAccountId?: string
-}
-
-interface TransferResult {
-  success: boolean
-  transferId?: string
-  error?: string
-}
+import { releaseEscrow } from '@/lib/services/escrowSettlement'
 
 export const commissionService = {
   /**
-   * Create a commission log when job is completed
-   * Called after escrow payment is captured and job marked complete
-   */
-  async createCommissionLog(params: CommissionLogParams) {
-    const commissionCents = Math.round(
-      params.grossAmountCents * params.commissionRate
-    )
-    const partnerPayoutCents = params.grossAmountCents - commissionCents
-
-    const { data, error } = await supabaseAdmin
-      .from('commission_logs')
-      .insert({
-        escrow_id: params.escrowId,
-        partner_id: params.partnerId,
-        inquiry_id: params.inquiryId,
-        gross_amount_cents: params.grossAmountCents,
-        commission_rate: params.commissionRate,
-        commission_cents: commissionCents,
-        partner_payout_cents: partnerPayoutCents,
-        stripe_account_id: params.stripeAccountId,
-        status: 'earned',
-        captured_at: new Date().toISOString(),
-      })
-      .select()
-      .single()
-
-    if (error) {
-      console.error('[CommissionService] Failed to create log:', error)
-      throw error
-    }
-
-    return {
-      id: data.id,
-      commission: commissionCents / 100,  // EUR
-      payout: partnerPayoutCents / 100,   // EUR
-    }
-  },
-
-  /**
-   * Transfer commission payout to partner's Stripe connected account
-   * Uses Stripe Connect for marketplace transfers
-   */
-  async transferToPartner(
-    commissionId: string,
-    stripeAccountId: string,
-    amountCents: number
-  ): Promise<TransferResult> {
-    try {
-      // Get commission record for audit trail
-      const { data: commission, error: fetchError } = await supabaseAdmin
-        .from('commission_logs')
-        .select('*')
-        .eq('id', commissionId)
-        .single()
-
-      if (fetchError || !commission) {
-        throw new Error(`Commission log not found: ${commissionId}`)
-      }
-
-      // Create Stripe transfer to partner's connected account
-      const transfer = await stripe.transfers.create({
-        amount: amountCents,
-        currency: 'eur',
-        destination: stripeAccountId,
-        description: `Job payout - Inquiry ${commission.inquiry_id}`,
-        metadata: {
-          commission_id: commissionId,
-          inquiry_id: commission.inquiry_id,
-        },
-      }, {
-        // Overlapping runs of the same attempt must not pay twice (the cron lock
-        // is skipped when Redis is down). Scoped per attempt because Stripe
-        // replays a stored failure when a key is reused.
-        idempotencyKey: `commission-transfer-${commissionId}-${commission.transfer_attempts || 0}`,
-      })
-
-      // Update commission log with transfer info
-      const { error: updateError } = await supabaseAdmin
-        .from('commission_logs')
-        .update({
-          status: 'transferred',
-          stripe_transfer_id: transfer.id,
-          transferred_at: new Date().toISOString(),
-          transfer_attempts: (commission.transfer_attempts || 0) + 1,
-        })
-        .eq('id', commissionId)
-
-      if (updateError) {
-        console.error('[CommissionService] Failed to update transfer:', updateError)
-      }
-
-      return {
-        success: true,
-        transferId: transfer.id,
-      }
-    } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : String(error)
-      
-      // Update with failure info
-      await supabaseAdmin
-        .from('commission_logs')
-        .update({
-          status: 'failed',
-          failed_at: new Date().toISOString(),
-          last_error: errorMsg,
-          last_attempted_at: new Date().toISOString(),
-          transfer_attempts: (await supabaseAdmin
-            .from('commission_logs')
-            .select('transfer_attempts')
-            .eq('id', commissionId)
-            .single()
-            .then(r => r.data?.transfer_attempts || 0)) + 1,
-        })
-        .eq('id', commissionId)
-
-      console.error('[CommissionService] Transfer failed:', errorMsg)
-      return {
-        success: false,
-        error: errorMsg,
-      }
-    }
-  },
-
-  /**
-   * Retry failed transfers (called by cron job)
-   * Attempts to re-transfer commissions that failed
+   * Payouts that could not be made at the release because the craftsman had no
+   * active Stripe account: the money is captured, the escrow still 'paid'.
    */
   async retryFailedTransfers() {
-    const retryCutoffIso = new Date(Date.now() - 60 * 60 * 1000).toISOString()
-
-    const { data: failedLogs, error } = await supabaseAdmin
-      .from('commission_logs')
-      .select('*')
-      .eq('status', 'failed')
-      .lt('transfer_attempts', 3)  // Max 3 attempts
-
-    if (error) {
-      console.error('[CommissionService] Failed to fetch failed transfers:', error)
-      return { retried: 0, succeeded: 0, failed: 0 }
-    }
+    const { data: waiting, error } = await supabaseAdmin
+      .from('escrow_transactions')
+      .select('id')
+      .eq('status', 'paid')
+      .eq('stripe_release_status', 'release')
+      .order('updated_at', { ascending: true })
+      .limit(20)
+    if (error) throw new Error(`[CommissionService] ${error.message}`)
 
     let succeeded = 0
     let failed = 0
-
-    const eligibleLogs = (failedLogs || []).filter((log: any) => {
-      if (!log.last_attempted_at) return true
-      return new Date(log.last_attempted_at).toISOString() < retryCutoffIso
-    })
-
-    for (const log of eligibleLogs) {
-      if (!log.stripe_account_id) {
-        continue
-      }
-
-      const result = await this.transferToPartner(
-        log.id,
-        log.stripe_account_id,
-        log.partner_payout_cents
-      )
-
-      if (result.success) {
-        succeeded++
-      } else {
+    for (const { id } of waiting ?? []) {
+      try {
+        const result = await releaseEscrow(id, 'paid', { actor: 'system', actorId: 'payout-retry', reason: 'payout_retry' })
+        if (result.status === 'released') succeeded++
+      } catch (err) {
         failed++
+        console.error(`[CommissionService] Payout retry of escrow ${id} failed:`, err)
       }
     }
-
-    return {
-      retried: eligibleLogs.length,
-      succeeded,
-      failed,
-    }
+    return { retried: waiting?.length ?? 0, succeeded, failed }
   },
 
   /**
@@ -222,8 +52,11 @@ export const commissionService = {
       throw new Error(`Commission log not found: ${commissionId}`)
     }
 
-    // If already transferred, we'd need to reverse via Stripe
-    // For now, just mark as refunded in DB
+    // 'refunded' would hide that the craftsman still has the money
+    if (commission.status === 'transferred') {
+      throw new Error(`Commission ${commissionId} is paid out: reverse Stripe transfer ${commission.stripe_transfer_id} first`)
+    }
+
     const { error } = await supabaseAdmin
       .from('commission_logs')
       .update({

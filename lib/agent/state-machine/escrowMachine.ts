@@ -1,24 +1,8 @@
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import { ALLOWED_ESCROW_TRANSITIONS } from '@/lib/escrow'
 
-/**
- * ESCROW STATE MACHINE
- * 
- * Valid transitions based on the escrow_transactions status column:
- * pending     → payment created, not yet charged
- * paid        → customer paid, funds held in escrow
- * released    → terminal: partner got paid
- * refunded    → terminal: customer got refund
- * disputed    → spor open, awaiting admin resolution
- * cancelled   → terminal: pre-payment cancellation
- */
-const escrowTransitions: Record<string, string[]> = {
-  pending: ['paid', 'cancelled'],         // Can be paid or cancelled before payment
-  paid: ['released', 'refunded', 'disputed'], // Main escrow flow after payment
-  disputed: ['released', 'refunded'],     // Admin resolves dispute to release or refund
-  released: [],                            // TERMINAL: no further transitions
-  refunded: [],                            // TERMINAL: no further transitions
-  cancelled: [],                           // TERMINAL: no further transitions
-}
+// One table of transitions for the whole application: lib/escrow.ts
+const escrowTransitions: Record<string, string[]> = ALLOWED_ESCROW_TRANSITIONS
 
 // Terminal states that can NEVER transition
 const TERMINAL_STATES = new Set(['released', 'refunded', 'cancelled'])

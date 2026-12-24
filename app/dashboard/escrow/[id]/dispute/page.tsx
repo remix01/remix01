@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { OpenDisputeForm } from './components/OpenDisputeForm'
 import Link from 'next/link'
+import { escrowParty } from '@/lib/services/escrowAccess'
 import { ChevronLeft } from 'lucide-react'
 
 interface PageProps {
@@ -37,12 +38,12 @@ export default async function OpenDisputePage({ params }: PageProps) {
   }
 
   // Verify ownership
-  if (escrow.created_by !== user.id) {
+  if (!escrowParty(escrow, user)) {
     redirect('/dashboard')
   }
 
-  // Check escrow status - only 'paid' or 'captured' can be disputed
-  if (!['paid', 'captured'].includes(escrow.status)) {
+  // Check escrow status - only 'paid' can be disputed
+  if (escrow.status !== 'paid') {
     redirect(`/dashboard/escrow/${id}`)
   }
 
@@ -68,7 +69,7 @@ export default async function OpenDisputePage({ params }: PageProps) {
           escrowId={id}
           customerName={escrow.customer_name || 'Stranka'}
           partnerName={escrow.partner_name || 'Partner'}
-          amount={escrow.amount_cents || 0}
+          amount={escrow.amount_total_cents || 0}
         />
       </div>
     </main>

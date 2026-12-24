@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
+import { requireAdmin } from '@/lib/admin-auth'
+import { escrowParty } from '@/lib/services/escrowAccess'
 
 export async function GET(
   request: NextRequest,
@@ -24,7 +26,7 @@ export async function GET(
     // Verify user owns this transaction OR is admin
     const { data: escrow, error: escrowError } = await supabaseAdmin
       .from('escrow_transactions')
-      .select('partner_id, customer_email')
+      .select('partner_id, user_id, customer_email')
       .eq('id', transactionId)
       .maybeSingle()
 
@@ -33,17 +35,9 @@ export async function GET(
     }
 
     // Check if user is the partner, customer, or admin
-    const { data: profile } = await supabaseAdmin
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .maybeSingle()
+    const isAdmin = await requireAdmin().then(() => true, () => false)
 
-    const isAdmin = profile?.role === 'admin'
-    const isPartner = escrow.partner_id === user.id
-    const isCustomer = escrow.customer_email === user.email
-
-    if (!isAdmin && !isPartner && !isCustomer) {
+    if (!isAdmin && !escrowParty(escrow, user)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 })
     }
 
@@ -51,7 +45,7 @@ export async function GET(
       .from('escrow_audit_log')
       .select('*')
       .eq('transaction_id', transactionId)
-      .order('created_at', { ascending: true })
+      .order('performed_at', { ascending: true })
 
     if (error) throw error
 

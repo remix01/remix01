@@ -161,8 +161,7 @@ export function registerNotificationSubscriber() {
         return
       }
 
-      await (notificationService as any).notifyPaymentReleased(payload.partnerId, payload.netAmount, payload.taskId)
-
+      // The craftsman's own notification is sent by escrowSettlement
       log('info', '[NotificationSubscriber] payment.released notified', {
         correlationId,
         taskId: payload.taskId,
@@ -175,7 +174,7 @@ export function registerNotificationSubscriber() {
         title: 'Plačilo izvršeno',
         details: {
           'Naloga ID': payload.taskId,
-          'Znesek': `€${(payload.netAmount / 100).toFixed(2)}`,
+          'Znesek': `€${payload.netAmount.toFixed(2)}`,
         },
         link: `https://liftgo.net/admin/narocila/${payload.taskId}`,
       }).catch((err) => log('error', '[NotificationSubscriber] Slack payment.released failed', { correlationId, error: String(err) }))

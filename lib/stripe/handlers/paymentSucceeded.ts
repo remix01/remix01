@@ -1,6 +1,7 @@
 import Stripe from 'stripe'
 import { subscriptionService } from '@/lib/services/subscription.service'
-import { applyStripePaymentEvent } from '@/lib/services/paymentStateService'
+import { stripe } from '@/lib/stripe/client'
+import { syncEscrowWithPaymentIntent } from '@/lib/services/escrowSettlement'
 
 export async function handlePaymentSucceeded(event: Stripe.Event) {
   const pi = event.data.object as Stripe.PaymentIntent
@@ -12,11 +13,21 @@ export async function handlePaymentSucceeded(event: Stripe.Event) {
     await subscriptionService.updateSubscription(paymentUserId, customerId, paymentTier)
   }
 
-  await applyStripePaymentEvent({
-    stripeEvent: event,
-    paymentIntentId: pi.id,
-    eventKind: 'payment_succeeded',
-    extraFields: { paid_at: new Date().toISOString() },
-    metadata: { stripeEventType: event.type, piStatus: pi.status },
-  })
+  await syncEscrowPayment(event)
+}
+
+/**
+ * payment_intent.amount_capturable_updated, .succeeded and .canceled.
+ * Escrow payments use manual capture: the card is authorised first (that is when
+ * the escrow becomes 'paid') and 'succeeded' follows only at the release.
+ */
+export async function syncEscrowPayment(event: Stripe.Event) {
+  const pi = event.data.object as Stripe.PaymentIntent
+  // The event may be an old one that is being retried
+  const current = pi.metadata?.ponudba_id ? await stripe.paymentIntents.retrieve(pi.id) : pi
+  const { reason } = await syncEscrowWithPaymentIntent(current, event.type)
+
+  if (reason === 'missing_local_payment' && pi.metadata?.ponudba_id) {
+    throw new Error(`[WEBHOOK] ${event.type}: escrow for ${pi.id} not saved yet, needs Stripe retry`)
+  }
 }

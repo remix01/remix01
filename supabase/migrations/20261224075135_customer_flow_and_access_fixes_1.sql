@@ -1,0 +1,81 @@
+ALTER TABLE public.povprasevanja
+  ADD COLUMN IF NOT EXISTS lead_status text,
+  ADD COLUMN IF NOT EXISTS lead_fingerprint text;
+
+CREATE INDEX IF NOT EXISTS idx_povprasevanja_lead_fingerprint
+  ON public.povprasevanja (lead_fingerprint, created_at DESC)
+  WHERE lead_fingerprint IS NOT NULL;
+
+ALTER TABLE public.povprasevanja DROP CONSTRAINT IF EXISTS povprasevanja_status_check;
+ALTER TABLE public.povprasevanja ADD CONSTRAINT povprasevanja_status_check
+  CHECK (status IN ('odprto', 'dodeljeno', 'v_teku', 'zakljuceno', 'preklicano'));
+
+CREATE OR REPLACE FUNCTION public.accept_ponudba(
+  p_ponudba_id uuid,
+  p_povprasevanje_id uuid,
+  p_narocnik_id uuid
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_obrtnik_id uuid;
+  v_owner_id uuid;
+  v_pov_status text;
+  v_ponudba_status text;
+BEGIN
+  -- NULL-safe: a caller without a session must not pass
+  IF auth.uid() IS NULL OR p_narocnik_id IS DISTINCT FROM auth.uid() THEN
+    RAISE EXCEPTION 'Nimate dostopa do tega povpraševanja' USING ERRCODE = '42501';
+  END IF;
+
+  -- The row lock stops two offers being accepted at the same time
+  SELECT narocnik_id, status INTO v_owner_id, v_pov_status
+  FROM povprasevanja
+  WHERE id = p_povprasevanje_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Povpraševanje ni najdeno';
+  END IF;
+
+  IF v_owner_id IS DISTINCT FROM p_narocnik_id THEN
+    RAISE EXCEPTION 'Nimate dostopa do tega povpraševanja' USING ERRCODE = '42501';
+  END IF;
+
+  IF v_pov_status NOT IN ('odprto', 'dodeljeno') THEN
+    RAISE EXCEPTION 'Povpraševanje ne dovoljuje sprejema ponudbe v trenutnem stanju';
+  END IF;
+
+  SELECT obrtnik_id, status INTO v_obrtnik_id, v_ponudba_status
+  FROM ponudbe
+  WHERE id = p_ponudba_id AND povprasevanje_id = p_povprasevanje_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Ponudba ni najdena ali ne pripada temu povpraševanju';
+  END IF;
+
+  IF v_ponudba_status IS DISTINCT FROM 'poslana' THEN
+    RAISE EXCEPTION 'Te ponudbe ni več mogoče sprejeti';
+  END IF;
+
+  UPDATE ponudbe SET status = 'sprejeta', accepted_at = now()
+  WHERE id = p_ponudba_id;
+
+  UPDATE ponudbe SET status = 'zavrnjena'
+  WHERE povprasevanje_id = p_povprasevanje_id
+    AND id <> p_ponudba_id
+    AND status = 'poslana';
+
+  UPDATE povprasevanja SET status = 'v_teku', obrtnik_id = v_obrtnik_id
+  WHERE id = p_povprasevanje_id;
+
+  RETURN v_obrtnik_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.accept_ponudba(uuid, uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.accept_ponudba(uuid, uuid, uuid) TO authenticated, service_role;;

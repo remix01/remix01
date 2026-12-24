@@ -4,7 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { createClient } from '@/lib/supabase/server'
 
 const disputeSchema = z.object({
-  jobId: z.string().cuid(),
+  jobId: z.string().uuid(),
   reason: z.string().min(10).max(1000),
 })
 
@@ -61,22 +61,28 @@ export async function POST(request: NextRequest) {
     }
 
     // 7. Update job and payment status to DISPUTED
-    const { error: jobUpdateError } = await supabaseAdmin
-      .from('job')
-      .update({ status: 'DISPUTED' })
-      .eq('id', jobId)
-
-    const { error: paymentUpdateError } = await supabaseAdmin
+    // Payment first: that is what stops the payout
+    const { data: disputed, error: paymentUpdateError } = await supabaseAdmin
       .from('payment')
       .update({
         status: 'DISPUTED',
         dispute_reason: reason,
       })
       .eq('id', job.payment.id)
+      .eq('status', job.payment.status)
+      .select('id')
 
-    if (jobUpdateError || paymentUpdateError) {
-      throw new Error('Database update failed')
+    if (paymentUpdateError) throw new Error(paymentUpdateError.message)
+    if (!disputed?.length) {
+      return NextResponse.json({ error: 'Payment status has just changed, try again' }, { status: 409 })
     }
+
+    const { error: jobUpdateError } = await supabaseAdmin
+      .from('job')
+      .update({ status: 'DISPUTED' })
+      .eq('id', jobId)
+
+    if (jobUpdateError) throw new Error(jobUpdateError.message)
 
     // 8. Send alert email to admin
     // Fetch user names for email (separate queries to avoid dual-FK ambiguity)
