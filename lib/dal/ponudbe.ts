@@ -348,6 +348,11 @@ export async function acceptPonudbaFull(
     throw new Error('Ponudba je že sprejeta')
   }
 
+  // Offers sent before a direct assignment must not override the assigned craftsman
+  if (pov.status === 'dodeljeno' && ponudbaData.obrtnik_id !== pov.obrtnik_id) {
+    throw new Error('Povpraševanje je dodeljeno drugemu mojstru')
+  }
+
   // Check both transitions before the first write, so a refusal changes nothing
   assertPovprasevanjeTransition(pov.status, 'v_teku')
 
