@@ -1,7 +1,7 @@
 /**
  * Columns of a craftsman that may leave the server for people other than the
  * craftsman. Mirrors the column grants in
- * supabase/migrations/20261224190000_restrict_craftsman_columns.sql:
+ * supabase/migrations_after_release/20261224190000_restrict_craftsman_columns.sql:
  * `select('*')` on obrtnik_profiles is refused for user sessions.
  *
  * Never add billing (stripe_*), contact (phone, email), moderation
