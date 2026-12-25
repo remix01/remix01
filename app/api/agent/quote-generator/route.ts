@@ -7,7 +7,7 @@ import { getAgentDefinition } from '@/lib/agents/ai-definitions'
 import { buildRAGContext, formatRAGContextForPrompt } from '@/lib/ai/rag'
 import type { AIAgentType } from '@/lib/agents/ai-router'
 import { loadAiUsageProfile, normalizeDailyUsageWindow, evaluateAgentTierAccess, incrementDailyUsage } from '@/lib/agents/route-access-policy'
-import { logAgentUsage } from '@/lib/agents/usage-logging'
+import { logAgentUsage, recordAgentCost } from '@/lib/agents/usage-logging'
 import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
 import { validateAgentOutput, QuoteGeneratorSchema, buildStructuredOutputInstruction } from '@/lib/ai/structured-output'
 
@@ -63,7 +63,8 @@ export async function POST(req: NextRequest) {
     try {
       const ragContext = await buildRAGContext(pov.title || pov.description || '', {
         includeTasks: true,
-        includeOffers: true,
+        // Offers on the request are the competitors' prices: never for a craftsman
+        includeOffers: false,
         taskId: povprasevanje_id,
         maxPerSource: 3,
       })
@@ -111,10 +112,7 @@ export async function POST(req: NextRequest) {
       .single()
 
     await incrementDailyUsage(user.id, effectiveUsed + 1)
-    await (supabaseAdmin.rpc('upsert_agent_cost_summary' as any, {
-      p_user_id: user.id, p_agent_type: 'quote_generator',
-      p_tokens_in: inputTokens, p_tokens_out: outputTokens, p_cost_usd: costUsd,
-    }) as any).catch(() => {})
+    await recordAgentCost(user.id, 'quote_generator', inputTokens, outputTokens, costUsd)
     await logAgentUsage({
       userId: user.id,
       modelUsed: 'sonnet-4',

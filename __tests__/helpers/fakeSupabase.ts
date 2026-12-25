@@ -47,6 +47,7 @@ export function fakeSupabase(tables: Record<string, Row[]>, unique: Record<strin
       is: (c: string, v: any) => (filters.push((r) => (r[c] ?? null) === v), q),
       in: (c: string, v: any[]) => (filters.push((r) => v.includes(r[c])), q),
       lt: (c: string, v: any) => (filters.push((r) => r[c] < v), q),
+      lte: (c: string, v: any) => (filters.push((r) => r[c] <= v), q),
       gt: (c: string, v: any) => (filters.push((r) => r[c] > v), q),
       not: (c: string) => (filters.push((r) => r[c] !== null && r[c] !== undefined), q),
       or: () => q,

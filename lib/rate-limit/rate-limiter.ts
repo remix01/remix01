@@ -1,22 +1,5 @@
-import { Redis } from '@upstash/redis'
-import { redisCredentials } from '@/lib/cache/redis-client'
+import { getRedis } from '@/lib/cache/redis-client'
 import { NextRequest } from 'next/server'
-
-let _redis: Redis | null = null
-
-function getRedis(): Redis | null {
-  if (_redis) return _redis
-
-  const credentials = redisCredentials()
-  if (!credentials) return null
-
-  try {
-    _redis = new Redis(credentials)
-    return _redis
-  } catch {
-    return null
-  }
-}
 
 /**
  * Sliding window rate limiter backed by Upstash Redis.

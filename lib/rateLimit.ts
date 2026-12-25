@@ -2,24 +2,7 @@
  * Upstash Redis-backed rate limiting utility.
  * Falls back to in-memory when Redis is unavailable (local dev).
  */
-import { Redis } from '@upstash/redis'
-import { redisCredentials } from '@/lib/cache/redis-client'
-
-let _redis: Redis | null = null
-
-function getRedis(): Redis | null {
-  if (_redis) return _redis
-
-  const credentials = redisCredentials()
-  if (!credentials) return null
-
-  try {
-    _redis = new Redis(credentials)
-    return _redis
-  } catch {
-    return null
-  }
-}
+import { getRedis } from '@/lib/cache/redis-client'
 
 // In-memory fallback for local dev
 const fallbackMap = new Map<string, { count: number; resetAt: number }>()

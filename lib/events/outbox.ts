@@ -13,6 +13,9 @@ import { createAdminClient } from '@/lib/supabase/server'
 import type { EventName, EventPayload } from './eventTypes'
 import { deadLetterQueue } from './deadLetterQueue'
 
+/** After this time an unfinished event may be claimed again */
+const CLAIM_MS = 10 * 60_000
+
 export const outbox = {
   /**
    * Publish event to outbox (not directly to subscribers)
@@ -28,13 +31,14 @@ export const outbox = {
       ?? `${event}:${(payload as any).taskId ?? 'global'}:${Date.now()}`
 
     try {
-      await supabase.from('event_outbox').insert({
+      const { error } = await supabase.from('event_outbox').insert({
         event_name: event,
         payload: payload as object,
         idempotency_key: key,
         status: 'pending',
         next_attempt_at: new Date().toISOString(),
       })
+      if (error) throw new Error(error.message)
     } catch (err) {
       console.error('[Outbox] Failed to publish event:', err)
       throw err
@@ -54,7 +58,8 @@ export const outbox = {
     const { data: events, error } = await supabase
       .from('event_outbox')
       .select('*')
-      .in('status', ['pending', 'failed'])
+      // 'processing' past its next_attempt_at: the run that claimed it never finished
+      .in('status', ['pending', 'failed', 'processing'])
       .lte('next_attempt_at', new Date().toISOString())
       .lt('attempt_count', 3)
       .order('created_at', { ascending: true })
@@ -74,19 +79,25 @@ export const outbox = {
 
     await Promise.allSettled(
       events.map(async (row: any) => {
+        const nextAttempt = (row.attempt_count ?? 0) + 1
+        // Claim the event. Runs can overlap when Redis (the cron lock) is down, and
+        // an update that matches no row is not an error, so check what came back.
+        const { data: claimed, error: claimError } = await supabase
+          .from('event_outbox')
+          .update({
+            status: 'processing',
+            attempt_count: nextAttempt,
+            next_attempt_at: new Date(Date.now() + CLAIM_MS).toISOString(),
+          })
+          .eq('id', row.id)
+          .eq('status', row.status)
+          .eq('attempt_count', row.attempt_count ?? 0)
+          .select('id')
+
+        if (claimError) console.error('[Outbox] Claim failed:', row.id, claimError)
+        if (claimError || !claimed?.length) return
+
         try {
-          // Mark as processing (optimistic lock)
-          const { error: updateErr } = await supabase
-            .from('event_outbox')
-            .update({ status: 'processing' })
-            .eq('id', row.id)
-            .eq('status', row.status)
-
-          if (updateErr) {
-            console.warn('[Outbox] Race condition on event:', row.id)
-            return
-          }
-
           // Dispatch to event bus handlers (synchronous)
           await eventBus.dispatchHandlers(row.event_name as EventName, row.payload)
 
@@ -101,7 +112,6 @@ export const outbox = {
 
           processed++
         } catch (err) {
-          const nextAttempt = (row.attempt_count ?? 0) + 1
           const backoffMs = Math.pow(2, nextAttempt) * 60_000 // 2m, 4m, 8m
 
           if (nextAttempt >= 3) {
@@ -117,7 +127,6 @@ export const outbox = {
               .from('event_outbox')
               .update({
                 status: 'failed',
-                attempt_count: nextAttempt,
                 last_error: String(err),
                 next_attempt_at: new Date(Date.now() + backoffMs).toISOString(),
               })
