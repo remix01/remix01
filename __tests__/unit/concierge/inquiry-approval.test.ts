@@ -1,13 +1,14 @@
 /** Both inquiry routes hold back craftsman messages only while approval is on. */
 const inserts: Array<{ table: string; row: any }> = []
 const push = jest.fn(async () => {})
+const matchPartners = jest.fn(async (..._args: any[]) => ({ matches: [{ partnerId: 'm1' }] }))
 const enqueue = jest.fn(async (..._args: any[]) => {})
 const send = jest.fn(async (..._args: any[]) => ({ data: { id: 'mail' }, error: null }))
 
 jest.mock('@/lib/supabase-admin', () => {
   const from = (table: string) => {
     let inserting = false
-    const list = table === 'obrtnik_profiles' ? [{ id: 'm1' }] : table === 'profiles' ? [{ id: 'm1', email: 'mojster@example.com' }] : []
+    const list = table === 'profiles' ? [{ id: 'm1', email: 'mojster@example.com' }] : []
     const one = () => ({
       data: table === 'categories' ? { id: 'c1' } : inserting ? { id: 'p1', narocnik_id: 'u1', title: 'Popravilo', status: 'odprto' } : null,
       error: null,
@@ -33,6 +34,9 @@ jest.mock('@/lib/rate-limit/limiters', () => ({ inquiryLimiter: {} }))
 jest.mock('@/lib/dal/categories', () => ({ getOrCreateCategory: async () => 'c1' }))
 jest.mock('@/lib/dal/locations', () => ({ getOrCreateLocation: async (c: string) => c }))
 jest.mock('@/lib/google/geocoding', () => ({ geocodeLocation: async () => null }))
+jest.mock('@/lib/agents/matching/smartMatchingAgent', () => ({
+  matchPartnersForRequest: (...a: any[]) => matchPartners(...a),
+}))
 jest.mock('@/lib/push-notifications', () => ({ sendPushToObrtnikiByCategory: () => push() }))
 jest.mock('@/lib/notifications', () => ({ sendNotification: async () => {} }))
 jest.mock('@/lib/jobs/queue', () => ({ enqueue: (...a: any[]) => enqueue(...a) }))
@@ -89,6 +93,7 @@ describe.each([['authenticated', authenticated], ['guest', guest]])('%s inquiry'
     expect((await submit(handler)).status).toBeLessThan(300)
     expect(inquiryRow().approval_state).toBe('pending')
     expect(push).not.toHaveBeenCalled()
+    expect(matchPartners).not.toHaveBeenCalled() // it notifies as well
     expect(toCraftsman()).toEqual([])
   })
 })

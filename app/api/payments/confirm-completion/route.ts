@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { stripe } from '@/lib/stripe'
+import type Stripe from 'stripe'
+import { stripe } from '@/lib/stripe/client'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { createClient } from '@/lib/supabase/server'
 import { withIdempotency } from '@/lib/idempotency/withIdempotency'
 
 const confirmCompletionSchema = z.object({
-  jobId: z.string().cuid(),
+  jobId: z.string().uuid(),
 })
 
 async function handler(request: NextRequest) {
@@ -84,7 +85,42 @@ async function handler(request: NextRequest) {
     const stripeAccountId = craftworkerProfile.stripe_account_id
     const craftworkerPayoutAmount = Number(job.payment.craftworker_payout)
 
-    // 8. Update job status to COMPLETED
+    // 8. The craftworker is paid by a destination charge. RELEASED may be written
+    // only when Stripe shows that transfer, to this craftworker's account.
+    if (!job.payment.stripe_payment_intent_id) {
+      return NextResponse.json({ error: 'Payment has no Stripe reference' }, { status: 409 })
+    }
+    const intent = await stripe.paymentIntents.retrieve(job.payment.stripe_payment_intent_id, {
+      expand: ['latest_charge.transfer'],
+    })
+    const charge = intent.latest_charge as Stripe.Charge | null
+    const transfer = charge?.transfer as Stripe.Transfer | null | undefined
+    const paidOut = intent.status === 'succeeded' && !charge?.refunded && !charge?.disputed &&
+      !!transfer && !transfer.reversed && transfer.destination === stripeAccountId
+    if (!paidOut) {
+      return NextResponse.json(
+        { error: 'Stripe has not confirmed the payout', stripeStatus: intent.status },
+        { status: 409 }
+      )
+    }
+
+    // 9. Payment first and only from HELD, so a dispute opened meanwhile wins
+    const { data: releasedPayment, error: paymentUpdateError } = await supabaseAdmin
+      .from('payment')
+      .update({
+        status: 'RELEASED',
+        released_at: new Date().toISOString(),
+        stripe_transfer_id: transfer.id,
+      })
+      .eq('id', job.payment.id)
+      .eq('status', 'HELD')
+      .select('id')
+
+    if (paymentUpdateError) throw new Error(paymentUpdateError.message)
+    if (!releasedPayment?.length) {
+      return NextResponse.json({ error: 'Payment is not in HELD status' }, { status: 409 })
+    }
+
     const { error: jobUpdateError } = await supabaseAdmin
       .from('job')
       .update({
@@ -93,18 +129,11 @@ async function handler(request: NextRequest) {
       })
       .eq('id', jobId)
 
-    if (jobUpdateError) throw new Error(jobUpdateError.message)
-
-    // 9. Update payment status to RELEASED
-    const { error: paymentUpdateError } = await supabaseAdmin
-      .from('payment')
-      .update({
-        status: 'RELEASED',
-        released_at: new Date().toISOString(),
-      })
-      .eq('id', job.payment.id)
-
-    if (paymentUpdateError) throw new Error(paymentUpdateError.message)
+    if (jobUpdateError) {
+      // Back to HELD, so that the customer can confirm again
+      await supabaseAdmin.from('payment').update({ status: 'HELD', released_at: null }).eq('id', job.payment.id).eq('status', 'RELEASED')
+      throw new Error(jobUpdateError.message)
+    }
 
     // 10. Update craftworker profile metrics
     if (job.craftworker_id) {
@@ -125,11 +154,7 @@ async function handler(request: NextRequest) {
       }
     }
 
-    // 11. Create Stripe payout (happens automatically with destination charges, but we log it)
-    // Note: With destination charges and application fees, the money is already in the connected account
-    // We don't need to create a separate transfer - it was created when the PaymentIntent succeeded
-
-    // 12. Notify craftworker of completion and incoming payout
+    // 11. Notify craftworker of completion and incoming payout
     if (job.craftworker_id) {
       const { data: craftworkerUser } = await supabaseAdmin
         .from('user')

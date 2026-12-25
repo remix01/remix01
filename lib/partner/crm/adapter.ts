@@ -11,7 +11,7 @@ type OfferRow = {
 }
 
 type EscrowRow = {
-  amount_cents: number | null
+  amount_total_cents: number | null
 }
 
 const ACTIVITY_LABELS: Record<string, string> = {
@@ -22,7 +22,7 @@ const ACTIVITY_LABELS: Record<string, string> = {
 
 export function buildCRMStats(monthOffers: OfferRow[], escrows: EscrowRow[]): CRMStats {
   const accepted = monthOffers.filter((o) => o.status === 'sprejeta')
-  const revenue = escrows.reduce((sum, e) => sum + (e.amount_cents ?? 0), 0) / 100
+  const revenue = escrows.reduce((sum, e) => sum + (e.amount_total_cents ?? 0), 0) / 100
 
   return {
     offersThisMonth: monthOffers.length,

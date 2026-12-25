@@ -1,10 +1,12 @@
 const INVALID_TRANSITION_MESSAGE = 'Neveljaven prehod statusa.'
 
 export const PONUDBA_TRANSITIONS: Record<string, string[]> = {
-  poslana: ['sprejeta', 'zavrnjena', 'umaknjena'],
+  draft: ['poslana', 'umaknjena'],
+  poslana: ['sprejeta', 'zavrnjena', 'umaknjena', 'preklicana'],
   sprejeta: [],
   zavrnjena: [],
   umaknjena: [],
+  preklicana: [],
 }
 
 export function canTransitionPonudba(fromStatus: string, toStatus: string): boolean {

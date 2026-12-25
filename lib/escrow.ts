@@ -18,7 +18,7 @@ export const ALLOWED_ESCROW_TRANSITIONS: Record<EscrowStatus, EscrowStatus[]> = 
   disputed: ['released', 'refunded', 'resolving'],
   cancelled: [],
   releasing: ['paid', 'released', 'cancelled', 'refunded'],
-  resolving: ['disputed', 'released', 'refunded'],
+  resolving: ['disputed', 'released', 'refunded', 'paid'],
 }
 
 // ── AUDIT LOG
@@ -38,30 +38,18 @@ export async function writeAuditLog(params: {
   metadata?:     Record<string, unknown>
 }): Promise<void> {
   try {
-    await supabaseAdmin.from('escrow_audit_log').insert({
+    const { error } = await supabaseAdmin.from('escrow_audit_log').insert({
       transaction_id: params.transactionId,
       action: params.eventType,
       performed_by: null,
       old_state: params.statusBefore ? { status: params.statusBefore, actor: params.actor } as import('@/types/supabase').Json : null,
-      new_state: { status: params.statusAfter, actor: params.actor, amount_cents: params.amountCents, stripe_event_id: params.stripeEventId, ...(params.metadata ?? {}) } as import('@/types/supabase').Json,
+      new_state: { status: params.statusAfter, actor: params.actor, actor_id: params.actorId, amount_cents: params.amountCents, stripe_event_id: params.stripeEventId, ...(params.metadata ?? {}) } as import('@/types/supabase').Json,
     })
+    if (error) console.error('[AUDIT LOG FAIL]', error.message, { transactionId: params.transactionId })
   } catch (err) {
     // Audit log nikoli ne sme blokirati glavnega toka
     console.error('[AUDIT LOG FAIL]', err)
   }
-}
-
-// ── IDEMPOTENTNOST
-/**
- * Preveri ali je bil Stripe event že obdelan.
- * Ključno za preprečitev dvojnega procesiranja.
- */
-export async function isStripeEventProcessed(
-  stripeEventId: string
-): Promise<boolean> {
-  // stripe_event_id idempotency not tracked in current schema — always allow processing
-  void stripeEventId
-  return false
 }
 
 // ── STANJE TRANSAKCIJE
@@ -85,6 +73,33 @@ export async function getEscrowByPaymentIntent(stripePaymentIntentId: string) {
   if (error) throw new Error(`[ESCROW] getByPI: ${error.message}`)
   if (!data) return null
   return data
+}
+
+/**
+ * Takes a dispute back whose record could not be saved. Not an allowed transition
+ * (disputed -> paid), because a webhook must never lift a real dispute.
+ * Returns false when the escrow is no longer disputed.
+ */
+export async function undoUnsavedDispute(escrow: { id: string; stripe_release_status: string | null }): Promise<boolean> {
+  const { data, error } = await supabaseAdmin
+    .from('escrow_transactions')
+    // A release that was already confirmed must stay queued for payout
+    .update({ status: 'paid', stripe_release_status: escrow.stripe_release_status })
+    .eq('id', escrow.id)
+    .eq('status', 'disputed')
+    .select('id')
+  if (error) throw new Error(`[ESCROW] undoUnsavedDispute: ${error.message}`)
+  if (!data?.length) return false
+
+  await writeAuditLog({
+    transactionId: escrow.id,
+    eventType: 'dispute_resolved',
+    actor: 'system',
+    statusBefore: 'disputed',
+    statusAfter: 'paid',
+    metadata: { reason: 'dispute_not_saved' },
+  })
+  return true
 }
 
 // ── POSODOBI STATUS (z audit logom)

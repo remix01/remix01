@@ -49,9 +49,7 @@ export function ConversationList({
             receiver_id,
             message,
             is_read,
-            created_at,
-            sender:profiles!sender_id(full_name),
-            receiver:profiles!receiver_id(full_name)
+            created_at
           `
           )
           .or(`sender_id.eq.${currentUserId},receiver_id.eq.${currentUserId}`)
@@ -64,36 +62,42 @@ export function ConversationList({
 
         data?.forEach((msg: any) => {
           const otherId = msg.sender_id === currentUserId ? msg.receiver_id : msg.sender_id
-          const otherName =
-            msg.sender_id === currentUserId ? msg.receiver?.full_name : msg.sender?.full_name
 
           if (!convMap.has(msg.povprasevanje_id)) {
             convMap.set(msg.povprasevanje_id, {
               povprasevanje_id: msg.povprasevanje_id,
               povprasevanje_title: (msg.povprasevanja as any)?.title || 'Povpraševanje',
               other_user_id: otherId,
-              other_user_name: otherName,
+              other_user_name: '',
               last_message: msg.message,
               last_message_time: msg.created_at,
               unread_count: 0,
               sender_id: msg.sender_id,
             })
           }
+
+          if (msg.receiver_id === currentUserId && !msg.is_read) {
+            convMap.get(msg.povprasevanje_id).unread_count += 1
+          }
         })
 
-        // Now count unread messages for each conversation
-        const { data: unreadData, error: unreadError } = await supabaseRef.current
-          .from('sporocila')
-          .select('povprasevanje_id, COUNT(*) as count')
-          .eq('receiver_id', currentUserId)
-          .eq('is_read', false)
+        // sporocila references auth.users, so profiles cannot be embedded in the query
+        const otherUserIds = [
+          ...new Set(Array.from(convMap.values(), (conv) => conv.other_user_id).filter(Boolean)),
+        ]
+        if (otherUserIds.length > 0) {
+          const { data: profiles, error: profilesError } = await supabaseRef.current
+            .from('profiles')
+            .select('id, full_name')
+            .in('id', otherUserIds)
 
-        if (!unreadError && unreadData) {
-          unreadData.forEach((item: any) => {
-            const conv = convMap.get(item.povprasevanje_id)
-            if (conv) {
-              conv.unread_count = item.count || 0
-            }
+          if (profilesError) {
+            console.error('Error loading conversation names:', profilesError)
+          }
+
+          const names = new Map((profiles ?? []).map((p: any) => [p.id, p.full_name]))
+          convMap.forEach((conv) => {
+            conv.other_user_name = names.get(conv.other_user_id) || 'Uporabnik'
           })
         }
 

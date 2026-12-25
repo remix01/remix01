@@ -121,6 +121,10 @@ export async function POST(request: NextRequest) {
       }
 
       event = JSON.parse(payload) as ResendWebhookEvent
+    } else if (process.env.NODE_ENV === 'production') {
+      // Without the secret anyone could write delivery events
+      console.error('[resend-webhook] RESEND_WEBHOOK_SECRET is not configured')
+      return NextResponse.json({ error: 'Webhook is not configured' }, { status: 503 })
     } else {
       event = JSON.parse(payload) as ResendWebhookEvent
     }

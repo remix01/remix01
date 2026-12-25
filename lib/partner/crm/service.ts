@@ -53,7 +53,7 @@ export const partnerCRMService = {
         .limit(40),
       supabase
         .from('escrow_transactions')
-        .select('amount_cents')
+        .select('amount_total_cents')
         .eq('partner_id', userId)
         .gte('created_at', monthStart),
     ])

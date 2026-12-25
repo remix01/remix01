@@ -1,3 +1,4 @@
+import { matchPartnersForRequest } from '@/lib/agents/matching/smartMatchingAgent'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { slugify } from '@/lib/utils/slugify'
@@ -655,16 +656,10 @@ export async function POST(request: NextRequest) {
       if (resend) {
         void (async () => {
           try {
-            const { data: obrtniks } = await supabaseAdmin
-              .from('obrtnik_profiles')
-              .select('id')
-              .eq('is_verified', true)
-              .contains('service_category_ids', [category_id])
-              .limit(50)
+            const { matches } = await matchPartnersForRequest({ requestId: data.id })
+            if (!matches.length) return
 
-            if (!obrtniks?.length) return
-
-            const obrtnikIds = obrtniks.map((o) => o.id)
+            const obrtnikIds = matches.map((m) => m.partnerId)
             const { data: profileEmails } = await supabaseAdmin
               .from('profiles')
               .select('id, email')

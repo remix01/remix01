@@ -1,50 +1,12 @@
-import { stripe } from '@/lib/stripe'
-import { supabaseAdmin } from '@/lib/supabase-admin'
 import { Job } from '../queue'
+import { refundEscrow } from '@/lib/services/escrowSettlement'
 
 /**
- * Cancel a payment intent in Stripe (async job)
- * Used for refunds or dispute resolutions
- * Runs after DB transaction commits
- * Idempotent: safe to retry multiple times
+ * Return the escrow money to the customer.
+ * Stripe and the escrow status are changed together in escrowSettlement.ts.
  */
-export async function handleStripeCancel(job: Job) {
-  const { paymentIntentId, escrowId, reason } = job.data
-
-  if (!paymentIntentId || !escrowId) {
-    throw new Error('Missing paymentIntentId or escrowId in job data')
-  }
-
-  try {
-    console.log(`[STRIPE] Cancelling payment intent: ${paymentIntentId}`)
-
-    // Cancel payment with idempotency key
-    // Using paymentIntentId + 'cancel' as idempotency key ensures this is truly idempotent
-    const cancelled = await stripe.paymentIntents.cancel(paymentIntentId, {
-      cancellation_reason: 'requested_by_customer',
-    })
-
-    if (cancelled.status === 'canceled') {
-      console.log(`[STRIPE] Successfully cancelled PI: ${paymentIntentId}`)
-
-      // Update escrow status to cancelled
-      const { error: updateError } = await supabaseAdmin
-        .from('escrow_transactions')
-        .update({
-          status: 'cancelled',
-        })
-        .eq('id', escrowId)
-
-      if (updateError) {
-        console.error(`[STRIPE] Failed to update escrow after cancel: ${updateError.message}`)
-        throw updateError
-      }
-    } else {
-      throw new Error(`Stripe cancel returned status: ${cancelled.status}`)
-    }
-  } catch (err) {
-    const errorMsg = err instanceof Error ? err.message : String(err)
-    console.error(`[STRIPE] Cancel failed for PI ${paymentIntentId}: ${errorMsg}`)
-    throw err // Let queue handle retries
-  }
+export async function handleStripeCancel(job: Job): Promise<void> {
+  const { escrowId, reason } = job.data
+  if (!escrowId) throw new Error('Missing escrowId in job data')
+  await refundEscrow(escrowId, 'paid', { actor: 'system', actorId: 'job', reason })
 }

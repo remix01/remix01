@@ -162,6 +162,32 @@ describe('offerService.createPonudba', () => {
       })
     ).rejects.toThrow('ne sprejema')
   })
+
+  it.each([
+    ['the craftsman it was sent to', OBRTNIK_ID, true],
+    ['another craftsman', OTHER_USER, false],
+  ])('direct request (dodeljeno): offer from %s', async (_who, assignedTo, allowed) => {
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'obrtnik_profiles') {
+        return makeBuilder({ data: { id: OBRTNIK_ID }, error: null })
+      }
+      if (table === 'povprasevanja') {
+        return makeBuilder({ data: { id: POVP_ID, status: 'dodeljeno', obrtnik_id: assignedTo }, error: null })
+      }
+      return makeBuilder({ data: { id: PONUDBA_ID, obrtnik_id: OBRTNIK_ID, status: 'poslana' }, error: null })
+    })
+
+    const submit = offerService.createPonudba(OBRTNIK_ID, {
+      obrtnik_id: OBRTNIK_ID,
+      povprasevanje_id: POVP_ID,
+      message: 'Ponudba',
+      price_estimate: 100,
+      price_type: 'fiksna',
+    })
+
+    if (allowed) await expect(submit).resolves.toBeTruthy()
+    else await expect(submit).rejects.toThrow('ne sprejema')
+  })
 })
 
 // ─── Test: narocnik can accept ponudba ───────────────────────────────────────
@@ -169,6 +195,52 @@ describe('acceptPonudbaFull', () => {
   beforeEach(() => {
     // RPC not available yet → force fallback to sequential writes
     mockRpc.mockResolvedValue({ data: null, error: { message: 'function not found', code: '42883' } })
+  })
+
+  it('reports a refusal from the RPC without falling back to direct writes', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { message: 'Te ponudbe ni več mogoče sprejeti', code: 'P0001' } })
+    mockFrom.mockClear()
+
+    await expect(
+      acceptPonudbaFull(PONUDBA_ID, POVP_ID, NAROCNIK_ID)
+    ).rejects.toThrow('Te ponudbe ni več mogoče sprejeti')
+    expect(mockFrom).not.toHaveBeenCalled()
+  })
+
+  it('refuses an earlier offer once the request is assigned to another craftsman', async () => {
+    const builders: Record<string, unknown>[] = []
+    mockFrom.mockImplementation((table: string) => {
+      const b = makeBuilder(
+        table === 'povprasevanja'
+          ? { data: { id: POVP_ID, narocnik_id: NAROCNIK_ID, status: 'dodeljeno', obrtnik_id: OTHER_USER }, error: null }
+          : { data: { id: PONUDBA_ID, obrtnik_id: OBRTNIK_ID, povprasevanje_id: POVP_ID, status: 'poslana' }, error: null }
+      )
+      builders.push(b)
+      return b
+    })
+
+    await expect(
+      acceptPonudbaFull(PONUDBA_ID, POVP_ID, NAROCNIK_ID)
+    ).rejects.toThrow('dodeljeno drugemu mojstru')
+    builders.forEach((b) => expect(b.update).not.toHaveBeenCalled())
+  })
+
+  it('moves the request to v_teku, a status the database allows', async () => {
+    const updates: unknown[] = []
+    mockFrom.mockImplementation((table: string) => {
+      const b = makeBuilder(
+        table === 'povprasevanja'
+          ? { data: { id: POVP_ID, narocnik_id: NAROCNIK_ID, status: 'odprto', obrtnik_id: null }, error: null }
+          : { data: { id: PONUDBA_ID, obrtnik_id: OBRTNIK_ID, povprasevanje_id: POVP_ID, status: 'poslana' }, error: null }
+      )
+      if (table === 'povprasevanja') {
+        b.update = jest.fn((payload: unknown) => { updates.push(payload); return b })
+      }
+      return b
+    })
+
+    await acceptPonudbaFull(PONUDBA_ID, POVP_ID, NAROCNIK_ID)
+    expect(updates).toEqual([{ status: 'v_teku', obrtnik_id: OBRTNIK_ID }])
   })
 
   it('narocnik can accept a ponudba for their own povprasevanje', async () => {

@@ -122,7 +122,6 @@ export async function GET(req: NextRequest) {
         .from('lead_retry_queue')
         .update({ last_error: String(err), retry_count: item.retry_count + 1 })
         .eq('id', item.id)
-        .catch(() => {})
     }
   }
 

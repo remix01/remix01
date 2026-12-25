@@ -130,6 +130,9 @@ describe('withIdempotency', () => {
     mockSelectEqMaybeSingle.mockResolvedValue({ data: null, error: null })
     // Lock fails (unique constraint)
     mockInsert.mockResolvedValue({ error: { code: '23505', message: 'duplicate key' } })
+    // Lock is not stale
+    const chain: any = { eq: () => chain, lt: () => chain, select: async () => ({ data: [], error: null }) }
+    mockUpdateEq.mockReturnValue(chain)
 
     const wrapped = withIdempotency(handler)
     const req = makeRequest('busy-key-12345678')

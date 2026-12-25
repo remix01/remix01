@@ -135,10 +135,10 @@ export const partnerOfferService = {
       throw new PartnerOfferServiceError('FORBIDDEN', 'Nimate dostopa do te ponudbe.', 403)
     }
 
-    if (currentOffer.status === 'sprejeta' || currentOffer.status === 'zavrnjena') {
+    if (currentOffer.status !== 'poslana' && currentOffer.status !== 'draft') {
       throw new PartnerOfferServiceError(
         'OFFER_NOT_EDITABLE',
-        'Sprejetih ali zavrnjenih ponudb ni mogoče urejati.',
+        'Zaključenih ponudb ni mogoče urejati.',
         400
       )
     }

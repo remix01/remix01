@@ -26,7 +26,8 @@ import { selectModel, estimateCost } from '../model-router'
 import { buildRAGContext, formatRAGContextForPrompt, type RAGContext } from './rag'
 import { getSemanticCachedResponse, setSemanticCachedResponse } from './semantic-cache'
 import { getABAssignment, recordABImpression, type ABAssignment } from './ab-testing'
-import { AI_TOOLS, executeTool, getToolsForAgent } from './tools'
+import { executeTool, getToolsForAgent } from './tools'
+import { getRequestAccess } from './request-access'
 import {
   AGENT_DAILY_LIMITS,
   AGENT_META,
@@ -209,11 +210,18 @@ export async function executeAgent(options: AgentExecutionOptions): Promise<Agen
 
   if (useRAG) {
     try {
+      // taskId and conversationId come from the browser and RAG reads with the
+      // service role: offers and messages only for the customer who owns the request.
+      const [ownsTask, ownsConversation] = await Promise.all([
+        getRequestAccess(userId, taskId).then((access) => access === 'owner'),
+        getRequestAccess(userId, conversationId).then((access) => access === 'owner'),
+      ])
+
       ragContext = await buildRAGContext(userMessage, {
         includeTasks: true,
         includeObrtniki: ['support_agent'].includes(agentType),
-        includeMessages: !!conversationId,
-        includeOffers: ['provider_coach', 'support_agent'].includes(agentType),
+        includeMessages: ownsConversation,
+        includeOffers: ownsTask && ['provider_coach', 'support_agent'].includes(agentType),
         conversationId,
         taskId,
         maxPerSource: 5,
@@ -331,7 +339,11 @@ ${additionalContext ? `\nDodaten kontekst:\n${additionalContext}` : ''}${abAssig
     const toolResults: ToolResultBlockParam[] = []
 
     for (const toolUse of toolUseBlocks) {
-      const result = await executeTool(toolUse.name, toolUse.input as Record<string, unknown>)
+      const result = await executeTool(
+        toolUse.name,
+        toolUse.input as Record<string, unknown>,
+        { userId, agentType }
+      )
       result.tool_use_id = toolUse.id
 
       toolCalls.push({

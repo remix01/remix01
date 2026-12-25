@@ -12,6 +12,7 @@
  */
 
 import { createClient } from '@supabase/supabase-js'
+import { createClient as createSessionClient } from '@/lib/supabase/client'
 
 // =============================================================================
 // Supabase Client
@@ -50,6 +51,8 @@ export interface CreateHITLRequestParams {
   description: string
   /** Arbitrary context the approver needs to make a decision */
   context: Record<string, unknown>
+  /** User who must decide. Without it only an active admin can. */
+  approverId?: string | null
 }
 
 export interface HITLRequestResult {
@@ -87,7 +90,7 @@ export interface ApprovalActionResult {
 export async function createHITLRequest(
   params: CreateHITLRequestParams
 ): Promise<HITLRequestResult> {
-  const { executionId, agentName, description, context } = params
+  const { executionId, agentName, description, context, approverId } = params
 
   const { data, error } = await supabaseAdmin
     .from('hitl_approvals')
@@ -97,7 +100,7 @@ export async function createHITLRequest(
       description,
       context,
       status: 'pending' as HITLStatus,
-      approver_id: null,
+      approver_id: approverId ?? null,
       approver_note: null,
     })
     .select('id, execution_id, status, created_at')
@@ -149,6 +152,17 @@ export async function rejectRequest(
   return updateApprovalStatus(id, 'rejected', approverId, note ?? null)
 }
 
+async function isActiveAdmin(userId: string): Promise<boolean> {
+  const { data, error } = await supabaseAdmin
+    .from('admin_users')
+    .select('id')
+    .eq('auth_user_id', userId)
+    .eq('aktiven', true)
+    .maybeSingle()
+
+  return !error && !!data
+}
+
 async function updateApprovalStatus(
   id: string,
   status: 'approved' | 'rejected',
@@ -157,7 +171,26 @@ async function updateApprovalStatus(
 ): Promise<ApprovalActionResult> {
   const updatedAt = new Date().toISOString()
 
-  const { data, error } = await supabaseAdmin
+  if (!approverId) throw new HITLError('Odločitev potrebuje prijavljenega odobritelja')
+
+  // This client bypasses row level security, so the same rule as in the
+  // hitl_decide_authorised policy is applied here: the designated approver, or
+  // an active admin when nobody is designated.
+  const { data: request } = await supabaseAdmin
+    .from('hitl_approvals')
+    .select('approver_id')
+    .eq('id', id)
+    .maybeSingle()
+
+  if (!request) throw new HITLError('Zahteva ne obstaja ali nimate pravice za odločitev')
+
+  const authorised = request.approver_id
+    ? request.approver_id === approverId
+    : await isActiveAdmin(approverId)
+
+  if (!authorised) throw new HITLError('Zahteva ne obstaja ali nimate pravice za odločitev')
+
+  const decision = supabaseAdmin
     .from('hitl_approvals')
     .update({
       status,
@@ -167,6 +200,12 @@ async function updateApprovalStatus(
     })
     .eq('id', id)
     .eq('status', 'pending') // Guard: only update pending requests
+
+  // The approver must still be the one that was checked above
+  const { data, error } = await (request.approver_id
+    ? decision.eq('approver_id', request.approver_id)
+    : decision.is('approver_id', null)
+  )
     .select('id, status, approver_id, approver_note, updated_at')
     .single()
 
@@ -196,14 +235,18 @@ async function updateApprovalStatus(
  * @param userId - The LiftGO user ID who should see these approvals
  */
 export async function getPendingApprovals(userId: string): Promise<HITLApproval[]> {
-  // Return approvals where the user is the intended approver OR approvals
-  // without a designated approver (open to any authorised user).
-  const { data, error } = await supabaseAdmin
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) return []
+
+  // Requests without a designated approver are visible to admins only
+  const query = supabaseAdmin
     .from('hitl_approvals')
     .select('*')
     .eq('status', 'pending')
-    .or(`approver_id.is.null,approver_id.eq.${userId}`)
-    .order('created_at', { ascending: false })
+  const scoped = (await isActiveAdmin(userId))
+    ? query.or(`approver_id.is.null,approver_id.eq.${userId}`)
+    : query.eq('approver_id', userId)
+
+  const { data, error } = await scoped.order('created_at', { ascending: false })
 
   if (error) {
     throw new HITLError(`Napaka pri pridobivanju čakajočih odobrenj: ${error.message}`)
@@ -255,11 +298,9 @@ export function subscribeToApprovals(
   executionId: string,
   callback: (approval: HITLApproval) => void
 ): () => void {
-  // Use a browser-side Supabase client for realtime (service role not needed)
-  const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  )
+  // The signed-in user's client: Realtime applies row level security, so an
+  // anonymous client would never receive the change.
+  const supabase = createSessionClient()
 
   const channel = supabase
     .channel(`hitl:${executionId}`)
@@ -271,7 +312,7 @@ export function subscribeToApprovals(
         table: 'hitl_approvals',
         filter: `execution_id=eq.${executionId}`,
       },
-      (payload) => {
+      (payload: { new: unknown }) => {
         callback(payload.new as HITLApproval)
       }
     )

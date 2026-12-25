@@ -1,5 +1,5 @@
 import Stripe from 'stripe'
-import { createClient } from '@/lib/supabase/server'
+import { supabaseAdmin } from '@/lib/supabase-admin'
 
 // Lazy-initialize to avoid crash during build when STRIPE_SECRET_KEY is absent
 let _stripe: Stripe | null = null
@@ -10,51 +10,6 @@ function getStripe(): Stripe {
     _stripe = new Stripe(key, { apiVersion: '2024-06-20' as any })
   }
   return _stripe
-}
-
-/**
- * Create payment intent when narocnik accepts ponudba
- */
-export async function createPaymentIntent(params: {
-  amount: number
-  povprasevanjeId: string
-  ponudbaId: string
-  narocnikEmail: string
-}): Promise<{ clientSecret: string | null; error?: string }> {
-  try {
-    const commissionPct =
-      parseInt(process.env.STRIPE_PLATFORM_COMMISSION_PCT || '10', 10) / 100
-    const commissionAmount = Math.round(params.amount * commissionPct)
-
-    const paymentIntent = await getStripe().paymentIntents.create({
-      amount: params.amount,
-      currency: 'eur',
-      // manual capture so the saga can capture after customer confirms,
-      // then hold in escrow before releasing to the partner
-      capture_method: 'manual',
-      metadata: {
-        povprasevanje_id: params.povprasevanjeId,
-        ponudba_id: params.ponudbaId,
-        platform: 'liftgo',
-        commission_amount: commissionAmount.toString(),
-      },
-      description: `LiftGO - Povpraševanje ${params.povprasevanjeId}`,
-      receipt_email: params.narocnikEmail,
-    })
-
-    // Save payment intent ID to ponudba
-    const supabase = await createClient()
-    await supabase
-      .from('ponudbe')
-      .update({ stripe_payment_intent_id: paymentIntent.id } as any)
-      .eq('id', params.ponudbaId)
-
-    return { clientSecret: paymentIntent.client_secret }
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error'
-    console.error('[payments] createPaymentIntent error:', errorMessage)
-    return { clientSecret: null, error: errorMessage }
-  }
 }
 
 /**
@@ -76,12 +31,13 @@ export async function createObrtnikStripeAccount(params: {
       },
     })
 
-    // Save account ID to obrtnik_profiles
-    const supabase = await createClient()
-    await supabase
+    // stripe_account_id is a server-only column
+    const { error: saveError } = await supabaseAdmin
       .from('obrtnik_profiles')
       .update({ stripe_account_id: account.id } as any)
       .eq('id', params.obrtknikId)
+
+    if (saveError) throw new Error(saveError.message)
 
     return { accountId: account.id }
   } catch (error) {
@@ -112,55 +68,6 @@ export async function createOnboardingLink(
     const errorMessage = error instanceof Error ? error.message : 'Unknown error'
     console.error('[payments] createOnboardingLink error:', errorMessage)
     return { url: null, error: errorMessage }
-  }
-}
-
-/**
- * Transfer commission to obrtnik after job completion
- */
-export async function transferToObrtnik(params: {
-  amount: number
-  stripeAccountId: string
-  ponudbaId: string
-}): Promise<{ transferId: string | null; error?: string }> {
-  try {
-    const commissionPct =
-      parseInt(process.env.STRIPE_PLATFORM_COMMISSION_PCT || '10', 10) / 100
-    const commissionAmount = Math.round(params.amount * commissionPct)
-    const payoutAmount = params.amount - commissionAmount
-
-    const transfer = await getStripe().transfers.create({
-      amount: payoutAmount,
-      currency: 'eur',
-      destination: params.stripeAccountId,
-      metadata: {
-        ponudba_id: params.ponudbaId,
-      },
-      description: `LiftGO payout for ponudba ${params.ponudbaId}`,
-    })
-
-    // Save transfer to payouts table
-    const supabase = await createClient()
-    const { data: ponudba } = await supabase
-      .from('ponudbe')
-      .select('obrtnik_id, povprasevanje_id')
-      .eq('id', params.ponudbaId)
-      .single()
-
-    if (ponudba) {
-      await supabase.from('payouts').insert({
-        offer_id: params.ponudbaId,
-        craftsman_id: ponudba.obrtnik_id ?? '',
-        amount: params.amount,
-        stripe_transfer_id: transfer.id,
-      })
-    }
-
-    return { transferId: transfer.id }
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error'
-    console.error('[payments] transferToObrtnik error:', errorMessage)
-    return { transferId: null, error: errorMessage }
   }
 }
 
@@ -207,10 +114,8 @@ export async function getAccountBalance(
 }
 
 export default {
-  createPaymentIntent,
   createObrtnikStripeAccount,
   createOnboardingLink,
-  transferToObrtnik,
   getPaymentStatus,
   getAccountBalance,
 }

@@ -113,7 +113,7 @@ async function getStats() {
       .from('risk_scores')
       .select('*', { count: 'exact', head: true })
       .gte('score', 70)
-      .gte('created_at', thirtyDaysAgo.toISOString())
+      .gte('checked_at', thirtyDaysAgo.toISOString())
     highRiskJobs = count ?? 0
   } catch (e) {
     console.error('[admin] high-risk jobs query failed:', e instanceof Error ? e.message : String(e))

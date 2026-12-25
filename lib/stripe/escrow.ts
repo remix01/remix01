@@ -1,7 +1,5 @@
 import { PLATFORM_FEE_PERCENT } from './pricing'
 
-export const ESCROW_AUTO_RELEASE_DAYS = 7
-
 export function calculateEscrow(
   amountCents: number,
   partnerPaket: 'start' | 'pro'

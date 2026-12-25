@@ -131,14 +131,17 @@ export async function awardReferralBonus(referredUserId: string): Promise<boolea
   const BONUS_AMOUNT = 5 // €5
   
   // Update referral record
-  const { error: refError } = await supabase
+  const { data: claimed, error: refError } = await supabase
     .from('referrals')
     .update({
       reward_granted: true,
       completed_at: new Date().toISOString(),
     })
     .eq('id', referral.id)
+    .eq('reward_granted', false) // two parallel calls must not both pay
+    .select('id')
   
+  if (!refError && !claimed?.length) return false
   if (refError) {
     console.error('[v0] Failed to update referral:', refError)
     return false

@@ -1,158 +1,55 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { stripe, calculateEscrow } from '@/lib/stripe'
+import { NextRequest } from 'next/server'
+import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { writeAuditLog } from '@/lib/escrow'
 import { checkRateLimit } from '@/lib/rateLimit'
-import { validateEmail, validateAmount, validateRequiredString, validateUUID, collectErrors } from '@/lib/validation'
-import { apiSuccess, badRequest, notFound, tooManyRequests, internalError } from '@/lib/api-response'
+import { apiError, apiSuccess, badRequest, internalError, notFound, tooManyRequests, unauthorized } from '@/lib/api-response'
 import { withIdempotency } from '@/lib/idempotency/withIdempotency'
-import { sendNotification } from '@/lib/notifications'
+import { paymentService } from '@/lib/services/paymentService'
+import { ServiceError } from '@/lib/services/serviceError'
 
+/**
+ * Payment for the accepted offer of an inquiry.
+ * Body: { inquiryId, partnerId, amountCents? } or { ponudbaId, amountCents? }
+ *
+ * The amount is taken from the offer. amountCents is only compared with it, so
+ * that the customer never pays a different price from the one they saw.
+ */
 async function handler(request: NextRequest) {
   try {
-    const body = await request.json()
-    const {
-      inquiryId,
-      partnerId,
-      customerEmail,
-      amountCents,      // v centih — pošlji iz frontenda
-      description,
-    } = body
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return unauthorized()
 
-    // 1. INPUT VALIDATION - all checks before any DB/Stripe calls
-    const validationErrors = collectErrors(
-      validateRequiredString(customerEmail, 'customerEmail'),
-      validateEmail(customerEmail),
-      validateRequiredString(partnerId, 'partnerId'),
-      validateAmount(amountCents, 'amountCents', 100),
-      validateRequiredString(description, 'description')
-    )
+    const { allowed, retryAfter } = await checkRateLimit(`escrow_create:${user.id}`, 5, 60_000)
+    if (!allowed) return tooManyRequests(`Too many requests. Try again in ${retryAfter}s.`)
 
-    if (validationErrors.length > 0) {
-      return badRequest(validationErrors.map(e => `${e.field}: ${e.message}`).join('; '))
+    const { ponudbaId, inquiryId, partnerId, amountCents } = await request.json()
+    if (!ponudbaId && (!inquiryId || !partnerId)) {
+      return badRequest('ponudbaId or inquiryId and partnerId are required')
     }
 
-    // Rate limit check (use customerEmail as key)
-    const { allowed, retryAfter } = await checkRateLimit(
-      `escrow_create:${customerEmail}`,
-      5,       // max 5 escrows
-      60_000   // per minute
-    )
-    if (!allowed) {
-      return tooManyRequests(`Too many requests. Try again in ${retryAfter}s.`)
+    let query = supabaseAdmin.from('ponudbe').select('id, price_estimate').eq('status', 'sprejeta')
+    query = ponudbaId
+      ? query.eq('id', ponudbaId)
+      : query.eq('povprasevanje_id', inquiryId).eq('obrtnik_id', partnerId)
+    const { data: ponudba, error } = await query.limit(1).maybeSingle()
+    if (error) throw new Error(error.message)
+    if (!ponudba) return notFound('Accepted offer not found')
+
+    if (amountCents !== undefined && amountCents !== Math.round((ponudba.price_estimate ?? 0) * 100)) {
+      return badRequest('amountCents: does not match the accepted offer')
     }
 
-    const sanitizedDescription = description.trim().slice(0, 500)
-
-    // 2. PREBERI PAKET PARTNERJA (za provizijo)
-    const { data: partner, error: partnerErr } = await supabaseAdmin
-      .from('partners')
-      .select('subscription_plan')
-      .eq('id', partnerId)
-      .maybeSingle()
-
-    if (partnerErr || !partner) {
-      return notFound('Partner not found')
-    }
-
-    const { commissionRate, commissionCents, payoutCents } =
-      calculateEscrow(amountCents, (partner.subscription_plan ?? 'start') as 'start' | 'pro')
-
-    // 3. USTVARI STRIPE PAYMENT INTENT
-    // capture_method: 'manual' = sredstva rezervirana, NE pobrana takoj
-    // Pobiranje se zgodi v release routu
-    const paymentIntent = await stripe.paymentIntents.create({
-      amount:         amountCents,
-      currency:       'eur',
-      capture_method: 'manual',    // ← KLJUČNO za escrow
-      receipt_email:  customerEmail,
-        description:    description ?? 'LiftGO plačilo za storitev',
-      metadata: {
-        liftgo_inquiry_id:   inquiryId   ?? '',
-        liftgo_partner_id:   partnerId   ?? '',
-        liftgo_customer:     customerEmail,
-        liftgo_commission:   String(commissionCents),
-        liftgo_payout:       String(payoutCents),
-      },
-    })
-
-    // 4. SHRANI ESCROW TRANSAKCIJO
-    const releaseDate = new Date()
-    releaseDate.setDate(
-      releaseDate.getDate() +
-      Number(process.env.ESCROW_AUTO_RELEASE_DAYS ?? 7)
-    )
-
-    const { data: escrow, error: escrowErr } = await supabaseAdmin
-      .from('escrow_transactions')
-      .insert({
-        inquiry_id:              inquiryId ?? null,
-        partner_id:              partnerId ?? null,
-        customer_email:          customerEmail,
-        amount_total_cents:      amountCents,
-        commission_rate:         commissionRate,
-        commission_cents:        commissionCents,
-        payout_cents:            payoutCents,
-        stripe_payment_intent_id: paymentIntent.id,
-        status:                  'pending',
-        description:             sanitizedDescription ?? null,
-        release_due_at:          releaseDate.toISOString(),
-      })
-      .select()
-      .single()
-
-    if (escrowErr) {
-      // Razveljavimo PI ker DB ni uspel
-      await stripe.paymentIntents.cancel(paymentIntent.id).catch(() => null)
-      console.error('[ESCROW CREATE DB]', escrowErr)
-      return internalError('Failed to create transaction.')
-    }
-
-    // 5. AUDIT LOG
-    await writeAuditLog({
-      transactionId: escrow.id,
-      eventType:     'created',
-      actor:         'system',
-      actorId:       'api',
-      statusBefore:  null,
-      statusAfter:   'pending',
-      amountCents,
-      metadata: { paymentIntentId: paymentIntent.id },
-    })
-
-    // 6. NOTIFY NAROCNIK — placilo_zahtevano (non-blocking)
-    if (inquiryId) {
-      ;(async () => {
-        const { data: task } = await supabaseAdmin
-          .from('tasks')
-          .select('customer_id, created_by')
-          .eq('id', inquiryId)
-          .maybeSingle()
-        const narocnikId = (task as any)?.customer_id ?? (task as any)?.created_by
-        if (narocnikId) {
-          const amountEur = (amountCents / 100).toFixed(2)
-          await sendNotification({
-            userId: narocnikId,
-            type: 'placilo_zahtevano',
-            title: 'Zahtevano plačilo',
-            message: `Plačilo v višini €${amountEur} čaka na vašo potrditev.`,
-            link: `/narocnik/povprasevanja/${inquiryId}`,
-            metadata: { escrowId: escrow.id, amountCents },
-          })
-        }
-      })().catch((err: any) => console.error('[v0] placilo_zahtevano notification error:', err))
-    }
-
-    // 7. VRNI CLIENT SECRET (za Stripe.js na frontendu)
+    const payment = await paymentService.createPaymentIntent(user.id, ponudba.id, user.email ?? '')
     return apiSuccess({
-      escrowId:      escrow.id,
-      clientSecret:  paymentIntent.client_secret,
-      amountCents,
-      commissionCents,
-      payoutCents,
+      escrowId: payment.escrowId,
+      clientSecret: payment.clientSecret,
+      amountCents: payment.amount,
+      commissionCents: payment.commissionCents,
+      payoutCents: payment.payoutCents,
     })
-
   } catch (err) {
+    if (err instanceof ServiceError) return apiError(err.message, err.statusCode)
     console.error('[ESCROW CREATE]', err)
     return internalError('Stripe error. Please try again.')
   }

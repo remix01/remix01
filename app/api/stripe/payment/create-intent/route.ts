@@ -1,60 +1,25 @@
-import { getErrorMessage } from '@/lib/utils/error'
 import { NextRequest, NextResponse } from 'next/server'
-import { stripe } from '@/lib/stripe'
 import { createClient } from '@/lib/supabase/server'
+import { paymentService } from '@/lib/services/paymentService'
+import { handleServiceError } from '@/lib/services/serviceError'
 
+/**
+ * Same payment as POST /api/payments/create-intent. Body: { offerId }
+ * amount and craftsmanId are ignored: both are defined by the accepted offer.
+ */
 export async function POST(req: NextRequest) {
   try {
-    const { amount, craftsmanId, offerId } = await req.json()
-
-    if (!amount || !craftsmanId || !offerId) {
-      return NextResponse.json(
-        { error: 'Missing required fields' },
-        { status: 400 }
-      )
-    }
-
-    // Get Supabase client
     const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    // Get partner info to determine commission rate
-    const { data: partner, error: partnerError } = await supabase
-      .from('obrtnik_profiles')
-      .select('id, subscription_tier')
-      .eq('id', craftsmanId)
-      .maybeSingle()
+    const { offerId } = await req.json()
+    if (!offerId) return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
 
-    if (partnerError || !partner) {
-      return NextResponse.json(
-        { error: 'Partner not found' },
-        { status: 404 }
-      )
-    }
-
-    // Determine commission rate based on subscription tier
-    // START = 10%, PRO = 5%
-    const commissionRate = partner.subscription_tier === 'pro' ? 0.05 : 0.10
-
-    // Create PaymentIntent (Connect transfer handled separately via webhooks)
-    const paymentIntent = await stripe.paymentIntents.create({
-      amount: amount, // Amount in cents (EUR)
-      currency: 'eur',
-      metadata: {
-        offerId,
-        craftsmanId,
-        commissionRate: (commissionRate * 100).toString(),
-      },
-    })
-
-    return NextResponse.json({
-      clientSecret: paymentIntent.client_secret,
-      paymentIntentId: paymentIntent.id,
-    })
-  } catch (error: unknown) {
-    console.error('[v0] Payment Intent creation error:', error)
-    return NextResponse.json(
-      { error: getErrorMessage(error) || 'Failed to create payment intent' },
-      { status: 500 }
-    )
+    const payment = await paymentService.createPaymentIntent(user.id, offerId, user.email ?? '')
+    return NextResponse.json({ clientSecret: payment.clientSecret, paymentIntentId: payment.paymentIntentId })
+  } catch (error) {
+    console.error('[stripe/payment/create-intent]', error)
+    return handleServiceError(error)
   }
 }

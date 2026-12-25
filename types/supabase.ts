@@ -1651,6 +1651,7 @@ export type Database = {
           created_at: string
           description: string | null
           hold_id: string | null
+          escrow_id: string | null
           id: string
           opened_by: string
           opened_by_role: string
@@ -1666,6 +1667,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           hold_id?: string | null
+          escrow_id?: string | null
           id?: string
           opened_by: string
           opened_by_role: string
@@ -1681,6 +1683,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           hold_id?: string | null
+          escrow_id?: string | null
           id?: string
           opened_by?: string
           opened_by_role?: string
@@ -1999,6 +2002,8 @@ export type Database = {
           created_at: string
           updated_at: string
           inquiry_id: string | null
+          ponudba_id: string | null
+          user_id: string | null
           partner_id: string | null
           customer_email: string
           amount_total_cents: number
@@ -2027,6 +2032,8 @@ export type Database = {
           created_at?: string
           updated_at?: string
           inquiry_id?: string | null
+          ponudba_id?: string | null
+          user_id?: string | null
           partner_id?: string | null
           customer_email: string
           amount_total_cents: number
@@ -2055,6 +2062,8 @@ export type Database = {
           created_at?: string
           updated_at?: string
           inquiry_id?: string | null
+          ponudba_id?: string | null
+          user_id?: string | null
           partner_id?: string | null
           customer_email?: string
           amount_total_cents?: number
@@ -2211,7 +2220,10 @@ export type Database = {
           id: string
           idempotency_key: string
           processed_at: string | null
-          status: string | null
+          status: string
+          attempts: number
+          claimed_at: string | null
+          last_error: string | null
         }
         Insert: {
           consumer: string
@@ -2221,7 +2233,10 @@ export type Database = {
           id?: string
           idempotency_key: string
           processed_at?: string | null
-          status?: string | null
+          status?: string
+          attempts?: number
+          claimed_at?: string | null
+          last_error?: string | null
         }
         Update: {
           consumer?: string
@@ -2231,7 +2246,10 @@ export type Database = {
           id?: string
           idempotency_key?: string
           processed_at?: string | null
-          status?: string | null
+          status?: string
+          attempts?: number
+          claimed_at?: string | null
+          last_error?: string | null
         }
         Relationships: []
       }
@@ -3133,6 +3151,11 @@ export type Database = {
       }
       obrtnik_profiles: {
         Row: {
+          vacation_mode: boolean
+          daily_lead_limit: number
+          daily_leads_today: number
+          daily_leads_reset_at: string | null
+          last_lead_assigned_at: string | null
           active_lead_count: number
           ajpes_id: string | null
           avg_rating: number | null
@@ -3189,6 +3212,11 @@ export type Database = {
           years_experience: number | null
         }
         Insert: {
+          vacation_mode?: boolean
+          daily_lead_limit?: number
+          daily_leads_today?: number
+          daily_leads_reset_at?: string | null
+          last_lead_assigned_at?: string | null
           active_lead_count?: number
           ajpes_id?: string | null
           avg_rating?: number | null
@@ -3245,6 +3273,11 @@ export type Database = {
           years_experience?: number | null
         }
         Update: {
+          vacation_mode?: boolean
+          daily_lead_limit?: number
+          daily_leads_today?: number
+          daily_leads_reset_at?: string | null
+          last_lead_assigned_at?: string | null
           active_lead_count?: number
           ajpes_id?: string | null
           avg_rating?: number | null

@@ -7,17 +7,16 @@ import { createClient } from '@/lib/supabase/client'
 
 interface MarkCompleteButtonProps {
   povprasevanjeId: string
-  acceptedOfferId: string
 }
 
-export function MarkCompleteButton({ povprasevanjeId, acceptedOfferId }: MarkCompleteButtonProps) {
+export function MarkCompleteButton({ povprasevanjeId }: MarkCompleteButtonProps) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const router = useRouter()
   const supabase = createClient()
 
   async function handleComplete() {
-    if (!confirm('Ali ste prepričani, da je delo končano? S tem sprožite sprostitev plačila mojstru.')) return
+    if (!confirm('Ali ste prepričani, da je delo končano?')) return
 
     setLoading(true)
     setError(null)
@@ -30,12 +29,6 @@ export function MarkCompleteButton({ povprasevanjeId, acceptedOfferId }: MarkCom
         .eq('id', povprasevanjeId)
 
       if (err) throw err
-
-      // Update accepted offer status to completed
-      await supabase
-        .from('ponudbe')
-        .update({ status: 'zakljucena' })
-        .eq('id', acceptedOfferId)
 
       router.refresh()
     } catch (err: any) {

@@ -15,12 +15,13 @@ function normalizeTier(rawTier: string | null | undefined): SubscriptionTier | n
 async function resolveProfileId(userId: string | null, customerId: string): Promise<string | null> {
   if (userId) return userId
 
-  const { data: profileByCustomer } = await supabaseAdmin
+  const { data: profileByCustomer, error: profileError } = await supabaseAdmin
     .from('profiles')
     .select('id')
     .eq('stripe_customer_id', customerId)
     .maybeSingle()
 
+  if (profileError) throw new Error(`[WEBHOOK] Profile lookup failed: ${profileError.message}`)
   if (profileByCustomer?.id) return profileByCustomer.id
 
   const { data: obrtnikByCustomer } = await supabaseAdmin
@@ -79,7 +80,6 @@ export const subscriptionService = {
     const profileUpdate: import('@/types/supabase').Database['public']['Tables']['profiles']['Update'] = {
       stripe_customer_id: customerId,
       subscription_tier: tier,
-      stripe_subscription_id: stripeSubscriptionId ?? null,
     }
     const { error } = await supabaseAdmin
       .from('profiles')
@@ -87,8 +87,7 @@ export const subscriptionService = {
       .eq('id', profileId)
 
     if (error) {
-      console.error('[WEBHOOK] Failed to update subscription:', error)
-      return
+      throw new Error(`[WEBHOOK] Failed to update subscription: ${error.message}`)
     }
 
     const { error: obrtnikError } = await supabaseAdmin
@@ -96,11 +95,12 @@ export const subscriptionService = {
       .update({
         stripe_customer_id: customerId,
         subscription_tier: tier,
+        stripe_subscription_id: stripeSubscriptionId ?? null,
       })
       .eq('id', profileId)
 
     if (obrtnikError) {
-      console.error('[WEBHOOK] Failed to mirror subscription to obrtnik_profiles:', obrtnikError)
+      throw new Error(`[WEBHOOK] Failed to mirror subscription to obrtnik_profiles: ${obrtnikError.message}`)
     }
 
     console.log(

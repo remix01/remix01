@@ -17,7 +17,6 @@ import { registerCommissionSubscriber } from './subscribers/commissionSubscriber
 export { eventBus } from './eventBus'
 export * from './eventTypes'
 export { OrderFulfillmentSaga } from './sagas/orderFulfillmentSaga'
-export { PaymentSaga } from './sagas/paymentSaga'
 
 // Track initialization state to prevent duplicate registration
 let subscribersInitialized = false

@@ -40,9 +40,16 @@ export const stripe = {
   transfers: {
     create: (...args: [params: any, options?: any]) => getStripeClient().transfers.create(...args),
     retrieve: (...args: [id: any, params?: any, options?: any]) => getStripeClient().transfers.retrieve(...args),
+    list: (...args: [params?: any, options?: any]) => getStripeClient().transfers.list(...args),
   },
   accounts: {
     retrieve: (...args: [id: any, params?: any, options?: any]) => getStripeClient().accounts.retrieve(...args),
+  },
+  subscriptions: {
+    retrieve: (...args: [id: any, params?: any, options?: any]) => getStripeClient().subscriptions.retrieve(...args),
+  },
+  charges: {
+    retrieve: (...args: [id: any, params?: any, options?: any]) => getStripeClient().charges.retrieve(...args),
   },
   webhooks: {
     constructEvent: (payload: string | Buffer, sig: string, secret: string) =>

@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import { supabaseAdmin } from '@/lib/supabase-admin'
 import { CraftworkerProfileCard } from '@/components/admin/CraftworkerProfileCard'
 import { ActivityTimeline } from '@/components/admin/ActivityTimeline'
 import { BypassWarningLog } from '@/components/admin/BypassWarningLog'
@@ -11,8 +11,9 @@ interface PageProps {
 }
 
 async function getCraftworkerData(userId: string) {
-  const supabase = await createClient()
-  
+  // app/admin/layout.tsx admits only active admins
+  const supabase = supabaseAdmin
+
   const { data: craftworker } = await supabase
     .from('obrtnik_profiles')
     .select(`

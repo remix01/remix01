@@ -283,12 +283,7 @@ export const taskOrchestrator = {
           break
 
         case 'accepted':
-          // Create escrow for payment
-          await enqueue('create_escrow', {
-            taskId,
-            offerId: metadata?.offerId,
-            amount: metadata?.amount,
-          })
+          // The customer starts the payment: POST /api/payments/create-intent
           break
 
         case 'in_progress':
@@ -299,8 +294,7 @@ export const taskOrchestrator = {
           break
 
         case 'completed':
-          // Release escrow and request review
-          await enqueue('release_escrow', { taskId })
+          // The payout waits for the customer's confirmation or an admin
           await enqueue('request_review', { taskId })
           break
 

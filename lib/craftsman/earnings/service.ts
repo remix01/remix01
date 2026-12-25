@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { EarningsPayoutDto, EarningsResponseDto } from './types'
+import { supabaseAdmin } from '@/lib/supabase-admin'
 
 interface PartnerRow {
   id: string
@@ -44,7 +45,8 @@ function toPayoutDto(row: PayoutRow): EarningsPayoutDto {
 
 export const earningsService = {
   async getCraftsmanEarnings(supabase: SupabaseClient, userId: string): Promise<EarningsResponseDto> {
-    const { data: partner, error: partnerError } = await supabase
+    // Payout columns are not readable with a user session; userId is the caller
+    const { data: partner, error: partnerError } = await supabaseAdmin
       .from('obrtnik_profiles')
       .select('id, stripe_account_id, subscription_tier')
       .eq('id', userId)
@@ -56,8 +58,8 @@ export const earningsService = {
 
     const { data: payouts, error: payoutsError } = await supabase
       .from('payouts')
-      .select('id, created_at, amount_eur, ponudba_id')
-      .eq('obrtnik_id', partner.id)
+      .select('id, created_at, amount_eur:amount, ponudba_id:offer_id')
+      .eq('craftsman_id', partner.id)
       .order('created_at', { ascending: false })
       .limit(10)
       .returns<PayoutRow[]>()

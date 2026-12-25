@@ -2,17 +2,16 @@
  * AI Tools Module for LiftGO
  *
  * Defines tools that AI agents can use via function calling.
+ *
+ * Every tool here is read-only. The handlers use the service role and their
+ * input is chosen by the model from user text, so each handler that takes an id
+ * must check the signed-in user's access to it (see request-access.ts). Do not
+ * add tools that run code, edit files or change payment and offer state.
  */
 
 import type { Tool, ToolResultBlockParam } from '@anthropic-ai/sdk/resources/messages'
-import { createClient } from '@supabase/supabase-js'
-import { env } from '@/lib/env'
-import { getMorphFastApplyTool } from './morph'
-
-const supabaseAdmin = createClient(
-  env.NEXT_PUBLIC_SUPABASE_URL || 'http://localhost:54321',
-  env.SUPABASE_SERVICE_ROLE_KEY || 'development-service-role-key'
-)
+import { supabaseAdmin } from '@/lib/supabase-admin'
+import { getRequestAccess } from './request-access'
 
 export const AI_TOOLS: Tool[] = [
   {
@@ -50,31 +49,6 @@ export const AI_TOOLS: Tool[] = [
     },
   },
   {
-    name: 'execute_code_in_sandbox',
-    description: 'Varno zažene kratko Python/JavaScript kodo v E2B sandboxu',
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        code: { type: 'string', description: 'Koda za izvedbo' },
-        language: { type: 'string', enum: ['python', 'javascript'], description: 'Jezik izvedbe' },
-      },
-      required: ['code'],
-    },
-  },
-  {
-    name: 'edit_file_fastapply',
-    description: 'Uporabi Morph FastApply za varno in hitro urejanje datoteke',
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        target_filepath: { type: 'string', description: 'Pot do ciljne datoteke v repozitoriju' },
-        instructions: { type: 'string', description: 'Navodila za spremembo' },
-        code_edit: { type: 'string', description: 'Predlagana vsebina ali patch spremembe' },
-      },
-      required: ['target_filepath', 'instructions', 'code_edit'],
-    },
-  },
-  {
     name: 'find_matching_obrtniki',
     description: 'Najde mojstre, ki ustrezajo povpraševanju',
     input_schema: {
@@ -88,39 +62,64 @@ export const AI_TOOLS: Tool[] = [
   },
 ]
 
-export type ToolHandler = (input: Record<string, unknown>) => Promise<unknown>
+export interface ToolContext {
+  /** The signed-in user on whose behalf the agent runs */
+  userId: string
+  agentType: string
+}
+
+export type ToolHandler = (input: Record<string, unknown>, context: ToolContext) => Promise<unknown>
+
+const MAX_RESULTS = 10
+
+function clampLimit(limit: unknown, fallback: number): number {
+  const value = Math.trunc(Number(limit))
+  if (!Number.isFinite(value) || value < 1) return fallback
+  return Math.min(value, MAX_RESULTS)
+}
 
 export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   async search_similar_tasks(input) {
-    const { query, limit = 5 } = input as { query: string; limit?: number }
+    const query = String(input.query ?? '').slice(0, 1000)
     const { searchTasks } = await import('./rag')
-    return searchTasks(query, { limit })
+    const tasks = (await searchTasks(query, { limit: clampLimit(input.limit, 5) })) ?? []
+    // Other customers' requests: no ids and no free text, which may hold an address or phone
+    return tasks.map((task) => ({ title: task.title, similarity: task.similarity }))
   },
 
-  async get_task_details(input) {
-    const { task_id } = input as { task_id: string }
+  async get_task_details(input, { userId }) {
+    const requestId = String(input.task_id ?? '')
+    // The same answer for "missing" and "not yours", so ids cannot be probed
+    if (!(await getRequestAccess(userId, requestId))) {
+      throw new Error('Povpraševanje ni najdeno ali nimate dostopa.')
+    }
+
     const { data, error } = await supabaseAdmin
-      .from('tasks')
-      .select('id, title, description, status, category_id')
-      .eq('id', task_id)
-      .single()
-    if (error) throw new Error(`Napaka: ${error.message}`)
+      .from('povprasevanja')
+      .select('id, title, description, status, category_id, location_city, urgency, created_at')
+      .eq('id', requestId)
+      .maybeSingle()
+
+    if (error || !data) throw new Error('Povpraševanje ni najdeno ali nimate dostopa.')
     return data
   },
 
-  async get_market_price_range(input) {
-    const { work_description } = input as { work_description: string }
+  async get_market_price_range() {
     const { data, error } = await supabaseAdmin
       .from('ponudbe')
       .select('price_estimate')
-      .eq('status', 'accepted')
+      .eq('status', 'sprejeta')
+      .not('price_estimate', 'is', null)
+      .order('created_at', { ascending: false })
       .limit(50)
 
-    if (error || !data?.length) {
-      return { min: null, max: null, sample_size: 0 }
+    const prices = (data ?? []).map((d) => Number(d.price_estimate)).sort((a, b) => a - b)
+
+    // With only a few accepted offers the range would reveal individual prices
+    if (error || prices.length < 5) {
+      return { min: null, max: null, median: null, sample_size: 0 }
     }
 
-    const prices = data.map((d) => d.price_estimate).sort((a, b) => a - b)
     return {
       min: prices[0],
       max: prices[prices.length - 1],
@@ -129,107 +128,63 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
     }
   },
 
-  async execute_code_in_sandbox(input) {
-    const { code, language = 'python' } = input as { code: string; language?: 'python' | 'javascript' }
-    const { runInE2B } = await import('./e2b')
-    return runInE2B(code, language)
-  },
-
-  async edit_file_fastapply(input) {
-    const morph = await getMorphFastApplyTool()
-    if (!morph) {
-      throw new Error('Morph FastApply ni na voljo. Nastavi MORPH_API_KEY in namesti @morphllm/morphsdk.')
-    }
-
-    const payload = input as {
-      target_filepath?: string
-      instructions?: string
-      code_edit?: string
-      filePath?: string
-      instruction?: string
-    }
-
-    const normalized = {
-      target_filepath: payload.target_filepath ?? payload.filePath,
-      instructions: payload.instructions ?? payload.instruction,
-      code_edit: payload.code_edit,
-    }
-
-    if (!normalized.target_filepath || !normalized.instructions || !normalized.code_edit) {
-      throw new Error('FastApply zahteva: target_filepath, instructions, code_edit')
-    }
-
-    return morph.run(normalized)
-  },
-
   async find_matching_obrtniki(input) {
-    const { category_id, location, limit = 10 } = input as {
-      category_id: string
-      location?: string
-      limit?: number
-    }
-
-    const { data, error } = await supabaseAdmin
-      .from('obrtnik_profiles')
-      .select('id, business_name, avg_rating')
-      .order('avg_rating', { ascending: false })
-      .limit(limit)
-
-    if (error) throw new Error(`Napaka: ${error.message}`)
-    return data
+    const { findCraftsmen } = await import('@/lib/agents/matching/smartMatchingAgent')
+    const matches = await findCraftsmen({
+      categoryId: String(input.category_id ?? ''),
+      city: input.location ? String(input.location) : null,
+      limit: clampLimit(input.limit, 10),
+    })
+    return matches.map((match) => ({
+      id: match.partnerId,
+      business_name: match.businessName,
+      avg_rating: match.rating,
+      distance_km: match.distanceKm,
+    }))
   },
+}
+
+const AGENT_TOOLS: Record<string, string[]> = {
+  onboarding_assistant: ['search_similar_tasks', 'get_market_price_range'],
+  provider_coach: ['search_similar_tasks', 'get_market_price_range', 'find_matching_obrtniki'],
+  payment_helper: ['get_task_details'],
+  support_agent: ['search_similar_tasks', 'get_task_details'],
+
+  // Legacy aliases during migration
+  work_description: ['search_similar_tasks', 'get_market_price_range'],
+  offer_comparison: ['get_market_price_range'],
+  scheduling_assistant: ['find_matching_obrtniki'],
+  general_chat: ['search_similar_tasks'],
+}
+
+function toolNamesForAgent(agentType: string): string[] {
+  // An agent without an entry gets no tools
+  return Object.hasOwn(AGENT_TOOLS, agentType) ? AGENT_TOOLS[agentType] : []
+}
+
+function errorResult(message: string): ToolResultBlockParam {
+  return { type: 'tool_result', tool_use_id: '', content: JSON.stringify({ error: message }), is_error: true }
 }
 
 export async function executeTool(
   toolName: string,
-  toolInput: Record<string, unknown>
+  toolInput: Record<string, unknown>,
+  context: ToolContext
 ): Promise<ToolResultBlockParam> {
-  const handler = TOOL_HANDLERS[toolName]
-
-  if (!handler) {
-    return {
-      type: 'tool_result',
-      tool_use_id: '',
-      content: JSON.stringify({ error: `Neznano orodje: ${toolName}` }),
-      is_error: true,
-    }
+  // The model may name any tool; only the agent's own list counts
+  if (!toolNamesForAgent(context.agentType).includes(toolName) || !Object.hasOwn(TOOL_HANDLERS, toolName)) {
+    return errorResult(`Orodje ni na voljo: ${toolName}`)
   }
 
   try {
-    const result = await handler(toolInput)
-    return {
-      type: 'tool_result',
-      tool_use_id: '',
-      content: JSON.stringify(result),
-      is_error: false,
-    }
+    const result = await TOOL_HANDLERS[toolName](toolInput ?? {}, context)
+    return { type: 'tool_result', tool_use_id: '', content: JSON.stringify(result), is_error: false }
   } catch (error) {
-    return {
-      type: 'tool_result',
-      tool_use_id: '',
-      content: JSON.stringify({
-        error: error instanceof Error ? error.message : 'Neznana napaka',
-      }),
-      is_error: true,
-    }
+    return errorResult(error instanceof Error ? error.message : 'Neznana napaka')
   }
 }
 
 export function getToolsForAgent(agentType: string): Tool[] {
-  const agentTools: Record<string, string[]> = {
-    onboarding_assistant: ['search_similar_tasks', 'get_market_price_range'],
-    provider_coach: ['search_similar_tasks', 'get_market_price_range', 'find_matching_obrtniki'],
-    payment_helper: ['get_task_details'],
-    support_agent: ['search_similar_tasks', 'get_task_details', 'execute_code_in_sandbox', 'edit_file_fastapply'],
-
-    // Legacy aliases during migration
-    work_description: ['search_similar_tasks', 'get_market_price_range'],
-    offer_comparison: ['get_market_price_range'],
-    scheduling_assistant: ['find_matching_obrtniki'],
-    general_chat: ['search_similar_tasks'],
-    default: ['search_similar_tasks', 'execute_code_in_sandbox'],
-  }
-
-  const toolNames = agentTools[agentType] || agentTools.default
+  const toolNames = toolNamesForAgent(agentType)
   return AI_TOOLS.filter((t) => toolNames.includes(t.name))
 }

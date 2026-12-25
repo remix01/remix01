@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { AlertCircle, CheckCircle } from 'lucide-react'
 import Link from 'next/link'
+import { CRAFTSMAN_PUBLIC_COLUMNS } from '@/lib/dal/craftsman-columns'
 
 type PartnerProfile = {
   id: string
@@ -76,7 +77,7 @@ export default function AccountPage() {
         // Fetch partner profile
         const { data: partnerData, error: partnerError } = await supabase
           .from('obrtnik_profiles')
-          .select('*')
+          .select(CRAFTSMAN_PUBLIC_COLUMNS)
           .eq('id', user.id)
           .maybeSingle()
 

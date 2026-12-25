@@ -1,8 +1,9 @@
 const INVALID_TRANSITION_MESSAGE = 'Neveljaven prehod statusa.'
 
 export const POVPRASEVANJE_TRANSITIONS: Record<string, string[]> = {
-  odprto: ['dodeljeno', 'preklicano', 'arhivirano'],
-  dodeljeno: ['v_izvedbi', 'preklicano'],
+  odprto: ['dodeljeno', 'v_teku', 'preklicano', 'arhivirano'],
+  dodeljeno: ['v_teku', 'v_izvedbi', 'preklicano'],
+  v_teku: ['zakljuceno'],
   v_izvedbi: ['zakljuceno', 'sporno'],
   zakljuceno: ['ocenjeno', 'sporno'],
   sporno: ['zakljuceno', 'preklicano'],

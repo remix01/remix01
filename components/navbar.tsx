@@ -59,7 +59,14 @@ export function Navbar() {
 
           {/* Desktop CTA */}
           <div className="hidden gap-3 lg:flex items-center">
-            <NotificationBellClient userId={userId} />
+            <NotificationBellClient
+              userId={userId}
+              allNotificationsHref={
+                dashboardPath.startsWith('/partner-dashboard')
+                  ? '/partner-dashboard/notifications'
+                  : undefined
+              }
+            />
             <Button variant="outline" asChild className="min-h-[48px]">
               <Link href={userId ? dashboardPath : "/prijava"}>
                 {userId ? "Moj račun" : "Prijava"}

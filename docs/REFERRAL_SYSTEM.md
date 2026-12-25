@@ -99,7 +99,8 @@ Get current user's referral stats.
 ```
 
 ### POST /api/webhooks/job-completed
-Award referral bonus when job completes.
+Award referral bonus when job completes. Server-only: requires the header
+`Authorization: Bearer $CRON_SECRET`.
 
 **Request:**
 ```json
@@ -191,6 +192,7 @@ await ensureReferralCode(userId)
 ```typescript
 // Call when job marked complete
 POST /api/webhooks/job-completed
+Authorization: Bearer $CRON_SECRET
 {
   "partnerId": user.id,
   "jobId": completedJob.id

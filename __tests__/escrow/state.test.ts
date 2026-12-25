@@ -6,7 +6,8 @@ import { POST as stripeWebhookPost } from '@/app/api/webhooks/stripe/route'
 const mockAssertEnv = jest.fn()
 const mockConstructStripeEvent = jest.fn()
 const mockClaimStripeEventProcessing = jest.fn()
-const mockReleaseStripeEventClaim = jest.fn()
+const mockCompleteStripeEvent = jest.fn().mockResolvedValue(undefined)
+const mockFailStripeEvent = jest.fn().mockResolvedValue(undefined)
 
 let mockCurrentStatus: string = 'pending'
 const mockUpdateSelect = jest.fn()
@@ -26,7 +27,8 @@ jest.mock('@/lib/stripe', () => ({
 
 jest.mock('@/lib/stripe/eventProcessing', () => ({
   claimStripeEventProcessing: (...args: unknown[]) => mockClaimStripeEventProcessing(...args),
-  releaseStripeEventClaim: (...args: unknown[]) => mockReleaseStripeEventClaim(...args),
+  completeStripeEvent: (...args: unknown[]) => mockCompleteStripeEvent(...args),
+  failStripeEvent: (...args: unknown[]) => mockFailStripeEvent(...args),
 }))
 
 jest.mock('@/lib/stripe/handlers', () => ({
@@ -89,7 +91,8 @@ describe('Escrow state + webhook idempotency', () => {
     mockAssertEnv.mockClear()
     mockConstructStripeEvent.mockReset()
     mockClaimStripeEventProcessing.mockReset()
-    mockReleaseStripeEventClaim.mockReset()
+    mockCompleteStripeEvent.mockClear()
+    mockFailStripeEvent.mockClear()
   })
 
   it('rejects invalid escrow transition', async () => {
@@ -122,7 +125,7 @@ describe('Escrow state + webhook idempotency', () => {
 
   it('handles duplicate webhook event idempotently (claim rejected)', async () => {
     mockConstructStripeEvent.mockReturnValue({ id: 'evt_dup_1', type: 'payment_intent.succeeded' })
-    mockClaimStripeEventProcessing.mockResolvedValue(false)
+    mockClaimStripeEventProcessing.mockResolvedValue('completed')
 
     const req = new Request('http://localhost/api/webhooks/stripe', {
       method: 'POST',
@@ -143,7 +146,7 @@ describe('Escrow state + webhook idempotency', () => {
 
   it('processes first webhook event when claim succeeds', async () => {
     mockConstructStripeEvent.mockReturnValue({ id: 'evt_new_1', type: 'payment_intent.succeeded' })
-    mockClaimStripeEventProcessing.mockResolvedValue(true)
+    mockClaimStripeEventProcessing.mockResolvedValue('claimed')
 
     const req = new Request('http://localhost/api/webhooks/stripe', {
       method: 'POST',
@@ -183,12 +186,11 @@ describe('Escrow state + webhook idempotency', () => {
     expect(mockClaimStripeEventProcessing).not.toHaveBeenCalled()
   })
 
-  it('releases claim on handler failure for retry', async () => {
+  it('records a handler failure and asks Stripe to retry', async () => {
     const { stripeWebhookHandlers } = require('@/lib/stripe/handlers')
     stripeWebhookHandlers['payment_intent.succeeded'].mockRejectedValueOnce(new Error('transient DB error'))
     mockConstructStripeEvent.mockReturnValue({ id: 'evt_fail_1', type: 'payment_intent.succeeded' })
-    mockClaimStripeEventProcessing.mockResolvedValue(true)
-    mockReleaseStripeEventClaim.mockResolvedValue(undefined)
+    mockClaimStripeEventProcessing.mockResolvedValue('claimed')
 
     const req = new Request('http://localhost/api/webhooks/stripe', {
       method: 'POST',
@@ -201,8 +203,9 @@ describe('Escrow state + webhook idempotency', () => {
 
     const response = await stripeWebhookPost(req as any)
 
-    expect(response.status).toBe(400)
-    expect(mockReleaseStripeEventClaim).toHaveBeenCalledWith('evt_fail_1')
+    expect(response.status).toBe(500)
+    expect(mockFailStripeEvent).toHaveBeenCalledWith('evt_fail_1', expect.anything())
+    expect(mockCompleteStripeEvent).not.toHaveBeenCalled()
   })
 
   it('no-ops same-status transition (paid -> paid)', async () => {

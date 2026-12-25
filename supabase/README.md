@@ -1,0 +1,34 @@
+# Shema baze
+
+`migrations/` je edini vir resnice za shemo. Vsebuje natanko dvoje:
+
+1. **Zgodovino produkcije** – datoteke do `20261224130400`, izvožene iz
+   `supabase_migrations.schema_migrations`, z istimi verzijami in vsebino.
+2. **Čakajoče migracije** – novejše datoteke, ki v produkciji še niso uvedene.
+
+`rollback/` vsebuje skripte za povrnitev; zaženejo se samo ročno in z odobritvijo.
+
+`migrations_legacy/` je arhiv starih datotek. Nekatere so bile v produkciji uvedene pod
+drugo verzijo, nekatere ročno, nekatere nikoli. **Ne zaganjajte jih** – več jih ima
+ohlapnejše pravice od sedanjih.
+
+## Čakajoče migracije
+
+| Datoteka | Kdaj | Kaj naredi |
+|---|---|---|
+| `migrations_after_release/20261224190000_restrict_craftsman_columns` | **šele po objavi nove različice** | Skrije kontaktne in plačilne podatke izvajalcev. Stara različica bere `select('*')` in bi prenehala delovati. |
+| `migrations_after_release/20261225100000_exploration_events` | pred vklopom `CONCIERGE_TRACE_ENABLED` | Tabela za sled AI Concierge. |
+| `migrations_after_release/20261225100100_povprasevanja_approval_state` | pred vklopom `CONCIERGE_APPROVAL_ENABLED` (samo demo) | Stolpec `povprasevanja.approval_state`. |
+
+Po uvedbi vrstico iz tabele izbrišite.
+
+## Pravila
+
+- Nova sprememba = nova datoteka `YYYYMMDDHHMMSS_opis.sql`. Uvedenih datotek ne spreminjamo.
+- V Supabase SQL urejevalniku sheme ne spreminjamo ročno.
+- **Objava v `main` je hkrati uvedba migracij.** Supabase integracija z GitHubom ob objavi v `main` uvede vse
+  čakajoče datoteke iz `migrations/`. Zato so migracije, ki morajo počakati na aplikacijo, v
+  `migrations_after_release/`; v `migrations/` jih prestavite šele, ko nova različica teče.
+  Če migracijo uvedete z orodjem, ki ji dodeli svojo verzijo (npr. MCP `apply_migration`), datoteko
+  preimenujte v verzijo iz `supabase migration list`.
+- Nova tabela: vklopite RLS in izrecno odvzemite pravice `anon` in `authenticated`; privzeto jih Supabase dodeli obema.

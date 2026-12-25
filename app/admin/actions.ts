@@ -109,6 +109,7 @@ export async function getStranke(
       priimek: fullName.split(' ').slice(1).join(' ') || '',
       email: user.email,
       telefon: user.phone || undefined,
+      lokacija: user.location_city || undefined,
       createdAt: new Date(user.created_at),
       status: 'AKTIVEN' as const,
       narocil: 0,
@@ -182,6 +183,7 @@ export async function getPartnerji(
     tip: categoriesByObrtnik[profile.id] || '—',
     email: profileMap[profile.id]?.email || '-',
     telefon: profileMap[profile.id]?.phone || undefined,
+    subscriptionTier: profile.subscription_tier,
     createdAt: new Date(profile.created_at),
     status: profile.is_verified && !profile.is_available
       ? 'SUSPENDIRAN'
@@ -376,6 +378,7 @@ export async function getPartner(id: string): Promise<Partner | null> {
     tip: partnerTip || '—',
     email: profileData?.email || '-',
     telefon: profileData?.phone || undefined,
+    subscriptionTier: profile.subscription_tier,
     createdAt: new Date(profile.created_at),
     status: profile.is_verified ? 'AKTIVEN' : 'PENDING',
     ocena: profile.avg_rating || 0,
@@ -455,7 +458,7 @@ export async function getAdminOffers(
 
   let query = supabaseAdmin
     .from('ponudbe')
-    .select('id, status, created_at, povprasevanje_id, obrtnik_id, cena, price_estimate, message', { count: 'exact' })
+    .select('id, status, created_at, povprasevanje_id, obrtnik_id, price_estimate, message', { count: 'exact' })
 
   if (statusFilter !== 'vse') {
     query = query.eq('status', statusFilter)
@@ -494,7 +497,7 @@ export async function getAdminOffers(
     .map((row: any) => {
       const inquiry = inquiryMap[row.povprasevanje_id]
       const craftworker = craftworkerMap[row.obrtnik_id]
-      const amount = row.price_estimate ?? row.cena ?? null
+      const amount = row.price_estimate ?? null
 
       return {
         id: row.id,

@@ -23,7 +23,5 @@ export { useTaskFilters } from './useTaskFilters'
 export { useExpireTask } from './useExpireTask'
 export { useSlaMonitor } from './useSlaMonitor'
 
-// Worker Matching & Assignment
-export { useMatchedTasks } from './useMatchedTasks'
+// Assignment
 export { useAssignTask } from './useAssignTask'
-export { useExpiredTaskRecovery } from './useExpiredTaskRecovery'

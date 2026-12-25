@@ -22,7 +22,6 @@ export default function NarocinaPage() {
 
   const [loading, setLoading] = useState(true)
   const [currentPlan, setCurrentPlan] = useState<Plan | null>(null)
-  const [stripeCustomerId, setStripeCustomerId] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [processingCheckout, setProcessingCheckout] = useState(false)
@@ -43,13 +42,12 @@ export default function NarocinaPage() {
       // Get obrtnik subscription data (using admin client would be ideal)
       const { data: obrtnikProfile } = await supabase
         .from('obrtnik_profiles')
-        .select('subscription_tier, stripe_customer_id')
+        .select('subscription_tier')
         .eq('id', user.id)
         .maybeSingle()
 
       if (obrtnikProfile) {
         setCurrentPlan(obrtnikProfile.subscription_tier?.toUpperCase() === 'PRO' ? 'PRO' : 'START')
-        setStripeCustomerId(obrtnikProfile.stripe_customer_id)
       } else {
         setCurrentPlan('START')
       }
@@ -97,11 +95,6 @@ export default function NarocinaPage() {
   const handleManageSubscription = async () => {
     setProcessingPortal(true)
     try {
-      if (!stripeCustomerId) {
-        setErrorMessage('Stripe ID ni dostopen')
-        return
-      }
-
       const response = await fetch('/api/stripe/portal', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -113,7 +106,7 @@ export default function NarocinaPage() {
       if (data.url) {
         window.location.href = data.url
       } else {
-        setErrorMessage('Napaka pri dostopanju do portala')
+        setErrorMessage(data.error || 'Napaka pri dostopanju do portala')
       }
     } catch (error) {
       console.error('[v0] Portal error:', error)
@@ -344,7 +337,7 @@ export default function NarocinaPage() {
 
           <Button
             onClick={handleManageSubscription}
-            disabled={processingPortal || !stripeCustomerId}
+            disabled={processingPortal}
             variant="outline"
             className="w-full"
           >

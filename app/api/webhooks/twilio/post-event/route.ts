@@ -104,7 +104,6 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error('[v0] Post-event webhook error:', error)
     
-    // Return success even on error to prevent Twilio retries
-    return NextResponse.json({ success: true })
+    return NextResponse.json({ error: 'Processing error' }, { status: 500 })
   }
 }

@@ -90,7 +90,7 @@ export async function getPartnerStats(partnerId: string) {
     supabaseAdmin.from('povprasevanja')
       .select('*', { count: 'exact', head: true })
       .eq('obrtnik_id', partnerId)
-      .in('status', ['sprejeto', 'v_izvajanju']),
+      .in('status', ['v_teku', 'sprejeto', 'v_izvajanju']),
     supabaseAdmin.from('povprasevanja')
       .select('*', { count: 'exact', head: true })
       .eq('obrtnik_id', partnerId).eq('status', 'zakljuceno'),

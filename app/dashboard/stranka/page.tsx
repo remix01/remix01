@@ -12,6 +12,7 @@ export const metadata = {
 
 const statusBadgeColors = {
   odprto: 'bg-blue-100 text-blue-800',
+  dodeljeno: 'bg-indigo-100 text-indigo-800',
   v_teku: 'bg-amber-100 text-amber-800',
   zakljuceno: 'bg-green-100 text-green-800',
   preklicano: 'bg-slate-100 text-slate-800',
@@ -37,7 +38,7 @@ export default async function DashboardPage() {
   // Calculate stats
   const stats = {
     skupaj: povprasevanja?.length || 0,
-    odprto: povprasevanja?.filter((p) => p.status === 'odprto').length || 0,
+    odprto: povprasevanja?.filter((p) => ['odprto', 'dodeljeno'].includes(p.status)).length || 0,
     v_teku: povprasevanja?.filter((p) => p.status === 'v_teku').length || 0,
     zakljuceno: povprasevanja?.filter((p) => p.status === 'zakljuceno').length || 0,
   }
