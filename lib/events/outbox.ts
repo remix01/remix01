@@ -54,6 +54,17 @@ export const outbox = {
     const supabase = createAdminClient() as any as any
     const { eventBus } = await import('./eventBus')
 
+    // The last attempt was claimed but its run never finished: no retries are left
+    const { data: abandoned, error: abandonedError } = await supabase
+      .from('event_outbox')
+      .update({ status: 'failed', last_error: 'Last attempt did not finish' })
+      .eq('status', 'processing')
+      .gte('attempt_count', 3)
+      .lte('next_attempt_at', new Date().toISOString())
+      .select('*')
+    if (abandonedError) console.error('[Outbox] Failed to close abandoned events:', abandonedError)
+    for (const row of abandoned ?? []) await deadLetterQueue.send(row, 'Last attempt did not finish')
+
     // Fetch pending + eligible for retry
     const { data: events, error } = await supabase
       .from('event_outbox')

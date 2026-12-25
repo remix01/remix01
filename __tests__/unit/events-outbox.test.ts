@@ -59,3 +59,12 @@ it('tells the outbox when a subscriber failed, after running the others', async 
   await expect(eventBus.dispatchHandlers('task.created', {})).rejects.toThrow('boom')
   expect(other).toHaveBeenCalled()
 })
+
+it('moves an event to the dead letter queue once when its last attempt never finished', async () => {
+  const row = event({ status: 'processing', attempt_count: 3 })
+  await outbox.processPendingBatch()
+  await outbox.processPendingBatch()
+  expect(row.status).toBe('failed')
+  expect(mockDispatch).not.toHaveBeenCalled()
+  expect(mockDlq).toHaveBeenCalledTimes(1)
+})
