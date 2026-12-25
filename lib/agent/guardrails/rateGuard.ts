@@ -5,6 +5,7 @@
  */
 
 import { anomalyDetector } from '@/lib/observability/alerting'
+import { redisCredentials } from '@/lib/cache/redis-client'
 
 // Configuration
 const RATE_LIMIT_WINDOW = 60 // 60 seconds
@@ -17,14 +18,8 @@ const FALLBACK_IN_MEMORY = new Map<string, { count: number; resetAt: number }>()
 function getRedis() {
   try {
     const { Redis } = require('@upstash/redis')
-    const url = process.env.KV_REST_API_URL
-    const token = process.env.KV_REST_API_TOKEN
-    
-    if (!url || !token) {
-      return null
-    }
-    
-    return new Redis({ url, token })
+    const credentials = redisCredentials()
+    return credentials ? new Redis(credentials) : null
   } catch (e) {
     return null
   }

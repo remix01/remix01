@@ -4,6 +4,7 @@
  */
 
 import { Redis } from '@upstash/redis'
+import { redisCredentials } from '@/lib/cache/redis-client'
 import { identifySystemHealth, trackInternalMetric } from '@/lib/analytics/segmentInternal'
 
 let redisClient: Redis | null | undefined
@@ -11,15 +12,14 @@ let redisClient: Redis | null | undefined
 function getRedisClient(): Redis | null {
   if (redisClient !== undefined) return redisClient
 
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN
+  const credentials = redisCredentials()
 
-  if (!url || !token) {
+  if (!credentials) {
     redisClient = null
     return redisClient
   }
 
-  redisClient = new Redis({ url, token })
+  redisClient = new Redis(credentials)
   return redisClient
 }
 

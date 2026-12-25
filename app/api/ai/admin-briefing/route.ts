@@ -1,28 +1,12 @@
 import { NextResponse } from 'next/server'
-import { Redis } from '@upstash/redis'
 import { requireAdmin, toAdminAuthFailure } from '@/lib/admin-auth'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { chat } from '@/lib/ai/providers'
+import { getRedis } from '@/lib/cache/redis-client'
 
 const CACHE_KEY = 'admin:ai:dnevni-pregled:v1'
 const TTL_SECONDS = 60 * 60
 const FALLBACK_BRIEFING = 'Dnevni AI briefing trenutno ni na voljo. Osveži stran kasneje.'
-
-function getRedis() {
-  // Prefer canonical Upstash env pair; fall back atomically to KV aliases.
-  const upstashUrl = process.env.UPSTASH_REDIS_REST_URL
-  const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN
-  if (upstashUrl || upstashToken) {
-    if (!upstashUrl || !upstashToken) return null
-    return new Redis({ url: upstashUrl, token: upstashToken })
-  }
-
-  const kvUrl = process.env.KV_REST_API_URL
-  const kvToken = process.env.KV_REST_API_TOKEN
-  if (!kvUrl || !kvToken) return null
-
-  return new Redis({ url: kvUrl, token: kvToken })
-}
 
 function countFromResult(result: any): number {
   if (!result || result.error) return 0

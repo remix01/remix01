@@ -3,19 +3,18 @@
  * Falls back to in-memory when Redis is unavailable (local dev).
  */
 import { Redis } from '@upstash/redis'
+import { redisCredentials } from '@/lib/cache/redis-client'
 
 let _redis: Redis | null = null
 
 function getRedis(): Redis | null {
   if (_redis) return _redis
 
-  const url = process.env.KV_REST_API_URL
-  const token = process.env.KV_REST_API_TOKEN
-
-  if (!url || !token) return null
+  const credentials = redisCredentials()
+  if (!credentials) return null
 
   try {
-    _redis = new Redis({ url, token })
+    _redis = new Redis(credentials)
     return _redis
   } catch {
     return null
