@@ -1,9 +1,9 @@
-import { Redis } from '@upstash/redis'
+import type { Redis } from '@upstash/redis'
+import { getRedis as getSharedRedis } from '@/lib/cache/redis-client'
 import crypto from 'crypto'
 
 const CACHE_TTL_SECONDS = 24 * 60 * 60 // 24 hours
 
-let redis: Redis | null = null
 let redisDisabled = false
 let redisAuthWarningLogged = false
 
@@ -14,15 +14,7 @@ function isRedisAuthError(err: unknown): boolean {
 
 function getRedis(): Redis | null {
   if (redisDisabled) return null
-  if (redis) return redis
-  if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
-    return null
-  }
-  redis = new Redis({
-    url: process.env.UPSTASH_REDIS_REST_URL,
-    token: process.env.UPSTASH_REDIS_REST_TOKEN,
-  })
-  return redis
+  return getSharedRedis()
 }
 
 export function buildCacheKey(message: string): string {

@@ -9,6 +9,7 @@
  * It never handles business logic itself — everything is delegated.
  */
 
+import { CLAUDE_SONNET, claudeParams } from '@/lib/ai/models'
 import { v4 as uuidv4 } from 'uuid'
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
 import { BaseAgent } from '../base/BaseAgent'
@@ -197,8 +198,7 @@ Convert the structured agent response into a friendly, natural language message 
 Be concise but informative.`
 
       const response = await getAnthropicClient().messages.create({
-        model: 'claude-3-5-sonnet-20241022',
-        max_tokens: 256,
+        ...claudeParams(CLAUDE_SONNET, 256),
         system: systemPrompt,
         messages: [
           {

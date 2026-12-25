@@ -8,6 +8,7 @@
  * - Usage tracking and quota enforcement
  */
 
+import { CLAUDE_SONNET, claudeParams } from '@/lib/ai/models'
 import Anthropic from '@anthropic-ai/sdk'
 import type {
   ContentBlock,
@@ -557,8 +558,7 @@ Odgovori v slovenščini.`,
   }
 
   const response = await getAnthropicClient().messages.create({
-    model: 'claude-sonnet-4-20250514',
-    max_tokens: 2048,
+    ...claudeParams(CLAUDE_SONNET, 2048),
     system: systemPrompts[analysisType],
     messages: [
       {

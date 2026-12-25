@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Trash2, Save } from 'lucide-react'
+import { UserX, Save } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -18,13 +18,13 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
-import { updateStranka, deleteStranka } from '@/app/admin/actions'
+import { updateStranka, deactivateStranka } from '@/app/admin/actions'
 import type { Stranka } from '@/types/admin'
 
 export function EditStrankaForm({ stranka }: { stranka: Stranka }) {
   const router = useRouter()
   const [saving, setSaving] = useState(false)
-  const [deleting, setDeleting] = useState(false)
+  const [deactivating, setDeactivating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
 
@@ -46,9 +46,15 @@ export function EditStrankaForm({ stranka }: { stranka: Stranka }) {
     }
   }
 
-  const handleDelete = async () => {
-    setDeleting(true)
-    await deleteStranka(stranka.id)
+  const handleDeactivate = async () => {
+    setDeactivating(true)
+    setError(null)
+    const result = await deactivateStranka(stranka.id)
+    if (!result.success) {
+      setDeactivating(false)
+      setError(result.error ?? 'Napaka pri deaktivaciji')
+      return
+    }
     router.push('/admin/stranke')
   }
 
@@ -88,25 +94,25 @@ export function EditStrankaForm({ stranka }: { stranka: Stranka }) {
 
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button variant="destructive" disabled={deleting} className="gap-2">
-                <Trash2 className="h-4 w-4" />
-                {deleting ? 'Brišem...' : 'Izbriši stranko'}
+              <Button variant="destructive" disabled={deactivating} className="gap-2">
+                <UserX className="h-4 w-4" />
+                {deactivating ? 'Deaktiviram...' : 'Deaktiviraj stranko'}
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Izbriši stranko</AlertDialogTitle>
+                <AlertDialogTitle>Deaktiviraj stranko</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Ali ste prepričani? To dejanje je trajno in ga ni mogoče razveljaviti.
+                  Stranka se ne bo mogla več prijaviti. Podatki in evidenca plačil se ohranijo. Račun lahko pozneje znova aktivirate.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>Prekliči</AlertDialogCancel>
                 <AlertDialogAction
-                  onClick={handleDelete}
+                  onClick={handleDeactivate}
                   className="bg-red-600 hover:bg-red-700"
                 >
-                  Izbriši
+                  Deaktiviraj
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>

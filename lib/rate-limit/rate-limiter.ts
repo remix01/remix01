@@ -1,23 +1,5 @@
-import { Redis } from '@upstash/redis'
+import { getRedis } from '@/lib/cache/redis-client'
 import { NextRequest } from 'next/server'
-
-let _redis: Redis | null = null
-
-function getRedis(): Redis | null {
-  if (_redis) return _redis
-
-  const url = process.env.KV_REST_API_URL
-  const token = process.env.KV_REST_API_TOKEN
-
-  if (!url || !token) return null
-
-  try {
-    _redis = new Redis({ url, token })
-    return _redis
-  } catch {
-    return null
-  }
-}
 
 /**
  * Sliding window rate limiter backed by Upstash Redis.

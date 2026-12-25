@@ -11,7 +11,7 @@
  * Falls back gracefully — cache miss just calls LLM normally.
  */
 
-import { Redis } from '@upstash/redis'
+import { getRedis } from '@/lib/cache/redis-client'
 import { generateEmbedding } from './rag'
 import { createClient } from '@supabase/supabase-js'
 import { env } from '@/lib/env'
@@ -24,24 +24,6 @@ const supabaseAdmin = createClient(
   env.NEXT_PUBLIC_SUPABASE_URL || 'http://localhost:54321',
   env.SUPABASE_SERVICE_ROLE_KEY || 'development-service-role-key'
 )
-
-let _redis: Redis | null = null
-let _redisDisabled = false
-
-function getRedis(): Redis | null {
-  if (_redisDisabled) return null
-  if (_redis) return _redis
-  if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) return null
-  try {
-    _redis = new Redis({
-      url: process.env.UPSTASH_REDIS_REST_URL,
-      token: process.env.UPSTASH_REDIS_REST_TOKEN,
-    })
-    return _redis
-  } catch {
-    return null
-  }
-}
 
 export interface SemanticCacheResult {
   hit: boolean

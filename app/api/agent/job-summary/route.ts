@@ -6,7 +6,8 @@ import { estimateCost } from '@/lib/model-router'
 import { getAgentDefinition } from '@/lib/agents/ai-definitions'
 import type { AIAgentType } from '@/lib/agents/ai-router'
 import { loadAiUsageProfile, normalizeDailyUsageWindow, evaluateAgentTierAccess, incrementDailyUsage } from '@/lib/agents/route-access-policy'
-import { logAgentUsage } from '@/lib/agents/usage-logging'
+import { getRequestAccess } from '@/lib/ai/request-access'
+import { logAgentUsage, recordAgentCost } from '@/lib/agents/usage-logging'
 import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
 import { validateAgentOutput, JobSummarySchema, buildStructuredOutputInstruction } from '@/lib/ai/structured-output'
 
@@ -40,6 +41,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: `Dnevni limit dosežen (${dailyLimit}).`, limit_reached: true }, { status: 429 })
     }
 
+    if ((await getRequestAccess(user.id, povprasevanje_id)) !== 'craftsman') {
+      return NextResponse.json({ error: 'Povpraševanje ni najdeno.' }, { status: 404 })
+    }
+
     const { data: pov } = await supabaseAdmin
       .from('povprasevanja')
       .select('id, title, description, location_city')
@@ -49,7 +54,7 @@ export async function POST(req: NextRequest) {
       ? (await supabaseAdmin
           .from('ponudbe')
           .select('id, price_estimate, price_type, estimated_duration, accepted_at')
-          .eq('id', ponudba_id).maybeSingle()).data ?? null
+          .eq('id', ponudba_id).eq('obrtnik_id', obrtnik.id).maybeSingle()).data ?? null
       : null
 
     const agentDef = await getAgentDefinition('job_summary')
@@ -86,7 +91,7 @@ export async function POST(req: NextRequest) {
       .insert({
         obrtnik_id: obrtnik.id,
         povprasevanje_id,
-        ponudba_id: ponudba_id ?? null,
+        ponudba_id: ponudba?.id ?? null,
         report_text: reportText,
         report_data: reportData,
         sent_to_customer: false,
@@ -94,10 +99,7 @@ export async function POST(req: NextRequest) {
       .select('id').single()
 
     await incrementDailyUsage(user.id, effectiveUsed + 1)
-    await (supabaseAdmin.rpc('upsert_agent_cost_summary' as any, {
-      p_user_id: user.id, p_agent_type: 'job_summary',
-      p_tokens_in: inputTokens, p_tokens_out: outputTokens, p_cost_usd: costUsd,
-    }) as any).catch(() => {})
+    await recordAgentCost(user.id, 'job_summary', inputTokens, outputTokens, costUsd)
     await logAgentUsage({
       userId: user.id,
       modelUsed: 'haiku-4',

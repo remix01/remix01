@@ -22,6 +22,7 @@ function mockStripeProxy() {
 import {
   backfillCommissions, refundEscrow, releaseEscrow, resumeSettlement, syncEscrowWithPaymentIntent,
 } from '@/lib/services/escrowSettlement'
+import { commissionService } from '@/lib/services/commissionService'
 
 const ctx = { actor: 'customer' as const, actorId: 'customer-1' }
 const row = (over = {}) => ({
@@ -162,5 +163,16 @@ it('adds a missing commission row once', async () => {
   setup({ status: 'released', stripe_transfer_id: 'tr_1' })
   await expect(backfillCommissions()).resolves.toBe(1)
   await expect(backfillCommissions()).resolves.toBe(0)
+  expect(commissions()).toHaveLength(1)
+})
+
+// Without Redis the cron runs unlocked: the database claim alone must prevent a second payout
+it('pays once when two unlocked payout retries overlap', async () => {
+  setup({ stripe_release_status: 'release' })
+  const results = await Promise.all([commissionService.retryFailedTransfers(), commissionService.retryFailedTransfers()])
+  expect(results.map((r) => r.retried)).toEqual([1, 1])
+  expect(results[0].succeeded + results[1].succeeded).toBe(1)
+  expect(mockStripe.transfers.create).toHaveBeenCalledTimes(1)
+  expect(escrow().status).toBe('released')
   expect(commissions()).toHaveLength(1)
 })

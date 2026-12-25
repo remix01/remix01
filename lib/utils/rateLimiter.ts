@@ -3,25 +3,8 @@
  * Prevents abuse by limiting category creations per user and per IP
  */
 
-import { Redis } from '@upstash/redis'
+import { getRedis } from '@/lib/cache/redis-client'
 import { identifySystemHealth, trackInternalMetric } from '@/lib/analytics/segmentInternal'
-
-let redisClient: Redis | null | undefined
-
-function getRedisClient(): Redis | null {
-  if (redisClient !== undefined) return redisClient
-
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN
-
-  if (!url || !token) {
-    redisClient = null
-    return redisClient
-  }
-
-  redisClient = new Redis({ url, token })
-  return redisClient
-}
 
 interface RateLimitResult {
   allowed: boolean
@@ -61,7 +44,7 @@ async function checkRateLimit(
   limit: number,
   windowSeconds: number
 ): Promise<RateLimitResult> {
-  const redis = getRedisClient()
+  const redis = getRedis()
 
   if (!redis) {
     trackInternalMetric('System Health: Redis Fallback Triggered', {

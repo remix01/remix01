@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     // Fetch email via the joined user row.
     const { data: craftworkers, error } = await supabaseAdmin
       .from('craftworker_profile')
-      .select('id, user_id, commission_rate, commission_override, total_jobs_completed, loyalty_points, package_type, user:user_id(email, full_name)')
+      .select('id, user_id, commission_rate, commission_override, total_jobs_completed, loyalty_points, package_type, user:user_id(email, name)')
       .eq('is_suspended', false)
 
     if (error) throw new Error(error.message)
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
         if (updateError) throw new Error(updateError.message)
 
         const userRow = Array.isArray(craftworker.user) ? craftworker.user[0] : craftworker.user
-        const fullName = (userRow as any)?.full_name ?? craftworker.user_id
+        const fullName = (userRow as any)?.name ?? craftworker.user_id
         const email = (userRow as any)?.email
 
         upgradeCount++

@@ -246,8 +246,25 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
         ? `Opozorilo: Porabili ste ${usedToday}/${dailyLimit} dnevnih sporočil.`
         : null
 
-    // Check Redis cache
-    const cacheKey = buildCacheKey(message)
+    // Load conversation history
+    const { data: conv } = await supabaseAdmin
+      .from('agent_conversations')
+      .select('messages')
+      .eq('user_id', user.id)
+      .maybeSingle()
+
+    const isStoredMsg = (m: unknown): m is StoredMessage =>
+      typeof m === 'object' && m !== null && 'role' in m && 'content' in m && 'timestamp' in m
+    const history: StoredMessage[] = Array.isArray(conv?.messages) ? conv.messages.filter(isStoredMsg) : []
+
+    const claudeMessages = history.map(m => ({
+      role: (m.role === 'agent' ? 'assistant' : 'user') as 'user' | 'assistant',
+      content: m.content,
+    }))
+
+    // Check Redis cache. The answer depends on the user and the conversation so far,
+    // so nobody may get one that was written for somebody else.
+    const cacheKey = buildCacheKey(JSON.stringify([user.id, claudeMessages, message]))
     const cached = await getCachedResponse(cacheKey)
     if (cached) {
       // Increment usage counter even for cached responses
@@ -267,15 +284,6 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
       }).catch((err) => console.error('[agent/chat] usage log failed:', err))
 
       // Persist to conversation
-      const { data: conv } = await supabaseAdmin
-        .from('agent_conversations')
-        .select('messages')
-        .eq('user_id', user.id)
-        .maybeSingle()
-
-      const isStoredMsg = (m: unknown): m is StoredMessage =>
-        typeof m === 'object' && m !== null && 'role' in m && 'content' in m && 'timestamp' in m
-      const history: StoredMessage[] = Array.isArray(conv?.messages) ? conv.messages.filter(isStoredMsg) : []
       await supabaseAdmin
         .from('agent_conversations')
         .upsert(
@@ -300,22 +308,6 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
 
     // Select model based on complexity
     const modelSelection = selectModel(message)
-
-    // Load conversation history
-    const { data: conv } = await supabaseAdmin
-      .from('agent_conversations')
-      .select('messages')
-      .eq('user_id', user.id)
-      .maybeSingle()
-
-    const isStoredMsg2 = (m: unknown): m is StoredMessage =>
-      typeof m === 'object' && m !== null && 'role' in m && 'content' in m && 'timestamp' in m
-    const history: StoredMessage[] = Array.isArray(conv?.messages) ? conv.messages.filter(isStoredMsg2) : []
-
-    const claudeMessages = history.map(m => ({
-      role: (m.role === 'agent' ? 'assistant' : 'user') as 'user' | 'assistant',
-      content: m.content,
-    }))
 
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
     const assistantContext = await getAssistantContext(user.id)
@@ -404,13 +396,9 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
   } catch (error) {
     console.error('[agent/chat] POST error:', error)
     
-    // Check if it's an auth error
-    if (error && typeof error === 'object' && ('code' in error || 'message' in error)) {
-      return handleAuthError(error)
-    }
-    
     const msg = anthropicErrorMessage(error)
-    const status = error instanceof Anthropic.APIError ? error.status : 500
+    // 401 would tell the app that the user is signed out, but here it is our API key
+    const status = error instanceof Anthropic.APIError ? (error.status === 429 ? 429 : 502) : 500
     return fail(msg, status, error instanceof Anthropic.APIError ? 'AI_API_ERROR' : 'INTERNAL_ERROR')
   }
 }

@@ -1,3 +1,4 @@
+import { CLAUDE_SONNET, claudeParams } from '@/lib/ai/models'
 import { NextRequest, NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
@@ -74,8 +75,7 @@ Bodi konservativen — ne diagnoziraj brez zadostnih informacij.${structuredInst
       : 'Analiziraj priloženo sliko problema.'
 
     const response = await getAnthropicClient().messages.create({
-      model: 'claude-sonnet-4-5-20250514',
-      max_tokens: 800,
+      ...claudeParams(CLAUDE_SONNET, 800),
       system: systemPrompt,
       messages: [
         {

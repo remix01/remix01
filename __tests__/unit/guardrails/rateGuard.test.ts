@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals'
 import { rateGuard } from '@/lib/agent/guardrails/rateGuard'
+import { resetRedis } from '@/lib/cache/redis-client'
 import { anomalyDetector } from '@/lib/observability/alerting'
 
 const mockRedis = {
@@ -22,6 +23,7 @@ jest.mock('@/lib/observability/alerting', () => ({
 describe('RateGuard', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    resetRedis()
     ;(mockRedis.incr as any).mockResolvedValue(1)
     ;(mockRedis.expire as any).mockResolvedValue(1)
     ;(mockRedis.ttl as any).mockResolvedValue(60)

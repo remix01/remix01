@@ -1,10 +1,11 @@
+import { CLAUDE_OPUS, claudeParams } from '@/lib/ai/models'
 import Anthropic from '@anthropic-ai/sdk'
 import type { TextBlock } from '@anthropic-ai/sdk/resources/messages'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { estimateCost } from '@/lib/model-router'
 import type { Job, AgentVideoAnalyzePayload } from '../queue'
 
-const MODEL = 'claude-opus-4-1-20250805'
+const MODEL = CLAUDE_OPUS
 
 export async function handleAgentVideoAnalyze(job: Job<AgentVideoAnalyzePayload>): Promise<void> {
   const { job_id, user_id, file_url, file_type, description } = job.data
@@ -43,8 +44,7 @@ Vrni strukturiran JSON odgovor z naslednjimi polji:
       : `Analiziraj to sliko/video in podaj diagnozo problema.`
 
     const apiResponse = await client.messages.create({
-      model: MODEL,
-      max_tokens: 1000,
+      ...claudeParams(MODEL, 1000),
       system: systemPrompt,
       messages: [{
         role: 'user',
@@ -102,7 +102,7 @@ Vrni strukturiran JSON odgovor z naslednjimi polji:
     try {
       await supabaseAdmin.from('ai_usage_logs').insert({
         user_id,
-        model_used: 'opus-4-1',
+        model_used: MODEL,
         tokens_input: inputTokens,
         tokens_output: outputTokens,
         cost_usd: costUsd,

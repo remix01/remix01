@@ -5,30 +5,12 @@
  */
 
 import { anomalyDetector } from '@/lib/observability/alerting'
+import { getRedis } from '@/lib/cache/redis-client'
 
 // Configuration
 const RATE_LIMIT_WINDOW = 60 // 60 seconds
 const RATE_LIMIT_MAX_CALLS = 20 // Max 20 tool calls per minute
 const FALLBACK_IN_MEMORY = new Map<string, { count: number; resetAt: number }>() // Fallback if Redis unavailable
-
-/**
- * Get Redis client
- */
-function getRedis() {
-  try {
-    const { Redis } = require('@upstash/redis')
-    const url = process.env.KV_REST_API_URL
-    const token = process.env.KV_REST_API_TOKEN
-    
-    if (!url || !token) {
-      return null
-    }
-    
-    return new Redis({ url, token })
-  } catch (e) {
-    return null
-  }
-}
 
 /**
  * Check if user has exceeded rate limit using Redis

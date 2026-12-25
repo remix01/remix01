@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect } from 'react'
 import Link from 'next/link'
-import { Eye, Edit, Ban, Trash2, Users, Download, Save } from 'lucide-react'
+import { Eye, Edit, Ban, UserX, Users, Download, Save } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -34,7 +34,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { StatusBadge } from './StatusBadge'
-import { exportStrankeCSV, bulkSuspendStranke, bulkDeleteStranke, deleteStranka, updateStrankaStatus, updateStranka } from '@/app/admin/actions'
+import { exportStrankeCSV, bulkSuspendStranke, bulkDeactivateStranke, deactivateStranka, updateStrankaStatus, updateStranka } from '@/app/admin/actions'
 import type { Stranka } from '@/types/admin'
 
 interface StrankeTableProps {
@@ -46,8 +46,9 @@ interface StrankeTableProps {
 
 export function StrankeTable({ stranke, currentPage, totalPages, searchTerm = '' }: StrankeTableProps) {
   const [selected, setSelected] = useState<string[]>([])
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
-  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null)
+  const [deactivateDialogOpen, setDeactivateDialogOpen] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [deactivateTarget, setDeactivateTarget] = useState<{ id: string; name: string } | null>(null)
   const [isExporting, setIsExporting] = useState(false)
   const [editDialog, setEditDialog] = useState<{ open: boolean; stranka: Stranka | null }>({
     open: false,
@@ -111,17 +112,19 @@ export function StrankeTable({ stranke, currentPage, totalPages, searchTerm = ''
     window.location.reload()
   }
 
-  const handleBulkDelete = async () => {
-    await bulkDeleteStranke(selected)
+  const handleBulkDeactivate = async () => {
+    const result = await bulkDeactivateStranke(selected)
+    if (!result.success) { setActionError(result.error ?? 'Napaka pri deaktivaciji.'); return }
     setSelected([])
     window.location.reload()
   }
 
-  const handleDelete = async () => {
-    if (deleteTarget) {
-      await deleteStranka(deleteTarget.id)
-      setDeleteDialogOpen(false)
-      setDeleteTarget(null)
+  const handleDeactivate = async () => {
+    if (deactivateTarget) {
+      const result = await deactivateStranka(deactivateTarget.id)
+      setDeactivateDialogOpen(false)
+      setDeactivateTarget(null)
+      if (!result.success) { setActionError(result.error ?? 'Napaka pri deaktivaciji.'); return }
       window.location.reload()
     }
   }
@@ -156,6 +159,7 @@ export function StrankeTable({ stranke, currentPage, totalPages, searchTerm = ''
 
   return (
     <div className="space-y-4">
+      {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
       <div className="flex justify-end mb-4">
         <Button onClick={handleExportCSV} disabled={isExporting} variant="outline" size="sm">
           <Download className="h-4 w-4 mr-2" />
@@ -233,13 +237,13 @@ export function StrankeTable({ stranke, currentPage, totalPages, searchTerm = ''
                     <Button
                       variant="ghost"
                       size="icon"
-                      title="Izbriši"
+                      title="Deaktiviraj"
                       onClick={() => {
-                        setDeleteTarget({ id: stranka.id, name: `${stranka.ime} ${stranka.priimek}` })
-                        setDeleteDialogOpen(true)
+                        setDeactivateTarget({ id: stranka.id, name: `${stranka.ime} ${stranka.priimek}` })
+                        setDeactivateDialogOpen(true)
                       }}
                     >
-                      <Trash2 className="h-4 w-4 text-destructive" />
+                      <UserX className="h-4 w-4 text-destructive" />
                     </Button>
                   </div>
                 </TableCell>
@@ -293,8 +297,8 @@ export function StrankeTable({ stranke, currentPage, totalPages, searchTerm = ''
             <Button size="sm" variant="outline" onClick={handleBulkSuspend}>
               Suspendiraj izbrane ({selected.length})
             </Button>
-            <Button size="sm" variant="destructive" onClick={handleBulkDelete}>
-              Izbriši izbrane ({selected.length})
+            <Button size="sm" variant="destructive" onClick={handleBulkDeactivate}>
+              Deaktiviraj izbrane ({selected.length})
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setSelected([])}>
               Prekliči
@@ -303,19 +307,19 @@ export function StrankeTable({ stranke, currentPage, totalPages, searchTerm = ''
         </div>
       )}
 
-      {/* Delete Confirmation Dialog */}
-      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+      {/* Deactivation Confirmation Dialog */}
+      <AlertDialog open={deactivateDialogOpen} onOpenChange={setDeactivateDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Potrdite brisanje</AlertDialogTitle>
+            <AlertDialogTitle>Potrdite deaktivacijo</AlertDialogTitle>
             <AlertDialogDescription>
-              Stranka <strong>{deleteTarget?.name}</strong> bo trajno izbrisana. Te akcije ni mogoče razveljaviti.
+              Stranka <strong>{deactivateTarget?.name}</strong> se ne bo mogla več prijaviti. Podatki in evidenca plačil se ohranijo. Račun lahko pozneje znova aktivirate.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Prekliči</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              Izbriši
+            <AlertDialogAction onClick={handleDeactivate} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+              Deaktiviraj
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

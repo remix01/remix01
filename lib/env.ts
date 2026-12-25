@@ -1,3 +1,9 @@
+// URL and token must come from the same pair; same order as lib/cache/redis-client.ts
+const redis = [
+  { url: process.env.KV_REST_API_URL, token: process.env.KV_REST_API_TOKEN },
+  { url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN },
+].find((pair) => pair.url && pair.token)
+
 export const env = {
   NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
   NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '',
@@ -19,8 +25,8 @@ export const env = {
   QSTASH_TOKEN: process.env.QSTASH_TOKEN ?? '',
   QSTASH_CURRENT_SIGNING_KEY: process.env.QSTASH_CURRENT_SIGNING_KEY ?? '',
   QSTASH_NEXT_SIGNING_KEY: process.env.QSTASH_NEXT_SIGNING_KEY ?? '',
-  UPSTASH_REDIS_REST_URL: process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL ?? '',
-  UPSTASH_REDIS_REST_TOKEN: process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN ?? '',
+  UPSTASH_REDIS_REST_URL: redis?.url ?? '',
+  UPSTASH_REDIS_REST_TOKEN: redis?.token ?? '',
 
   ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY ?? '',
   OPENAI_API_KEY: process.env.OPENAI_API_KEY ?? '',

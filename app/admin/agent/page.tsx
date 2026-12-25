@@ -1,10 +1,12 @@
-import { createClient } from '@/lib/supabase/server'
+import { requireAdmin } from '@/lib/admin-auth'
+import { supabaseAdmin } from '@/lib/supabase-admin'
 import { Card } from '@/components/ui/card'
 import Link from 'next/link'
 
 async function getAgentStats() {
-  const supabase = await createClient()
-  const db = supabase as any
+  // RLS shows these tables only to customers, so read as the service role after the check
+  await requireAdmin()
+  const db = supabaseAdmin as any
 
   const [
     { count: totalMatches },
@@ -18,7 +20,7 @@ async function getAgentStats() {
       .select('*', { count: 'exact', head: true }),
     db
       .from('agent_matches')
-      .select('score')
+      .select('matches')
       .order('created_at', { ascending: false })
       .limit(100),
     db
@@ -31,15 +33,7 @@ async function getAgentStats() {
       .eq('status', 'pending'),
     db
       .from('agent_matches')
-      .select(`
-        id,
-        povprasevanje_id,
-        povprasevanja:povprasevanja_id(title),
-        top_match_id,
-        top_match_business_name,
-        score,
-        created_at
-      `)
+      .select('id, matches, created_at, povprasevanja(title)')
       .order('created_at', { ascending: false })
       .limit(10),
   ])
@@ -47,7 +41,7 @@ async function getAgentStats() {
   const avgScore =
     matchesData && matchesData.length > 0
       ? Math.round(
-          matchesData.reduce((sum: number, m: any) => sum + (m.score || 0), 0) /
+          matchesData.reduce((sum: number, m: any) => sum + (m.matches?.[0]?.score || 0), 0) /
             matchesData.length
         )
       : 0
@@ -57,7 +51,12 @@ async function getAgentStats() {
     avgScore,
     approvedVerifications: approvedVerifications || 0,
     pendingVerifications: pendingVerifications || 0,
-    recentMatches: recentMatches || [],
+    // `matches` is ordered, the best craftsman first
+    recentMatches: (recentMatches || []).map((m: any) => ({
+      ...m,
+      top_match_business_name: m.matches?.[0]?.businessName,
+      score: m.matches?.[0]?.score ?? 0,
+    })),
   }
 }
 
