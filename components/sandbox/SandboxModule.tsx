@@ -101,7 +101,7 @@ export function SandboxModule() {
               <SelectTrigger className="w-[220px]"><SelectValue placeholder="Model" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="gpt-4o">gpt-4o</SelectItem>
-                <SelectItem value="claude-3.5-sonnet">claude-3.5-sonnet</SelectItem>
+                <SelectItem value="claude-3.5-sonnet">Claude Sonnet</SelectItem>
               </SelectContent>
             </Select>
           </div>

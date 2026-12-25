@@ -18,6 +18,7 @@ import {
   type AIProvider,
 } from '@/lib/env'
 import { AI_TIMEOUT_MS, isAIAvailable } from '@/lib/ai/ai-guard'
+import { CLAUDE_COSTS, CLAUDE_SONNET, claudeParams } from '@/lib/ai/models'
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Adaptive Provider Tracking
@@ -204,12 +205,17 @@ function requestSignal(options: ChatOptions): AbortSignal {
   return options.signal ? AbortSignal.any([timeout, options.signal]) : timeout
 }
 
+/** A refusal is HTTP 200 without an answer; throwing lets the next provider try. */
+function assertAnswered(response: Anthropic.Message): void {
+  if (response.stop_reason === 'refusal') throw new Error('Anthropic declined the request')
+}
+
 async function chatWithAnthropic(
   messages: ChatMessage[],
   options: ChatOptions
 ): Promise<ChatResult> {
   const client = getAnthropicClient()
-  const model = options.model || 'claude-sonnet-4-20250514'
+  const model = options.model || CLAUDE_SONNET
 
   // Extract system message if present
   const systemMessage = messages.find((m) => m.role === 'system')
@@ -221,12 +227,11 @@ async function chatWithAnthropic(
     }))
 
   const response = await client.messages.create({
-    model,
-    max_tokens: options.maxTokens || 2048,
+    ...claudeParams(model, options.maxTokens || 2048, options.temperature),
     system: options.systemPrompt || systemMessage?.content,
     messages: chatMessages,
-    temperature: options.temperature,
   }, { signal: options.signal })
+  assertAnswered(response)
 
   const content = response.content
     .filter((block): block is Anthropic.TextBlock => block.type === 'text')
@@ -487,11 +492,10 @@ async function analyzeWithAnthropic(
   options: VisionOptions
 ): Promise<VisionResult> {
   const client = getAnthropicClient()
-  const model = options.model || 'claude-sonnet-4-20250514'
+  const model = options.model || CLAUDE_SONNET
 
   const response = await client.messages.create({
-    model,
-    max_tokens: options.maxTokens || 2048,
+    ...claudeParams(model, options.maxTokens || 2048),
     messages: [
       {
         role: 'user',
@@ -505,6 +509,7 @@ async function analyzeWithAnthropic(
       },
     ],
   })
+  assertAnswered(response)
 
   const analysis = response.content
     .filter((block): block is Anthropic.TextBlock => block.type === 'text')
@@ -653,7 +658,7 @@ function selectVisionProviderOrder(): Array<'anthropic' | 'openai' | 'gemini'> {
 // Cost per 1M tokens
 const COSTS: Record<string, Record<string, { input: number; output: number }>> = {
   anthropic: {
-    'claude-sonnet-4-20250514': { input: 3.0, output: 15.0 },
+    ...CLAUDE_COSTS,
     'claude-haiku-4-5-20251001': { input: 0.8, output: 4.0 },
   },
   openai: {

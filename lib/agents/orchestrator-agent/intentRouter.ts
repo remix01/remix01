@@ -5,6 +5,7 @@
  * Returns an intent that the OrchestratorAgent uses to route to the right specialist.
  */
 
+import { CLAUDE_SONNET, claudeParams } from '@/lib/ai/models'
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
 import type { AgentType } from '../base/types'
 import type { ConversationState } from '@/lib/agent/memory/shortTerm'
@@ -86,8 +87,7 @@ Rules:
 `
 
     const response = await getAnthropicClient().messages.create({
-      model: 'claude-3-5-sonnet-20241022',
-      max_tokens: 512,
+      ...claudeParams(CLAUDE_SONNET, 512),
       system: systemPrompt,
       messages: [
         {

@@ -1,3 +1,4 @@
+import { CLAUDE_SONNET } from '@/lib/ai/models'
 import { anthropic } from '@ai-sdk/anthropic'
 import { openai } from '@ai-sdk/openai'
 import { streamText, type LanguageModel } from 'ai'
@@ -6,7 +7,8 @@ import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
 
 const modelMap = {
   'gpt-4o': openai('gpt-4o'),
-  'claude-3.5-sonnet': anthropic('claude-3-5-sonnet-latest'),
+  // The key is the public request value; the model behind it is current
+  'claude-3.5-sonnet': anthropic(CLAUDE_SONNET),
 } as const
 
 export async function POST(req: NextRequest) {
