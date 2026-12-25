@@ -48,6 +48,12 @@ export async function listVerifiedObrtniki(
 ): Promise<ObrtnikiPublic[]> {
   const supabase = supabaseAdmin
 
+  // Separate inner join: it filters in the database, before the row range, while
+  // obrtnik_categories below still lists every category of the craftsman.
+  const categoryJoin = filters?.kategorija
+    ? ', category_filter:obrtnik_categories!inner(categories!inner(slug))'
+    : ''
+
   let query = supabase
     .from('obrtnik_profiles')
     .select(
@@ -75,7 +81,7 @@ export async function listVerifiedObrtniki(
            slug,
            icon_name
          )
-       )`
+       )${categoryJoin}`
     )
     .eq('is_verified', true)
     .order('subscription_tier', { ascending: false }) // PRO first
@@ -102,6 +108,11 @@ export async function listVerifiedObrtniki(
     query = query.or(`business_name.ilike.${s},description.ilike.${s},tagline.ilike.${s}`)
   }
 
+  // Category filter
+  if (filters?.kategorija) {
+    query = query.eq('category_filter.categories.slug', filters.kategorija)
+  }
+
   // Location filter
   if (filters?.lokacija) {
     query = query.eq('profiles.location_city', filters.lokacija)
@@ -119,27 +130,22 @@ export async function listVerifiedObrtniki(
     return []
   }
 
-  type RawRow = typeof data extends (infer T)[] | null ? T : never
   type RawCategory = { name: string; slug: string; icon_name: string | null }
+  type RawRow = Record<string, unknown> & {
+    obrtnik_categories?: Array<{ categories: RawCategory | null }>
+    category_filter?: unknown
+  }
 
-  // Flatten categories + apply category slug filter client-side
-  let results = (data || []).map((row: RawRow) => {
-    const rawRow = row as RawRow & {
-      obrtnik_categories?: Array<{ categories: RawCategory | null }>
-    }
+  // Flatten categories
+  const results = ((data || []) as unknown as RawRow[]).map((row) => {
+    const { category_filter: _join, ...rawRow } = row
     return {
-      ...row,
+      ...rawRow,
       categories: (rawRow.obrtnik_categories || [])
         .map((oc) => oc.categories)
         .filter((c): c is RawCategory => c !== null),
     }
   })
-
-  if (filters?.kategorija) {
-    results = results.filter((r) =>
-      r.categories.some((c) => c.slug === filters.kategorija)
-    )
-  }
 
   return results as unknown as ObrtnikiPublic[]
 }

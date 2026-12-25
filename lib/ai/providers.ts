@@ -114,6 +114,8 @@ export interface ChatOptions {
   maxTokens?: number
   temperature?: number
   systemPrompt?: string
+  /** Cancels the underlying request. */
+  signal?: AbortSignal
 }
 
 export interface ChatResult {
@@ -197,6 +199,11 @@ async function chatWithProvider(
   }
 }
 
+function requestSignal(options: ChatOptions): AbortSignal {
+  const timeout = AbortSignal.timeout(AI_TIMEOUT_MS.optional)
+  return options.signal ? AbortSignal.any([timeout, options.signal]) : timeout
+}
+
 async function chatWithAnthropic(
   messages: ChatMessage[],
   options: ChatOptions
@@ -219,7 +226,7 @@ async function chatWithAnthropic(
     system: options.systemPrompt || systemMessage?.content,
     messages: chatMessages,
     temperature: options.temperature,
-  })
+  }, { signal: options.signal })
 
   const content = response.content
     .filter((block): block is Anthropic.TextBlock => block.type === 'text')
@@ -265,7 +272,7 @@ async function chatWithOpenAI(
       max_tokens: options.maxTokens || 2048,
       temperature: options.temperature,
     }),
-    signal: AbortSignal.timeout(AI_TIMEOUT_MS.optional),
+    signal: requestSignal(options),
   })
 
   if (!response.ok) {
@@ -318,7 +325,7 @@ async function chatWithGemini(
           temperature: options.temperature,
         },
       }),
-      signal: AbortSignal.timeout(AI_TIMEOUT_MS.optional),
+      signal: requestSignal(options),
     }
   )
 

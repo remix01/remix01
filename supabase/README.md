@@ -17,6 +17,8 @@ ohlapnejše pravice od sedanjih.
 | Datoteka | Kdaj | Kaj naredi |
 |---|---|---|
 | `migrations_after_release/20261224190000_restrict_craftsman_columns` | **šele po objavi nove različice** | Skrije kontaktne in plačilne podatke izvajalcev. Stara različica bere `select('*')` in bi prenehala delovati. |
+| `migrations_after_release/20261225100000_exploration_events` | pred vklopom `CONCIERGE_TRACE_ENABLED` | Tabela za sled AI Concierge. |
+| `migrations_after_release/20261225100100_povprasevanja_approval_state` | pred vklopom `CONCIERGE_APPROVAL_ENABLED` (samo demo) | Stolpec `povprasevanja.approval_state`. |
 
 Po uvedbi vrstico iz tabele izbrišite.
 

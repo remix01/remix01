@@ -22,6 +22,7 @@ import {
   sanitizeText,
 } from '@/lib/email/security'
 import { writeEmailLog } from '@/lib/email/email-logs'
+import { requestApproval, requiresApproval } from '@/lib/concierge/approval'
 
 function successResponse<T extends Record<string, unknown>>(legacy: T, status = 200) {
   return NextResponse.json(
@@ -229,9 +230,13 @@ async function postHandler(req: NextRequest) {
       })
     }
 
+    // Always false while CONCIERGE_APPROVAL_ENABLED is off.
+    const awaitingApproval = requiresApproval('send_inquiry_to_masters')
+
     // CRITICAL FIX: Always set narocnik_id from authenticated user
     // Never trust narocnik_id from request body
     const insertData: PovprasevanjaInsert = {
+      ...(awaitingApproval ? { approval_state: 'pending' } : {}),
       narocnik_id: user.id,
       title: String(title),
       location_city: finalLocationCity,
@@ -270,10 +275,12 @@ async function postHandler(req: NextRequest) {
       title: data.title
     })
 
+    if (awaitingApproval) await requestApproval(data.id, 'send_inquiry_to_masters')
+
     // Send async notifications (fire and forget)
     try {
       // Send push notifications to craftsmen in this category
-      if (finalCategoryId && title && finalLocationCity) {
+      if (!awaitingApproval && finalCategoryId && title && finalLocationCity) {
         sendPushToObrtnikiByCategory({
           categoryId: finalCategoryId,
           title: 'Novo povpraševanje v vaši kategoriji',
@@ -306,7 +313,7 @@ async function postHandler(req: NextRequest) {
       }).catch(err => console.error('[v0] Error enqueueing email:', err))
 
       // Notify matched craftsmen by email and schedule reminders (24h/48h)
-      if (finalCategoryId) {
+      if (!awaitingApproval && finalCategoryId) {
         const { matches } = await matchPartnersForRequest({ requestId: data.id })
 
         if (matches.length) {

@@ -37,6 +37,7 @@ type PublicInquiryBody = {
 }
 
 import { type CanonicalLeadStatus, toCanonicalLeadStatus } from '@/lib/lead-status'
+import { requestApproval, requiresApproval } from '@/lib/concierge/approval'
 
 function successResponse<T extends Record<string, unknown>>(legacy: T, status = 200) {
   return NextResponse.json(
@@ -419,7 +420,12 @@ export async function POST(request: NextRequest) {
 
     const category_id = await resolveCategoryIdFromService(storitev)
 
+    // Always false while CONCIERGE_APPROVAL_ENABLED is off.
+    const awaitingApproval = requiresApproval('send_inquiry_to_masters')
+    const approvalField = awaitingApproval ? { approval_state: 'pending' } : {}
+
     const modernInsertData: PovprasevanjaInsert = {
+      ...approvalField,
       title: storitev,
       description: opis ?? null,
       location_city: normalizedLocation,
@@ -457,6 +463,7 @@ export async function POST(request: NextRequest) {
 
       // Legacy fallback for old schema column names — cast required as types reflect modern schema only
       const legacyInsertData = {
+        ...approvalField,
         storitev,
         lokacija: normalizedLocation,
         opis: opis || '',
@@ -634,8 +641,10 @@ export async function POST(request: NextRequest) {
       user_type: 'narocnik',
     }, userId ?? undefined)
 
+    if (awaitingApproval) await requestApproval(data.id, 'send_inquiry_to_masters')
+
     // Fire-and-forget: push + email to matching obrtniks
-    if (category_id) {
+    if (category_id && !awaitingApproval) {
       sendPushToObrtnikiByCategory({
         categoryId: category_id,
         title: '📋 Novo povpraševanje!',
