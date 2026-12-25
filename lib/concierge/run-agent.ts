@@ -3,6 +3,7 @@ import 'server-only'
 import {
   AgentAccessError,
   QuotaExceededError,
+  assertAgentAllowed,
   executeAgent,
   type AgentExecutionOptions,
 } from '@/lib/ai/orchestrator'
@@ -20,6 +21,8 @@ Never promise prices, make decisions for the user, or recommend a specific craft
  * executeAgent, plus a provider fallback when LLM_POOL_ENABLED.
  * executeAgent stays first because it enforces tier and quota and owns RAG and
  * tools; its access and quota refusals are final and never reach the pool.
+ * When it stops before those checks (no API key, open circuit) they run here,
+ * so a pool with only Ollama configured still works and still counts.
  */
 export async function runConciergeAgent(options: AgentExecutionOptions): Promise<{ response: string }> {
   try {
@@ -30,16 +33,17 @@ export async function runConciergeAgent(options: AgentExecutionOptions): Promise
       error instanceof AgentAccessError ||
       error instanceof QuotaExceededError ||
       options.abortSignal?.aborted ||
-      options.imageUrl || // the pool is text only
-      !isAIAvailable() // executeAgent stopped before its quota check
+      options.imageUrl // the pool is text only
     ) {
       throw error
     }
+    if (!isAIAvailable()) await assertAgentAllowed(options.userId, options.agentType)
 
     const result = await callLLM([{ role: 'user', content: options.userMessage }], {
       systemPrompt: [options.systemPromptOverride ?? POOL_SYSTEM_PROMPT, options.additionalContext]
         .filter(Boolean)
         .join('\n\n'),
+      signal: options.abortSignal,
     })
 
     // Count pooled calls against the same daily quota as executeAgent.

@@ -1,5 +1,7 @@
 jest.mock('@/lib/ai/providers', () => ({ chat: jest.fn() }))
+jest.mock('@/lib/env', () => ({ ...jest.requireActual('@/lib/env'), hasOpenAI: () => true }))
 
+import { chat } from '@/lib/ai/providers'
 import { callLLM, LLMPoolError, type PoolResult, type ProviderMap } from '@/lib/llm/pool'
 
 const messages = [{ role: 'user' as const, content: 'Pušča cev' }]
@@ -42,6 +44,36 @@ describe('callLLM', () => {
       openai: up(jest.fn().mockResolvedValue(answer('openai'))),
     }
     expect((await callLLM(messages, { timeoutMs: 20 }, providers)).provider).toBe('openai')
+  })
+
+  it('cancels a timed-out call before starting the next provider', async () => {
+    let first: AbortSignal | undefined
+    const providers: ProviderMap = {
+      anthropic: up(jest.fn((_m, { signal }) => { first = signal; return new Promise(() => {}) })),
+      openai: up(jest.fn(async () => {
+        expect(first!.aborted).toBe(true)
+        return answer('openai')
+      })),
+    }
+    expect((await callLLM(messages, { timeoutMs: 20 }, providers)).provider).toBe('openai')
+  })
+
+  it('stops without trying the next provider when the caller aborts', async () => {
+    const caller = new AbortController()
+    const openai = jest.fn()
+    const providers: ProviderMap = {
+      anthropic: up(jest.fn(() => { caller.abort(new Error('caller gone')); return new Promise(() => {}) })),
+      openai: up(openai),
+    }
+    await expect(callLLM(messages, { signal: caller.signal }, providers)).rejects.toThrow('caller gone')
+    expect(openai).not.toHaveBeenCalled()
+  })
+
+  it('passes the attempt signal to the shared chat client', async () => {
+    process.env.LLM_PROVIDER_ORDER = 'openai'
+    ;(chat as jest.Mock).mockResolvedValue(answer('openai'))
+    await callLLM(messages, {})
+    expect((chat as jest.Mock).mock.calls[0][1].signal).toBeInstanceOf(AbortSignal)
   })
 
   it('follows LLM_PROVIDER_ORDER and skips unknown and unconfigured providers', async () => {

@@ -10,6 +10,8 @@ export interface PoolOptions {
   temperature?: number
   /** Per-provider budget. */
   timeoutMs?: number
+  /** Cancels the running request and stops the pool. Providers get their own per-attempt signal here. */
+  signal?: AbortSignal
 }
 
 export interface PoolResult {
@@ -34,10 +36,10 @@ const DEFAULT_ORDER = 'anthropic,openai'
 const DEFAULT_TIMEOUT_MS = 10_000
 
 function viaExistingClient(provider: 'anthropic' | 'openai' | 'gemini'): ProviderCall {
-  return async (messages, { systemPrompt, maxTokens, temperature }) => {
+  return async (messages, { systemPrompt, maxTokens, temperature, signal }) => {
     const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content ?? ''
     const model = provider === 'anthropic' ? selectModel(lastUser).modelId : undefined
-    const result = await chat(messages, { provider, model, systemPrompt, maxTokens, temperature })
+    const result = await chat(messages, { provider, model, systemPrompt, maxTokens, temperature, signal })
     return { ...result, provider }
   }
 }
@@ -53,7 +55,7 @@ const callOllama: ProviderCall = async (messages, options) => {
       messages: options.systemPrompt ? [{ role: 'system', content: options.systemPrompt }, ...messages] : messages,
       options: { num_predict: options.maxTokens ?? 2048, temperature: options.temperature },
     }),
-    signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    signal: options.signal,
   })
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
   const data = await response.json()
@@ -73,20 +75,33 @@ const PROVIDERS: ProviderMap = {
   ollama: { available: () => Boolean(process.env.OLLAMA_BASE_URL), call: callOllama },
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  return Promise.race([
-    promise,
-    new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`timeout after ${ms}ms`)), ms)
-    }),
-  ]).finally(() => clearTimeout(timer))
+/**
+ * Runs one attempt and cancels its request on timeout or when the caller aborts,
+ * so a slow provider does not keep running (and billing) next to its successor.
+ * Rejects at once even if the attempt ignores the signal.
+ */
+async function runAttempt<T>(attempt: (signal: AbortSignal) => Promise<T>, ms: number, caller?: AbortSignal): Promise<T> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(new Error(`timeout after ${ms}ms`)), ms)
+  const onCallerAbort = () => controller.abort(caller?.reason)
+  caller?.addEventListener('abort', onCallerAbort, { once: true })
+  try {
+    return await Promise.race([
+      new Promise<never>((_, reject) => {
+        controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true })
+      }),
+      attempt(controller.signal),
+    ])
+  } finally {
+    clearTimeout(timer)
+    caller?.removeEventListener('abort', onCallerAbort)
+  }
 }
 
 /**
  * Tries providers in LLM_PROVIDER_ORDER, moving on after an error, timeout or
  * empty answer. Unknown and unconfigured providers are skipped.
- * @throws LLMPoolError when none succeeds
+ * @throws LLMPoolError when none succeeds, or the abort reason when options.signal aborts
  */
 export async function callLLM(
   messages: ChatMessage[],
@@ -99,11 +114,17 @@ export async function callLLM(
   for (const name of new Set(order)) {
     const provider = Object.hasOwn(providers, name) ? providers[name as PoolProvider] : undefined
     if (!provider?.available()) continue
+    options.signal?.throwIfAborted()
     try {
-      const result = await withTimeout(provider.call(messages, options), options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+      const result = await runAttempt(
+        (signal) => provider.call(messages, { ...options, signal }),
+        options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+        options.signal
+      )
       if (!result.content.trim()) throw new Error('empty response')
       return result
     } catch (err) {
+      options.signal?.throwIfAborted()
       const reason = err instanceof Error ? err.message : 'unknown'
       failures.push({ provider: name, reason })
       console.warn(`[llm/pool] ${name} failed, trying next`)

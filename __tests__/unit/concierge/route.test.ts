@@ -3,6 +3,7 @@ const inserts: Array<{ table: string; row: any }> = []
 const getUser = jest.fn()
 const setCachedResponse = jest.fn()
 let cached: string | null = null
+let aiAvailable = true
 
 jest.mock('@/lib/supabase-admin', () => {
   const from = (table: string) => {
@@ -25,9 +26,10 @@ jest.mock('@/lib/ai-cache', () => ({
   getCachedResponse: async () => cached,
   setCachedResponse: (...args: unknown[]) => setCachedResponse(...args),
 }))
-jest.mock('@/lib/ai/ai-guard', () => ({ ...jest.requireActual('@/lib/ai/ai-guard'), isAIAvailable: () => true }))
+jest.mock('@/lib/ai/ai-guard', () => ({ ...jest.requireActual('@/lib/ai/ai-guard'), isAIAvailable: () => aiAvailable }))
 jest.mock('@/lib/ai/orchestrator', () => ({
   executeAgent: jest.fn(),
+  assertAgentAllowed: jest.fn(),
   AgentAccessError: class AgentAccessError extends Error {},
   QuotaExceededError: class QuotaExceededError extends Error {},
 }))
@@ -36,19 +38,20 @@ jest.mock('@/lib/concierge/plan-and-match', () => ({ planAndMatch: jest.fn() }))
 
 import { NextRequest } from 'next/server'
 import { POST } from '@/app/api/ai/concierge/route'
-import { executeAgent, QuotaExceededError } from '@/lib/ai/orchestrator'
+import { assertAgentAllowed, executeAgent, QuotaExceededError } from '@/lib/ai/orchestrator'
 import { planAndMatch } from '@/lib/concierge/plan-and-match'
 import { callLLM } from '@/lib/llm/pool'
 
 const agent = executeAgent as jest.Mock
 const pool = callLLM as jest.Mock
+const allowed = assertAgentAllowed as jest.Mock
 const planner = planAndMatch as jest.Mock
 const FLAGS = ['CONCIERGE_TRACE_ENABLED', 'CONCIERGE_PLANNER_ENABLED', 'CONCIERGE_TRACE_RESPONSE_ENABLED', 'LLM_POOL_ENABLED']
 
-const ask = async () => {
+const ask = async (city?: string) => {
   const res = await POST(new NextRequest('http://localhost/api/ai/concierge', {
     method: 'POST',
-    body: JSON.stringify({ message: 'Popravilo pipe v kopalnici', language: 'sl' }),
+    body: JSON.stringify({ message: 'Popravilo pipe v kopalnici', language: 'sl', ...(city ? { location: { lat: 0, lng: 0, city } } : {}) }),
   }))
   return res.json()
 }
@@ -57,6 +60,8 @@ beforeEach(() => {
   jest.clearAllMocks()
   inserts.length = 0
   cached = null
+  aiAvailable = true
+  allowed.mockResolvedValue(undefined)
   getUser.mockResolvedValue({ data: { user: { id: 'u1' } } })
   agent.mockResolvedValue({ response: 'Odgovor agenta' })
   pool.mockResolvedValue({ content: 'Odgovor iz poola', model: 'm', usage: { inputTokens: 1, outputTokens: 2 }, costUsd: 0 })
@@ -106,6 +111,43 @@ describe('flags on', () => {
     expect(body).not.toHaveProperty('_trace')
     expect(agent).not.toHaveBeenCalled()
     expect(setCachedResponse.mock.calls[0][0]).toMatch(/^concierge:planner:/)
+  })
+
+  it('caches planner answers per city', async () => {
+    process.env.CONCIERGE_PLANNER_ENABLED = 'true'
+    for (const city of ['Koper', 'Ljubljana', ' koper ']) await ask(city)
+    const keys = setCachedResponse.mock.calls.map(([key]) => key)
+    expect(keys[0]).not.toBe(keys[1])
+    expect(keys[0]).toBe(keys[2])
+  })
+
+  it('points a cached planner answer at the request that holds its evidence', async () => {
+    process.env.CONCIERGE_PLANNER_ENABLED = process.env.CONCIERGE_TRACE_ENABLED = process.env.CONCIERGE_TRACE_RESPONSE_ENABLED = 'true'
+    const first = await ask()
+    cached = setCachedResponse.mock.calls[0][1]
+    const second = await ask()
+    expect(second).toMatchObject({ cached: true, message: first.message, _trace: first._trace })
+  })
+
+  it('does not reuse answers cached while tracing was off once it is on', async () => {
+    process.env.CONCIERGE_PLANNER_ENABLED = 'true'
+    await ask()
+    process.env.CONCIERGE_TRACE_ENABLED = 'true'
+    await ask()
+    expect(setCachedResponse.mock.calls[0][0]).not.toBe(setCachedResponse.mock.calls[1][0])
+  })
+
+  it('uses the pool without a legacy provider, still enforcing the quota', async () => {
+    process.env.LLM_POOL_ENABLED = 'true'
+    aiAvailable = false
+    agent.mockRejectedValue(new Error('AI unavailable'))
+    expect((await ask()).message).toContain('Odgovor iz poola')
+    expect(allowed).toHaveBeenCalledWith('u1', expect.any(String))
+
+    pool.mockClear()
+    allowed.mockRejectedValue(new QuotaExceededError('Dnevna kvota dosežena'))
+    expect((await ask()).message).toContain('Dnevna kvota dosežena')
+    expect(pool).not.toHaveBeenCalled()
   })
 
   it('falls back to the agents when the planner has no answer', async () => {

@@ -135,6 +135,29 @@ Never trigger activation logic or irreversible platform actions.`,
 // Main Orchestrator Function
 // =============================================================================
 
+/**
+ * Tier access and daily quota, checked against the *raw* agent type so PRO-only
+ * legacy agents (e.g. video_diagnosis) are blocked before mapping.
+ * @throws AgentAccessError | QuotaExceededError
+ */
+export async function assertAgentAllowed(userId: string, rawAgentType: AIAgentType): Promise<void> {
+  const userTier = await getUserTier(userId)
+  if (!isAgentAccessible(rawAgentType, userTier)) {
+    throw new AgentAccessError(
+      `Agent "${rawAgentType}" zahteva naročnino PRO. Trenutni tier: ${userTier}`
+    )
+  }
+
+  const dailyLimit = AGENT_DAILY_LIMITS[userTier]?.[rawAgentType] ?? 0
+  const agentType = mapLegacyAgentType(rawAgentType)
+  const dailyUsage = await getDailyUsage(userId, agentType)
+  if (dailyUsage >= dailyLimit) {
+    throw new QuotaExceededError(
+      `Dnevna kvota za "${agentType}" dosežena (${dailyUsage}/${dailyLimit})`
+    )
+  }
+}
+
 export async function executeAgent(options: AgentExecutionOptions): Promise<AgentExecutionResult> {
   const {
     userId,
@@ -156,23 +179,9 @@ export async function executeAgent(options: AgentExecutionOptions): Promise<Agen
   if (!isAIAvailable()) {
     throw new Error('[Orchestrator] AI unavailable (disabled, unconfigured, or circuit open)')
   }
-  // 1. Check access and quota against the *raw* agent type so PRO-only
-  //    legacy agents (e.g. video_diagnosis) are blocked before mapping.
-  const userTier = await getUserTier(userId)
-  if (!isAgentAccessible(rawAgentType, userTier)) {
-    throw new AgentAccessError(
-      `Agent "${rawAgentType}" zahteva naročnino PRO. Trenutni tier: ${userTier}`
-    )
-  }
-
-  const dailyLimit = AGENT_DAILY_LIMITS[userTier]?.[rawAgentType] ?? 0
+  // 1. Check access and quota
+  await assertAgentAllowed(userId, rawAgentType)
   const agentType = mapLegacyAgentType(rawAgentType)
-  const dailyUsage = await getDailyUsage(userId, agentType)
-  if (dailyUsage >= dailyLimit) {
-    throw new QuotaExceededError(
-      `Dnevna kvota za "${agentType}" dosežena (${dailyUsage}/${dailyLimit})`
-    )
-  }
 
   // 1b. Semantic cache — skip for image/tool-heavy calls
   const useSemanticCache = !skipSemanticCache && !imageUrl && useTools === false

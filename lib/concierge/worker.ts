@@ -24,7 +24,7 @@ export interface ConciergeMatch extends MatchEvidence {
 }
 
 const MAX_MATCHES = 3
-const CATALOG_LIMIT = 100 // the category filter runs after this limit in the DAL
+const CATALOG_LIMIT = 100 // the DAL's maximum; applied after the category filter
 
 function score(master: ObrtnikiPublic, intent: ConciergeIntent): ConciergeMatch {
   const city = master.profiles.location_city

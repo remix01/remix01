@@ -37,7 +37,7 @@ VERIFIED pomeni preverjeno proti pravi bazi in pravim ponudnikom. To ni bilo nar
 - Obstoječi RLS stranki dovoli spreminjanje lastnega povpraševanja, torej tudi `approval_state`. Če odobrava admin, je to treba zapreti.
 - `publish_offer` je označen kot občutljiv, vendar ni povezan; prav tako ne `/api/tasks`, cron opravila in AI orodja.
 
-**5 LLM pool.** Odstopanje od navodil: `executeAgent` ostane prvi, pool prevzame ob njegovi napaki. Obratni vrstni red bi obšel naročniške pravice, dnevno kvoto, RAG in orodja. Pool ne prevzame pri zavrnjeni kvoti ali pravicah, pri slikah in kadar AI ni na voljo. Odgovor iz poola nima RAG in orodij. Poraba se zapiše v `ai_usage_logs`.
+**5 LLM pool.** Odstopanje od navodil: `executeAgent` ostane prvi, pool prevzame ob njegovi napaki. Obratni vrstni red bi obšel naročniške pravice, dnevno kvoto, RAG in orodja. Pool ne prevzame pri zavrnjeni kvoti ali pravicah in pri slikah. Kadar `executeAgent` ni na voljo (npr. nastavljen je le Ollama), se pravice in kvota preverijo pred klicem poola. Odgovor iz poola nima RAG in orodij. Poraba se zapiše v `ai_usage_logs`.
 
 ## Najdeno, ni spremenjeno
 

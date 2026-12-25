@@ -10,6 +10,7 @@ import type { ConciergeLanguage } from '@/lib/ai/concierge-types'
 import { buildCacheKey, getCachedResponse, setCachedResponse } from '@/lib/ai-cache'
 import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
 import { isFlagOn } from '@/lib/concierge/flags'
+import { decodePlannerCache, encodePlannerCache, plannerCacheScope } from '@/lib/concierge/planner-cache'
 import { logExplorationEvent } from '@/lib/concierge/trace'
 import { planAndMatch } from '@/lib/concierge/plan-and-match'
 import { runConciergeAgent } from '@/lib/concierge/run-agent'
@@ -197,16 +198,18 @@ export async function POST(req: NextRequest) {
 
     const cacheUserScope = user?.id || 'anonymous'
     // Separate key, so switching the planner off cannot serve its cached answers.
-    const cacheKey = buildCacheKey(`concierge:${plannerEnabled ? 'planner:' : ''}${cacheUserScope}:${language}:${message}`)
+    const cacheKey = buildCacheKey(`concierge:${plannerEnabled ? plannerCacheScope(body.location?.city) : ''}${cacheUserScope}:${language}:${message}`)
     const cached = await getCachedResponse(cacheKey)
     if (cached) {
+      // The evidence belongs to the request that produced the answer, so point at that one.
+      const source = plannerEnabled ? decodePlannerCache(cached) : { message: cached, requestId }
       return NextResponse.json({
-        message: cached,
+        message: source.message,
         language,
         cached: true,
         intent: 'cached',
         usedAgents: [],
-        ...traceField,
+        ...(traceField._trace ? { _trace: { requestId: source.requestId ?? requestId } } : {}),
       })
     }
 
@@ -274,7 +277,7 @@ export async function POST(req: NextRequest) {
       usedAgents: fallbackAgents,
     })
 
-    await setCachedResponse(cacheKey, finalMessage)
+    await setCachedResponse(cacheKey, plannerEnabled ? encodePlannerCache(requestId, finalMessage) : finalMessage)
 
     return NextResponse.json({
       message: finalMessage,
