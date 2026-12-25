@@ -91,6 +91,7 @@ export function useNotifications() {
   useEffect(() => {
     const supabase = createClient()
     let mounted = true
+    let channel: ReturnType<typeof supabase.channel> | null = null
 
     // Initial fetch
     fetchNotifications()
@@ -101,8 +102,11 @@ export function useNotifications() {
       
       if (!user || !mounted) return
 
-      const channel = supabase
-        .channel('notifications')
+      // The browser client is a singleton and channel() returns the existing
+      // channel for a known topic, so every mount needs its own topic: adding
+      // callbacks to an already subscribed channel throws.
+      channel = supabase
+        .channel(`notifications:${user.id}:${Math.random().toString(36).slice(2)}`)
         .on(
           'postgres_changes',
           {
@@ -144,16 +148,15 @@ export function useNotifications() {
           }
         )
         .subscribe()
-
-      return () => {
-        channel.unsubscribe()
-      }
     }
 
-    getUser()
+    getUser().catch(error => {
+      console.error('[useNotifications] Realtime error:', error)
+    })
 
     return () => {
       mounted = false
+      if (channel) supabase.removeChannel(channel)
     }
   }, [fetchNotifications, countRead])
 
