@@ -35,7 +35,7 @@ function buildCountQuery(result: any) {
     eq: jest.fn().mockReturnThis(),
     in: jest.fn().mockReturnThis(),
     limit: jest.fn().mockResolvedValue(result),
-    then: undefined,
+    then: (resolve:any,reject:any) => Promise.resolve(result).then(resolve,reject),
   }
 }
 
@@ -78,8 +78,8 @@ describe('admin route resilience', () => {
       .mockReturnValueOnce(buildCountQuery({ count: 3, error: null }))
       .mockReturnValueOnce(buildCountQuery({ count: 1, error: null }))
       .mockReturnValueOnce(buildCountQuery({ count: 0, error: null }))
-      .mockReturnValueOnce(buildCountQuery({ data: [{ amount: 100, created_at: new Date().toISOString() }], error: null }))
-      .mockReturnValueOnce(buildCountQuery({ data: [{ kategorija: 'vodovod' }], error: null }))
+      .mockReturnValueOnce(buildCountQuery({ data: [{ commission_cents: 1000, transferred_at: new Date().toISOString(), stripe_transfer_id:'tr_synthetic', escrow:{status:'released',stripe_transfer_id:'tr_synthetic'} }], error: null }))
+      .mockReturnValueOnce(buildCountQuery({ data: [{ category:{name: 'vodovod'} }], error: null }))
     chatMock.mockResolvedValue({ content: 'Briefing ok' })
     const res = await getBriefing()
     const body = await res.json()

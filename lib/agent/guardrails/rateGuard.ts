@@ -106,5 +106,6 @@ export function cleanupFallbackStore(): void {
 
 // Run cleanup every 60 seconds for in-memory fallback
 if (typeof window === 'undefined') {
-  setInterval(cleanupFallbackStore, 60 * 1000)
+  const cleanup = setInterval(cleanupFallbackStore, 60 * 1000)
+  cleanup.unref?.()
 }

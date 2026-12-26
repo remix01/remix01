@@ -57,5 +57,15 @@
       "path": "/api/cron/concierge-sessions-cleanup",
       "schedule": "30 4 * * *"
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "stabilization/pr-01-runtime-safety": false,
+      "stabilization/pr-02-access-realtime": false,
+      "stabilization/pr-03-financial-integrity": false,
+      "stabilization/pr-04-portal-statuses": false,
+      "stabilization/pr-05-ai-offer-analysis": false,
+      "stabilization/pr-06-admin-analytics": false
+    }
+  }
 }

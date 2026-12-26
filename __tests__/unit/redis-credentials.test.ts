@@ -6,10 +6,12 @@ const set = (...values: string[]) => NAMES.forEach((n, i) => (values[i] ? (proce
 afterEach(() => set())
 
 it('never mixes a URL and a token of two databases', () => {
-  set('kv-url', '', 'up-url', 'up-token')
-  expect(redisCredentials()).toEqual({ url: 'up-url', token: 'up-token' })
-  set('kv-url', '', '', 'up-token')
+  set('https://kv.synthetic.invalid', '', 'https://up.synthetic.invalid', 'up-token')
+  expect(redisCredentials()).toEqual({ url: 'https://up.synthetic.invalid', token: 'up-token' })
+  set('https://kv.synthetic.invalid', '', '', 'up-token')
   expect(redisCredentials()).toBeNull()
-  set('kv-url', 'kv-token', 'up-url', 'up-token')
-  expect(redisCredentials()).toEqual({ url: 'kv-url', token: 'kv-token' })
+  set('https://kv.synthetic.invalid', 'kv-token', 'https://up.synthetic.invalid', 'up-token')
+  expect(redisCredentials()).toEqual({ url: 'https://kv.synthetic.invalid', token: 'kv-token' })
 })
+
+it('rejects invalid URLs without exposing credentials',()=>{set('not-a-url','synthetic','','');expect(redisCredentials()).toBeNull()})
