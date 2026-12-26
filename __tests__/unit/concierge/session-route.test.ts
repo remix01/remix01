@@ -123,7 +123,7 @@ describe('chips', () => {
     say({ ...leak, slots: { ...leak.slots, location: 'Koper' } })
     await post({ message: 'Pušča cev pod umivalnikom, Koper' })
     let { data } = await post({ slot: { name: 'urgency', value: 'today' }, language: 'en' })
-    expect(data.reply).toMatch(/^Noted\.\n\nWe do not have enough professionals[^\n]+\n\nWhat is your approximate budget\?$/)
+    expect(data.reply).toBe('Noted.\n\nWhat is your approximate budget?')
     expect(chips(data)[0]).toEqual({ type: 'fill_slot', slot: 'budget', label: 'Up to €100', value: 'under_100' })
     ;({ data } = await post({ slot: { name: 'budget', value: '100_300' } }))
     expect(data.reply).toContain('Vse podatke imamo')
@@ -239,7 +239,7 @@ describe('cards', () => {
   it('show at most three verified craftsmen: the same place first, then by rating', async () => {
     masters.mockResolvedValue([
       master('a', 'Ljubljana', 5), master('b', 'KOPER', 3), master('c', null, 4), master('d', 'Koper', 4), master('e', 'Celje', 0),
-      master('f', 'Koper', 5, { is_verified: false }), master('g', 'Koper', 0, { description: ' ' }),
+      master('f', 'Koper', 5, { is_verified: false }),
     ])
     say(complete)
     const { data } = await post({ message: 'Pušča cev' })
@@ -249,11 +249,25 @@ describe('cards', () => {
     expect(data.reply).not.toContain('nimamo dovolj')
   })
 
-  it('no craftsmen: a warning instead of the card', async () => {
+  it('show a verified craftsman whose profile is still empty', async () => {
+    masters.mockResolvedValue([master('a', null, 0, { description: null })])
+    say(complete)
+    const { data } = await post({ message: 'Pušča cev' })
+    expect(cards(data).providers.providers).toEqual([{ id: 'a', name: 'Mojster a', category: 'Vodovodna dela', city: null, rating: null }])
+    expect(data.reply).not.toContain('nimamo dovolj')
+  })
+
+  it('no craftsmen: a warning instead of the card, once per job', async () => {
+    const warning = 'Za to kategorijo trenutno nimamo dovolj mojstrov'
     say(complete)
     const { data } = await post({ message: 'Pušča cev' })
     expect(cards(data).providers).toBeUndefined()
-    expect(data.reply).toContain('Za to kategorijo trenutno nimamo dovolj mojstrov')
+    expect(data.reply).toContain(warning)
+    expect((await post({ slot: { name: 'urgency', value: 'today' } })).data.reply).not.toContain(warning)
+    expect((await post({ slot: { name: 'budget', value: 'no_limit' } })).data.reply).not.toContain(warning)
+    say(complete)
+    expect((await post({ message: 'Pušča še ena cev' })).data.reply).toContain(warning)
+    expect((await post({ slot: { name: 'category', value: 'elektrika' } })).data.reply).toContain(warning)
   })
 
   it('the rate is marked as indicative, and left out for a category without a rule', async () => {
