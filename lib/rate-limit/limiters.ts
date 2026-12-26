@@ -1,5 +1,6 @@
 import { createHmac } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { getRedis } from '@/lib/cache/redis-client'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { RateLimiter, getIdentifier } from './rate-limiter'
 
@@ -209,7 +210,22 @@ export async function withinGuestDailyLimit(request: NextRequest): Promise<boole
   const day = new Date().toISOString().slice(0, 10)
   const visitor = hashIp(`${day}:${getIdentifier(request)}`)
   // The day in the key starts a new count at midnight UTC.
-  return (await aiGuestDailyLimiter.check(`${day}:${visitor}`)).allowed
+  const identifier = `${day}:${visitor}`
+
+  const redis = getRedis()
+  if (redis) {
+    try {
+      // RateLimiter counts and adds in separate steps, so concurrent requests could
+      // pass the limit together. INCR gives every request its own number.
+      const key = `rl:ai-guest-daily-count:${identifier}`
+      const [count] = (await redis.pipeline().incr(key).expire(key, 24 * 60 * 60).exec()) as [number, number]
+      return count <= aiGuestDailyLimiter.getStats().limit
+    } catch (error) {
+      console.warn('[guest-daily-limit] Redis error, using the limiter instead:', error)
+    }
+  }
+
+  return (await aiGuestDailyLimiter.check(identifier)).allowed
 }
 
 /** All guest AI calls together, per UTC day */
