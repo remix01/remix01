@@ -38,6 +38,7 @@ export function NarocnikSidebar({ fullName, onNavigate }: NarocnikSidebarProps) 
     { href: '/moj-dom', icon: '🏡', label: 'Moj dom' },
     { href: '/narocnina', icon: '💎', label: 'Naročnina' },
     { href: '/profil', icon: '👤', label: 'Profil' },
+    { href: '/', icon: '🌐', label: 'Domača stran' },
   ]
 
   const isActive = (href: string) => pathname === href || pathname?.startsWith(`${href}/`)
