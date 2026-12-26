@@ -4,11 +4,14 @@
  */
 export const CLAUDE_SONNET = 'claude-sonnet-5-5'
 export const CLAUDE_OPUS = 'claude-opus-5-6'
+export const CLAUDE_HAIKU = 'claude-haiku-5-5'
 
 /** USD per 1M tokens */
 export const CLAUDE_COSTS = {
   [CLAUDE_SONNET]: { input: 2.0, output: 10.0 },
   [CLAUDE_OPUS]: { input: 4.0, output: 20.0 },
+  // Prompts up to 100,000 tokens; longer ones cost five times as much
+  [CLAUDE_HAIKU]: { input: 0.1, output: 0.5 },
 }
 
 const THINKING_HEADROOM = 4096

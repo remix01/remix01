@@ -5994,7 +5994,21 @@ export type Database = {
         Returns: undefined
       }
       refresh_ai_analytics: { Args: never; Returns: undefined }
+      reserve_guest_budget: {
+        Args: {
+          p_daily_limit: number
+          p_intent?: string
+          p_max_cost: number
+          p_model: string
+          p_request_id: string
+        }
+        Returns: boolean
+      }
       reset_daily_ai_quota: { Args: never; Returns: undefined }
+      settle_guest_budget: {
+        Args: { p_actual_cost: number; p_request_id: string }
+        Returns: undefined
+      }
       start_task: {
         Args: { p_task_id: string; p_worker_id: string }
         Returns: boolean

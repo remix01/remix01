@@ -231,6 +231,296 @@
         }
       }
     },
+    "/api/v1/concierge": {
+      "post": {
+        "tags": [
+          "Concierge"
+        ],
+        "summary": "Ask the AI concierge, signed in or as a guest",
+        "description": "imageUrl is accepted but not read yet.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  },
+                  "language": {
+                    "type": "string",
+                    "enum": [
+                      "sl",
+                      "en",
+                      "hr",
+                      "de",
+                      "it"
+                    ]
+                  },
+                  "imageUrl": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "message"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Reply with the next steps",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "reply": {
+                          "type": "string"
+                        },
+                        "actions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "submit_inquiry",
+                                  "browse_providers",
+                                  "open_form",
+                                  "ask_more",
+                                  "contact_human"
+                                ]
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "payload": {
+                                "type": "object",
+                                "additionalProperties": {}
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "label"
+                            ]
+                          }
+                        },
+                        "canSubmitInquiry": {
+                          "type": "boolean"
+                        },
+                        "meta": {
+                          "type": "object",
+                          "properties": {
+                            "cached": {
+                              "type": "boolean"
+                            },
+                            "request_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "cached",
+                            "request_id"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "reply",
+                        "actions",
+                        "canSubmitInquiry",
+                        "meta"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The plan of the user does not include the assistant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limit reached. data is a regular reply with the submit_inquiry action. Daily limits reset at midnight UTC.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": false
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "reply": {
+                          "type": "string"
+                        },
+                        "actions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "submit_inquiry",
+                                  "browse_providers",
+                                  "open_form",
+                                  "ask_more",
+                                  "contact_human"
+                                ]
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "payload": {
+                                "type": "object",
+                                "additionalProperties": {}
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "label"
+                            ]
+                          }
+                        },
+                        "canSubmitInquiry": {
+                          "type": "boolean"
+                        },
+                        "meta": {
+                          "type": "object",
+                          "properties": {
+                            "cached": {
+                              "type": "boolean"
+                            },
+                            "request_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "cached",
+                            "request_id"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "reply",
+                        "actions",
+                        "canSubmitInquiry",
+                        "meta"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/agent/scheduling/confirm": {
       "post": {
         "tags": [
