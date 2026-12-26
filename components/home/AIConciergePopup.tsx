@@ -15,6 +15,9 @@ import type { ConciergeAction, ConciergeReply } from '@/lib/ai/structured-output
 
 // Set NEXT_PUBLIC_CONCIERGE_V1=false and redeploy to return to /api/ai/concierge.
 const USE_V1 = process.env.NEXT_PUBLIC_CONCIERGE_V1 !== 'false'
+// Hidden for everyone: /api/v1/concierge silently ignores pictures.
+// Bring the button back in Phase 4 (multimodality), when the assistant reads them.
+const SHOW_ATTACH_BUTTON = false
 /** Same limit as in the request schema of /api/v1/concierge */
 const MAX_QUESTION = 2000
 
@@ -458,16 +461,18 @@ export function AIConciergePopup() {
               </Button>
 
               {/* File attach */}
-              <Button
-                type="button"
-                variant="outline"
-                className="h-12 min-w-12"
-                title={t.attachFile}
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isUploading || isRecordingAudio}
-              >
-                <Paperclip className="h-5 w-5" />
-              </Button>
+              {SHOW_ATTACH_BUTTON && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-12 min-w-12"
+                  title={t.attachFile}
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isUploading || isRecordingAudio}
+                >
+                  <Paperclip className="h-5 w-5" />
+                </Button>
+              )}
               <input
                 ref={fileInputRef}
                 type="file"
