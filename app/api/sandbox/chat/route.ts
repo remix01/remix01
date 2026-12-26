@@ -4,6 +4,10 @@ import { openai } from '@ai-sdk/openai'
 import { streamText, type LanguageModel } from 'ai'
 import { NextRequest, NextResponse } from 'next/server'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
+import { withinDailyAILimit } from '@/lib/rate-limit/limiters'
+
+const MAX_MESSAGES = 40
+const MAX_INPUT_CHARS = 40_000
 
 const modelMap = {
   'gpt-4o': openai('gpt-4o'),
@@ -20,11 +24,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'Messages array is required.' }, { status: 400 })
   }
 
+  if (messages.length > MAX_MESSAGES || JSON.stringify(messages).length > MAX_INPUT_CHARS) {
+    return NextResponse.json({ ok: false, error: 'Pogovor je predolg. Začnite novega.' }, { status: 413 })
+  }
+  if (!(await withinDailyAILimit(security.context.userId, 'sandbox-chat'))) {
+    return NextResponse.json({ ok: false, error: 'Dnevna omejitev je dosežena. Poskusite jutri.' }, { status: 429 })
+  }
+
   const selectedModel = (modelMap[model as keyof typeof modelMap] ?? modelMap['gpt-4o']) as unknown as LanguageModel
 
   const result = streamText({
     model: selectedModel,
     messages,
+    maxOutputTokens: 4096,
     system:
       'You are LiftGO AI Sandbox assistant. When generating code, always return a fenced code block as the first block and keep explanations brief.',
   })
