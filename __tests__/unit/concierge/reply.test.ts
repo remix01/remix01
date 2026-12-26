@@ -65,4 +65,25 @@ describe('slots from the model', () => {
     expect(mergeSlots(known, { topic: 'new_job', slots: { description: 'Beljenje' } })).toEqual({ description: 'Beljenje', location: 'Koper' })
     expect(mergeSlots(known, { topic: 'same_job', slots: { budget: 'no_limit' } })).toEqual({ ...known, budget: 'no_limit' })
   })
+
+  describe('the description of another kind of work', () => {
+    const known = { category: 'vodovodna-dela', description: 'Pušča cev.', location: 'Koper', urgency: 'today' as const }
+    const merge = (description: string, topic: 'new_job' | 'same_job' = 'new_job', category = 'streha') =>
+      mergeSlots(known, { topic, slots: { category, description } })
+
+    it('does not keep the previous job', () => {
+      expect(merge('Pušča cev. Popravilo strehe.')).toEqual({ category: 'streha', description: 'Popravilo strehe.', location: 'Koper' })
+      expect(merge('pušča cev; popravilo strehe')).toMatchObject({ description: 'popravilo strehe' })
+    })
+
+    it.each(['Popravilo strehe.', 'Pušča cev na strehi.', 'Pušča cev.', 'Pušča cevovod. Tudi streha.'])('stays as it is: %s', (description) => {
+      expect(merge(description).description).toBe(description)
+    })
+
+    it('is not shortened when the visitor corrects or completes the same job', () => {
+      expect(merge('Pušča cev. Voda teče s strehe.', 'same_job')).toEqual({ ...known, category: 'streha', description: 'Pušča cev. Voda teče s strehe.' })
+      expect(mergeSlots(known, { topic: 'same_job', slots: { category: 'streha' } })).toEqual({ ...known, category: 'streha' })
+      expect(merge('Pušča cev. Kaplja iz sifona.', 'new_job', 'vodovodna-dela').description).toBe('Pušča cev. Kaplja iz sifona.')
+    })
+  })
 })
