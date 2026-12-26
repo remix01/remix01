@@ -4,6 +4,7 @@ import { runLangGraphChat } from '@/lib/ai/langgraph'
 import { getLangSmithStatus } from '@/lib/ai/langsmith'
 import { getAICapabilityStatus, hasMinimumAIStackReady } from '@/lib/ai/capabilities'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
+import { withinDailyAILimit } from '@/lib/rate-limit/limiters'
 import { safeLogAgentUsage } from '@/lib/agents/usage-logging'
 
 const ALLOWED_MODELS = ['gpt-4o-mini', 'gpt-4o'] as const
@@ -38,6 +39,10 @@ export async function POST(request: NextRequest) {
         },
         { status: 400 }
       )
+    }
+
+    if (!(await withinDailyAILimit(secCtx.userId, 'langchain'))) {
+      return NextResponse.json({ error: 'Dnevna omejitev je dosežena. Poskusite jutri.' }, { status: 429 })
     }
 
     const resolvedModel = resolveModel(parsed.data.model)

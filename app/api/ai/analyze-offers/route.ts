@@ -1,15 +1,11 @@
+import { createHash } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { executeAgent } from '@/lib/ai/orchestrator'
 import { executeRedisOperation } from '@/lib/cache/redis-client'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
-
-type OfferInput = {
-  id: string
-  price_estimate?: number | null
-  message?: string | null
-  price_type?: string | null
-  rating?: number | null
-}
+import { offersAnalysisSchema, parseAnalysis } from '@/lib/ai/analysis-output'
+import { getRequestAccess } from '@/lib/ai/request-access'
+import { supabaseAdmin } from '@/lib/supabase-admin'
 
 export async function POST(req: NextRequest) {
   try {
@@ -18,25 +14,46 @@ export async function POST(req: NextRequest) {
     const { context: secCtx } = security
 
     const body = await req.json()
-    const inquiryId = body?.inquiryId as string
-    const offers = (body?.offers || []) as OfferInput[]
+    const inquiryId = body?.inquiryId
+    const requested: unknown[] = Array.isArray(body?.offers) ? body.offers : []
+    // Only the ids are used; prices and texts come from the database.
+    const offerIds = new Set(requested.map((offer) => (offer as { id?: unknown } | null)?.id))
 
-    if (!inquiryId || offers.length === 0) {
+    if (typeof inquiryId !== 'string' || !inquiryId || offerIds.size === 0) {
       return NextResponse.json({ success: false, error: 'inquiryId in offers sta obvezna.' }, { status: 400 })
     }
 
-    const offerSignature = offers.map((o) => `${o.id}:${o.price_estimate ?? 0}:${o.rating ?? 0}`).join('|')
-    const cacheKey = `ai:offers-analysis:${inquiryId}:${offerSignature}`
+    // The same answer for a request that does not exist and one that belongs to someone else
+    const notFound = () => NextResponse.json({ success: false, error: 'Ponudbe niso bile najdene.' }, { status: 404 })
+    if ((await getRequestAccess(secCtx.userId, inquiryId)) !== 'owner') return notFound()
 
-    const cached = await executeRedisOperation<string | null>(
-      (redis) => redis.get<string>(cacheKey),
+    const { data: rows, error: offersError } = await supabaseAdmin
+      .from('ponudbe')
+      .select('id, message, price_estimate, price_type, obrtnik:obrtnik_profiles(avg_rating)')
+      .eq('povprasevanje_id', inquiryId)
+      .order('id')
+    if (offersError) throw new Error(offersError.message)
+
+    const offers = (rows ?? [])
+      .filter((row) => offerIds.has(row.id))
+      .map(({ obrtnik, ...offer }) => ({
+        ...offer,
+        rating: (obrtnik as { avg_rating?: number | null } | null)?.avg_rating ?? null,
+      }))
+    if (offers.length === 0) return notFound()
+
+    // The hash changes the key when an offer is edited
+    const signature = createHash('sha256').update(JSON.stringify(offers)).digest('hex').slice(0, 16)
+    const cacheKey = `ai:offers-analysis:v2:${secCtx.userId}:${inquiryId}:${signature}`
+
+    // Redis returns stored JSON already parsed
+    const cached = await executeRedisOperation<unknown>(
+      (redis) => redis.get(cacheKey),
       null,
       'offers-analysis:get'
     )
 
-    if (cached) {
-      return NextResponse.json({ success: true, data: JSON.parse(cached), cached: true })
-    }
+    if (cached) return NextResponse.json({ success: true, data: cached, cached: true })
 
     const prompt = `
 Analiziraj ponudbe za stranko in vrni STROGO JSON v slovenščini:
@@ -58,8 +75,11 @@ ${JSON.stringify(offers)}
       useTools: false,
     })
 
-    const jsonMatch = ai.response.match(/\{[\s\S]*\}/)
-    const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : '{}')
+    const parsed = parseAnalysis(offersAnalysisSchema, ai.response)
+    if (!parsed) {
+      // Not cached, so the next try asks the model again
+      return NextResponse.json({ success: false, error: 'Analiza ni uspela. Poskusite znova.' }, { status: 502 })
+    }
 
     await executeRedisOperation(
       (redis) => redis.set(cacheKey, JSON.stringify(parsed), { ex: 60 * 30 }),

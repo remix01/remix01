@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { AgentAccessError, QuotaExceededError } from '@/lib/ai/orchestrator'
+import { QuotaExceededError } from '@/lib/ai/orchestrator'
 import { isAgentAccessible, type AIAgentType } from '@/lib/agents/ai-router'
 import { determineRouting } from '@/lib/ai/concierge-routing'
 import { detectLanguage } from '@/lib/ai/concierge-language'
@@ -101,15 +101,29 @@ function buildWeatherSuggestion(language: ConciergeLanguage, city?: string) {
   return null
 }
 
-function buildGuestReply(language: ConciergeLanguage, message: string, intent: string) {
-  const byLanguage: Record<ConciergeLanguage, string> = {
-    sl: `Razumem vaše sporočilo: "${message}".\n\nPredlagan naslednji korak na LiftGO:\n• Oddajte povpraševanje: /#oddaj-povprasevanje\n• Ali preverite mojstre: /mojstri\n\nZa bolj natančno pomoč se prijavite. Ocenjen namen: ${intent}.`,
-    en: `I understand your message: "${message}".\n\nSuggested next step on LiftGO:\n• Submit an inquiry: /#oddaj-povprasevanje\n• Or browse professionals: /mojstri\n\nSign in for more precise help. Detected intent: ${intent}.`,
-    hr: `Razumijem vašu poruku: "${message}".\n\nPredloženi sljedeći korak na LiftGO:\n• Pošaljite upit: /#oddaj-povprasevanje\n• Ili pregledajte majstore: /mojstri\n\nPrijavite se za točniju pomoć. Procijenjena namjera: ${intent}.`,
-    de: `Ich habe Ihre Nachricht verstanden: "${message}".\n\nEmpfohlener nächster Schritt auf LiftGO:\n• Anfrage senden: /#oddaj-povprasevanje\n• Oder Handwerker ansehen: /mojstri\n\nFür genauere Hilfe bitte anmelden. Erkannte Absicht: ${intent}.`,
-    it: `Ho capito il tuo messaggio: "${message}".\n\nProssimo passo consigliato su LiftGO:\n• Invia richiesta: /#oddaj-povprasevanje\n• Oppure sfoglia i professionisti: /mojstri\n\nAccedi per supporto più preciso. Intento rilevato: ${intent}.`,
-  }
-  return byLanguage[language]
+// The widget shows the next steps as buttons, so replies carry no paths or internal labels.
+const GUEST_REPLY: Record<ConciergeLanguage, string> = {
+  sl: 'Pri tem vam lahko pomagajo mojstri na LiftGO. Oddajte brezplačno povpraševanje ali si oglejte mojstre.\n\nPripišite kraj, želeni termin in okvirni proračun, da boste lažje dobili ustrezno ponudbo. Za nasvet AI pomočnika se prijavite.',
+  en: 'Professionals on LiftGO can help you with this. Submit a free request or browse professionals.\n\nAdd your town, preferred date and rough budget to get a suitable offer more easily. Sign in for advice from the AI assistant.',
+  hr: 'U tome vam mogu pomoći majstori na LiftGO. Pošaljite besplatan upit ili pregledajte majstore.\n\nDodajte mjesto, željeni termin i okvirni budžet kako biste lakše dobili odgovarajuću ponudu. Za savjet AI pomoćnika prijavite se.',
+  de: 'Dabei können Ihnen Handwerker auf LiftGO helfen. Senden Sie eine kostenlose Anfrage oder sehen Sie sich Handwerker an.\n\nErgänzen Sie Ort, Wunschtermin und ungefähres Budget, um leichter ein passendes Angebot zu erhalten. Für Rat vom KI-Assistenten melden Sie sich an.',
+  it: 'I professionisti su LiftGO possono aiutarti. Invia una richiesta gratuita o sfoglia i professionisti.\n\nAggiungi località, data preferita e budget indicativo per ricevere più facilmente un\'offerta adatta. Accedi per i consigli dell\'assistente AI.',
+}
+
+const QUOTA_REPLY: Record<ConciergeLanguage, string> = {
+  sl: 'Današnje število AI odgovorov ste porabili. Poskusite znova jutri ali oddajte povpraševanje.',
+  en: 'You have used all AI answers for today. Try again tomorrow or submit a request.',
+  hr: 'Iskoristili ste današnje AI odgovore. Pokušajte ponovno sutra ili pošaljite upit.',
+  de: 'Sie haben alle KI-Antworten für heute verbraucht. Versuchen Sie es morgen erneut oder senden Sie eine Anfrage.',
+  it: 'Hai esaurito le risposte AI di oggi. Riprova domani o invia una richiesta.',
+}
+
+const UNAVAILABLE_REPLY: Record<ConciergeLanguage, string> = {
+  sl: 'AI pomočnik trenutno ni na voljo. Poskusite znova čez nekaj minut ali oddajte povpraševanje.',
+  en: 'The AI assistant is currently unavailable. Try again in a few minutes or submit a request.',
+  hr: 'AI pomoćnik trenutačno nije dostupan. Pokušajte ponovno za nekoliko minuta ili pošaljite upit.',
+  de: 'Der KI-Assistent ist derzeit nicht verfügbar. Versuchen Sie es in einigen Minuten erneut oder senden Sie eine Anfrage.',
+  it: 'L\'assistente AI non è al momento disponibile. Riprova tra qualche minuto o invia una richiesta.',
 }
 
 function buildFinalMessage(params: {
@@ -197,8 +211,10 @@ export async function POST(req: NextRequest) {
     })
 
     const cacheUserScope = user?.id || 'anonymous'
+    // The same text with another picture is another question.
+    const imageScope = body.imageUrl ? `image=${body.imageUrl}:` : ''
     // Separate key, so switching the planner off cannot serve its cached answers.
-    const cacheKey = buildCacheKey(`concierge:${plannerEnabled ? plannerCacheScope(body.location?.city) : ''}${cacheUserScope}:${language}:${message}`)
+    const cacheKey = buildCacheKey(`concierge:${plannerEnabled ? plannerCacheScope(body.location?.city) : ''}${cacheUserScope}:${language}:${imageScope}${message}`)
     const cached = await getCachedResponse(cacheKey)
     if (cached) {
       // The evidence belongs to the request that produced the answer, so point at that one.
@@ -218,7 +234,7 @@ export async function POST(req: NextRequest) {
 
     if (!user) {
       return NextResponse.json({
-        message: buildGuestReply(language, message, routing.intent),
+        message: GUEST_REPLY[language],
         language,
         intent: routing.intent,
         usedAgents: [],
@@ -239,7 +255,7 @@ export async function POST(req: NextRequest) {
         : null
     if (plannedReply) fallbackAgents = ['work_description']
 
-    const results = plannedReply ? [{ agentType: fallbackAgents[0], response: plannedReply }] : await Promise.all(
+    const attempts: Array<{ agentType: AIAgentType; response: string; failure?: 'quota' | 'unavailable' }> = plannedReply ? [{ agentType: fallbackAgents[0], response: plannedReply }] : await Promise.all(
       fallbackAgents.map(async (agentType) => {
         try {
           const response = await runConciergeAgent({
@@ -253,20 +269,32 @@ export async function POST(req: NextRequest) {
           })
           return { agentType, response: response.response }
         } catch (error) {
-          if (error instanceof AgentAccessError || error instanceof QuotaExceededError) {
-            return { agentType, response: error.message }
-          }
-          return { agentType, response: 'Agent trenutno ni na voljo.' }
+          // Error messages name internal agents, so they are logged and not shown.
+          console.warn(`[ai/concierge] ${agentType} failed:`, error instanceof Error ? error.message : error)
+          return { agentType, response: '', failure: error instanceof QuotaExceededError ? 'quota' as const : 'unavailable' as const }
         }
       })
     )
+    const answered = attempts.filter((attempt) => attempt.response.trim())
+    if (answered.length === 0) {
+      const quotaReached = attempts.some((attempt) => attempt.failure === 'quota')
+      return NextResponse.json({
+        message: (quotaReached ? QUOTA_REPLY : UNAVAILABLE_REPLY)[language],
+        language,
+        intent: routing.intent,
+        usedAgents: [],
+        canSubmitInquiry: true,
+        topCategories: userContext.topCategories,
+        ...traceField,
+      })
+    }
 
     const proactiveSuggestion = buildWeatherSuggestion(language, body.location?.city)
 
     const finalMessage = buildFinalMessage({
       language,
       role,
-      results,
+      results: answered,
       latestInquiry: userContext.inquiries[0],
       proactiveSuggestion,
     })
@@ -277,7 +305,8 @@ export async function POST(req: NextRequest) {
       usedAgents: fallbackAgents,
     })
 
-    await setCachedResponse(cacheKey, plannerEnabled ? encodePlannerCache(requestId, finalMessage) : finalMessage)
+    // A partial answer is shown once but not kept, so the next try can be complete.
+    if (answered.length === attempts.length) await setCachedResponse(cacheKey, plannerEnabled ? encodePlannerCache(requestId, finalMessage) : finalMessage)
 
     return NextResponse.json({
       message: finalMessage,

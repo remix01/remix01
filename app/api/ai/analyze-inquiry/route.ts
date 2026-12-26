@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { executeAgent } from '@/lib/ai/orchestrator'
 import { executeRedisOperation } from '@/lib/cache/redis-client'
+import { inquiryAnalysisSchema, parseAnalysis } from '@/lib/ai/analysis-output'
+import { createClient } from '@/lib/supabase/server'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
 
-function safeJsonParse<T>(value: string, fallback: T): T {
+// Redis returns stored JSON already parsed, the model returns text.
+function safeJsonParse<T>(value: unknown, fallback: T): T {
+  if (value && typeof value === 'object') return value as T
   try {
-    return JSON.parse(value) as T
+    return JSON.parse(String(value)) as T
   } catch {
     return fallback
   }
@@ -23,9 +27,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'inquiryId is required' }, { status: 400 })
     }
 
-    const cacheKey = `ai:inquiry-analysis:${inquiryId}`
-    const cached = await executeRedisOperation<string | null>(
-      (redis) => redis.get<string>(cacheKey),
+    // Read with the user's own rights (RLS). The analysis is cached for everyone who
+    // may see the request, so its text must come from the database, not the browser.
+    const supabase = await createClient()
+    const { data: inquiry, error: inquiryError } = await supabase
+      .from('povprasevanja')
+      .select('title, description, location_city, urgency')
+      .eq('id', inquiryId)
+      .maybeSingle()
+    if (inquiryError || !inquiry) {
+      return NextResponse.json({ success: false, error: 'Povpraševanje ni bilo najdeno.' }, { status: 404 })
+    }
+
+    // v2: entries written before the access check may hold text from the browser.
+    const cacheKey = `ai:inquiry-analysis:v2:${inquiryId}`
+    const cached = await executeRedisOperation<unknown>(
+      (redis) => redis.get(cacheKey),
       null,
       'inquiry-analysis:get'
     )
@@ -35,10 +52,10 @@ export async function POST(req: NextRequest) {
     const prompt = `Analiziraj naslednje povpraševanje in vrni STROGO JSON brez dodatnega besedila.
 
 Povpraševanje:
-- Naslov: ${body?.title || ''}
-- Opis: ${body?.description || ''}
-- Lokacija: ${body?.location_city || ''}
-- Nujnost: ${body?.urgency || ''}
+- Naslov: ${inquiry.title || ''}
+- Opis: ${inquiry.description || ''}
+- Lokacija: ${inquiry.location_city || ''}
+- Nujnost: ${inquiry.urgency || ''}
 
 Vrni JSON oblike:
 {
@@ -56,13 +73,14 @@ Vrni JSON oblike:
       useTools: false,
     })
 
-    const jsonMatch = ai.response.match(/\{[\s\S]*\}/)
-    const parsed = safeJsonParse(jsonMatch?.[0] || ai.response, {
-      summary: [],
-      estimatedMaterials: [],
-      estimatedDuration: 'Ni ocene',
-      redFlags: [],
-    })
+    const parsed = parseAnalysis(inquiryAnalysisSchema, ai.response)
+    if (!parsed) {
+      // Not cached, so the next try asks the model again
+      return NextResponse.json({
+        success: true,
+        data: { summary: [], estimatedMaterials: [], estimatedDuration: 'Ni ocene', redFlags: [] },
+      })
+    }
 
     await executeRedisOperation(
       (redis) => redis.set(cacheKey, JSON.stringify(parsed), { ex: 60 * 60 * 6 }),

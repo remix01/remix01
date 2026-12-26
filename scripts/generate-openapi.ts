@@ -1,12 +1,24 @@
 import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { ConciergeReplySchema } from '@/lib/ai/structured-output'
 import {
   analyticsTrackBodySchema,
+  conciergeBodySchema,
   deviceRegisterBodySchema,
   notificationsListQuerySchema,
   schedulingConfirmBodySchema,
 } from '@/lib/api/schemas/v1'
 import { zodToOpenApiSchema } from '@/lib/openapi/zodToOpenApi'
+
+const conciergeReply = zodToOpenApiSchema(ConciergeReplySchema)
+const errorBody = {
+  type: 'object',
+  properties: { code: { type: 'string' }, message: { type: 'string' } },
+  required: ['code', 'message'],
+}
+const jsonBody = (properties: Record<string, unknown>) => ({
+  'application/json': { schema: { type: 'object', properties, required: Object.keys(properties) } },
+})
 
 const document = {
   openapi: '3.1.0',
@@ -111,6 +123,39 @@ const document = {
           200: { description: 'Events tracked' },
           400: { description: 'Validation error' },
           500: { description: 'Server error' },
+        },
+      },
+    },
+    '/api/v1/concierge': {
+      post: {
+        tags: ['Concierge'],
+        summary: 'Ask the AI concierge, signed in or as a guest',
+        description: 'imageUrl is accepted but not read yet.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: zodToOpenApiSchema(conciergeBodySchema),
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Reply with the next steps',
+            content: jsonBody({ ok: { type: 'boolean', const: true }, data: conciergeReply }),
+          },
+          400: {
+            description: 'Validation error',
+            content: jsonBody({ ok: { type: 'boolean', const: false }, error: errorBody }),
+          },
+          403: {
+            description: 'The plan of the user does not include the assistant',
+            content: jsonBody({ ok: { type: 'boolean', const: false }, error: errorBody }),
+          },
+          429: {
+            description: 'Limit reached. data is a regular reply with the submit_inquiry action. Daily limits reset at midnight UTC.',
+            content: jsonBody({ ok: { type: 'boolean', const: false }, error: errorBody, data: conciergeReply }),
+          },
         },
       },
     },

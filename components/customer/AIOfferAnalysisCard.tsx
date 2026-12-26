@@ -3,13 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Card } from '@/components/ui/card'
 
-type PonudbaLite = {
-  id: string
-  message?: string
-  price_estimate?: number
-  price_type?: string
-  obrtnik?: { avg_rating?: number }
-}
+type PonudbaLite = { id: string }
 
 export function AIOfferAnalysisCard({ inquiryId, offers }: { inquiryId: string; offers: PonudbaLite[] }) {
   const [data, setData] = useState<any>(null)
@@ -26,13 +20,7 @@ export function AIOfferAnalysisCard({ inquiryId, offers }: { inquiryId: string; 
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             inquiryId,
-            offers: offers.map((offer) => ({
-              id: offer.id,
-              price_estimate: offer.price_estimate,
-              price_type: offer.price_type,
-              message: offer.message,
-              rating: offer.obrtnik?.avg_rating,
-            })),
+            offers: offers.map(({ id }) => ({ id })),
           }),
         })
         const json = await res.json()
