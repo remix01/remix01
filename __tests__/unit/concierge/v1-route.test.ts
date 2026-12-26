@@ -32,6 +32,7 @@ import { POST } from '@/app/api/v1/concierge/route'
 import { AgentAccessError, assertAgentAllowed, QuotaExceededError } from '@/lib/ai/orchestrator'
 import { ConciergeReplySchema } from '@/lib/ai/structured-output'
 import { FALLBACK_REPLY } from '@/lib/concierge/reply'
+import { aiGuestDailyLimiter, aiGuestLimiter } from '@/lib/rate-limit/limiters'
 
 const allowed = assertAgentAllowed as jest.Mock
 const good = { reply: 'Zaprite ventil in pokličite vodovodarja.', actions: [{ type: 'browse_providers', suggestion: '' }] }
@@ -152,12 +153,17 @@ describe('guests', () => {
     expect(create).toHaveBeenCalledTimes(2)
   })
 
-  it('get a clean reply when they ask too fast', async () => {
+  it('get a clean reply when they ask too fast, and their IP address is only stored hashed', async () => {
+    const minute = jest.spyOn(aiGuestLimiter, 'check')
+    const daily = jest.spyOn(aiGuestDailyLimiter, 'check')
     for (let i = 0; i < 20; i++) await ask()
     const { status, body } = await ask()
     expect(status).toBe(429)
     expect(body.data.reply).toContain('čez minuto')
     expect(types(body)).toEqual(['submit_inquiry'])
+    expect(new Set(minute.mock.calls.map(([key]) => key)).size).toBe(1)
+    expect(minute.mock.calls[0][0]).toMatch(/^ip:[0-9a-f]{64}$/)
+    expect(daily.mock.calls[0][0]).toMatch(/^\d{4}-\d\d-\d\d:[0-9a-f]{64}$/)
   })
 })
 

@@ -133,6 +133,10 @@ export const RATE_LIMITERS = {
   email: emailLimiter,
 } as const
 
+// A plain hash of an IP address can be reversed by trying them all, so it is keyed.
+const hashIp = (value: string) =>
+  createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY || 'development').update(value).digest('hex')
+
 /**
  * Check global AI rate limit for a request.
  * Uses different limits for guest (IP-based) vs authenticated users.
@@ -152,9 +156,9 @@ export async function checkAIRateLimit(
   if (userId) {
     identifier = `user:${userId}`
   } else if (forwarded) {
-    identifier = `ip:${forwarded.split(',')[0].trim()}`
+    identifier = `ip:${hashIp(forwarded.split(',')[0].trim())}`
   } else if (realIp) {
-    identifier = `ip:${realIp}`
+    identifier = `ip:${hashIp(realIp)}`
   } else {
     identifier = 'ip:anonymous'
   }
@@ -203,10 +207,7 @@ export function secondsToUtcMidnight(now = new Date()): number {
 /** True while this IP address has guest AI messages left today (UTC). Counts the request. */
 export async function withinGuestDailyLimit(request: NextRequest): Promise<boolean> {
   const day = new Date().toISOString().slice(0, 10)
-  // A plain hash of an IP address can be reversed by trying them all, so it is keyed.
-  const visitor = createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY || 'development')
-    .update(`${day}:${getIdentifier(request)}`)
-    .digest('hex')
+  const visitor = hashIp(`${day}:${getIdentifier(request)}`)
   // The day in the key starts a new count at midnight UTC.
   return (await aiGuestDailyLimiter.check(`${day}:${visitor}`)).allowed
 }
