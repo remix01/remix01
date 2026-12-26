@@ -207,7 +207,7 @@ export async function getPartnerji(
 
 export async function odobriPartnerja(id: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const admin = await requireAdmin()
+    const admin = await requireAdmin(['super_admin', 'support'], 'write')
 
     const { data: current } = await supabaseAdmin
       .from('obrtnik_profiles')
@@ -271,7 +271,7 @@ export async function odobriPartnerja(id: string): Promise<{ success: boolean; e
 
 export async function zavrniPartnerja(id: string, razlog: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const admin = await requireAdmin()
+    const admin = await requireAdmin(['super_admin', 'support'], 'write')
 
     const { data: current } = await supabaseAdmin
       .from('obrtnik_profiles')
@@ -321,11 +321,12 @@ export async function zavrniPartnerja(id: string, razlog: string): Promise<{ suc
 }
 
 export async function suspendiranjPartnerja(id: string, razlog?: string) {
-  await ensureAdminAccess()
-  await supabaseAdmin
+  await requireAdmin(['super_admin', 'support'], 'status')
+  const { error } = await supabaseAdmin
     .from('obrtnik_profiles')
     .update({ is_available: false })
     .eq('id', id)
+  if (error) throw error
   revalidatePath('/admin/partnerji')
 }
 
@@ -532,8 +533,22 @@ export async function getAdminOffers(
   }
 }
 
+async function requireCustomer(id: string) {
+  const [profile, adminUser] = await Promise.all([
+    supabaseAdmin.from('profiles').select('id, is_suspended').eq('id', id).eq('role', 'narocnik').maybeSingle(),
+    supabaseAdmin.from('admin_users').select('id').eq('auth_user_id', id).eq('aktiven', true).maybeSingle(),
+  ])
+  if (profile.error) throw profile.error
+  if (adminUser.error) throw adminUser.error
+  if (!profile.data) throw new Error('Stranka ne obstaja.')
+  if (adminUser.data) throw new Error('Računa administratorja ni mogoče spreminjati kot stranko.')
+  return profile.data
+}
+
 export async function updateStrankaStatus(id: string, status: 'AKTIVEN' | 'SUSPENDIRAN') {
-  await ensureAdminAccess()
+  await requireAdmin(['super_admin', 'support'], 'write')
+  await requireCustomer(id)
+  if (status !== 'AKTIVEN' && status !== 'SUSPENDIRAN') throw new Error('Neveljaven status.')
   if (status === 'AKTIVEN') {
     // Lifts the login ban set by deactivateStranka
     const { error } = await supabaseAdmin.auth.admin.updateUserById(id, { ban_duration: 'none' })
@@ -551,21 +566,14 @@ export async function updateStrankaStatus(id: string, status: 'AKTIVEN' | 'SUSPE
  */
 export async function deactivateStranka(id: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const admin = await requireAdmin()
+    const admin = await requireAdmin(['super_admin', 'support'], 'write')
 
-    const [profile, adminUser] = await Promise.all([
-      supabaseAdmin.from('profiles').select('id, is_suspended').eq('id', id).eq('role', 'narocnik').maybeSingle(),
-      supabaseAdmin.from('admin_users').select('id').eq('auth_user_id', id).eq('aktiven', true).maybeSingle(),
-    ])
-    if (profile.error) throw profile.error
-    if (adminUser.error) throw adminUser.error
-    if (!profile.data) return { success: false, error: 'Stranka ne obstaja.' }
-    if (adminUser.data) return { success: false, error: 'Računa administratorja ni mogoče deaktivirati.' }
+    const profile = await requireCustomer(id)
 
     const { error: banError } = await supabaseAdmin.auth.admin.updateUserById(id, { ban_duration: '876000h' })
     if (banError) throw banError
     await canonicalWriteGateway.createOrUpdateProfile({ id, is_suspended: true }, 'admin.deactivateStranka')
-    await logAction(admin.userId, 'CUSTOMER_DEACTIVATED', 'profiles', id, { is_suspended: profile.data.is_suspended }, { is_suspended: true })
+    await logAction(admin.userId, 'CUSTOMER_DEACTIVATED', 'profiles', id, { is_suspended: profile.is_suspended }, { is_suspended: true })
 
     revalidatePath(`/admin/stranke/${id}`)
     revalidatePath('/admin/stranke')
@@ -580,7 +588,8 @@ export async function updateStranka(
   id: string,
   data: { ime?: string; priimek?: string; telefon?: string; lokacija?: string }
 ): Promise<{ success: boolean; error?: string }> {
-  await ensureAdminAccess()
+  await requireAdmin(['super_admin', 'support'], 'write')
+  await requireCustomer(id)
   const updates: Record<string, string | null> = {}
   if (data.ime !== undefined || data.priimek !== undefined) {
     const { data: existing } = await supabaseAdmin.from('profiles').select('full_name').eq('id', id).single()
@@ -602,7 +611,7 @@ export async function updateStranka(
 }
 
 export async function deletePartner(id: string) {
-  await ensureAdminAccess()
+  await requireAdmin(['super_admin'])
   await canonicalWriteGateway.deleteProviderProfile(id, 'admin.deletePartner')
   revalidatePath('/admin/partnerji')
 }
@@ -611,7 +620,7 @@ export async function updatePartner(
   id: string,
   data: { business_name?: string; telefon?: string; lokacija?: string; subscription_tier?: string }
 ): Promise<{ success: boolean; error?: string }> {
-  await ensureAdminAccess()
+  await requireAdmin(['super_admin', 'support'], 'write')
   const obrtnikUpdates: Record<string, string | null> = {}
   if (data.business_name !== undefined) obrtnikUpdates.business_name = data.business_name || null
   if (data.subscription_tier !== undefined) obrtnikUpdates.subscription_tier = data.subscription_tier || null
@@ -636,11 +645,15 @@ export async function updatePartner(
 
 export async function getAdminPovprasevanjeDetail(id: string) {
   await ensureAdminAccess()
-  const { data: row } = await supabaseAdmin
+  const { data: row, error } = await supabaseAdmin
     .from('povprasevanja')
     .select('id, title, description, status, location_city, narocnik_id, category_id, urgency, budget_min, budget_max, preferred_date_from, preferred_date_to, assigned_to, admin_opomba')
     .eq('id', id)
-    .single()
+    .maybeSingle()
+  if (error) {
+    console.error('[admin] Inquiry lookup failed', error.code)
+    throw new Error('Povpraševanja ni bilo mogoče naložiti.')
+  }
   if (!row) return null
 
   const narocnik = row.narocnik_id
@@ -693,7 +706,7 @@ export async function updatePovprasevanjeAdmin(
     admin_opomba?: string
   }
 ): Promise<{ success: boolean; error?: string }> {
-  await ensureAdminAccess()
+  await requireAdmin(['super_admin', 'support'], 'write')
   const updates: Record<string, any> = {}
   if (data.status !== undefined) {
     const { data: current } = await supabaseAdmin
@@ -729,7 +742,7 @@ export async function updatePovprasevanjeAdmin(
 
 export async function reaktivirajPartnerja(id: string): Promise<{ success: boolean; error?: string }> {
   try {
-    await ensureAdminAccess()
+    await requireAdmin(['super_admin', 'support'], 'status')
     await canonicalWriteGateway.updateProviderProfile(id, { is_available: true }, 'admin.reaktivirajPartnerja')
     revalidatePath(`/admin/partnerji/${id}`)
     revalidatePath('/admin/partnerji')
@@ -740,13 +753,14 @@ export async function reaktivirajPartnerja(id: string): Promise<{ success: boole
 }
 
 export async function bulkSuspendStranke(ids: string[]): Promise<void> {
-  await ensureAdminAccess()
+  await requireAdmin(['super_admin', 'support'], 'write')
+  await Promise.all(ids.map(requireCustomer))
   await Promise.all(ids.map(id => canonicalWriteGateway.createOrUpdateProfile({ id, is_suspended: true }, 'admin.bulkSuspendStranke')))
   revalidatePath('/admin/stranke')
 }
 
 export async function bulkDeactivateStranke(ids: string[]): Promise<{ success: boolean; error?: string }> {
-  await ensureAdminAccess()
+  await requireAdmin(['super_admin', 'support'], 'write')
   const results = await Promise.all(ids.map(deactivateStranka))
   const failed = results.filter(r => !r.success)
   return failed.length
@@ -780,7 +794,7 @@ export async function dodajStranko(data: {
   lokacija?: string
 }): Promise<{ success: boolean; error?: string }> {
   try {
-    await ensureAdminAccess()
+    await requireAdmin(['super_admin', 'support'], 'write')
     const email = data.email.trim().toLowerCase()
     const ime = data.ime.trim()
     const priimek = data.priimek.trim()
@@ -847,7 +861,7 @@ export async function dodajPovprasevanjeAdmin(data: {
   preferred_date_from?: string
   preferred_date_to?: string
 }) {
-  await ensureAdminAccess()
+  await requireAdmin(['super_admin', 'support'], 'write')
   try {
     const title = data.title.trim()
     const description = data.description.trim()
@@ -900,7 +914,7 @@ export async function dodajPartnerja(data: {
   payment_confirmed?: boolean
 }): Promise<{ success: boolean; error?: string }> {
   try {
-    await ensureAdminAccess()
+    await requireAdmin(['super_admin', 'support'], 'write')
     const businessName = data.business_name.trim()
     const email = data.email.trim().toLowerCase()
     const fullName = [data.ime?.trim(), data.priimek?.trim()].filter(Boolean).join(' ').trim()
@@ -1008,7 +1022,8 @@ export async function addAsZaposleni(
   id: string,
   vloga: 'SUPER_ADMIN' | 'MODERATOR' | 'OPERATER'
 ): Promise<{ success: boolean; error?: string }> {
-  await ensureAdminAccess()
+  await requireAdmin(['super_admin'])
+  if (!['SUPER_ADMIN', 'MODERATOR', 'OPERATER'].includes(vloga)) throw new Error('Neveljavna vloga.')
 
   const { data: profile } = await supabaseAdmin
     .from('profiles')
@@ -1042,7 +1057,8 @@ export async function setUserRole(
   id: string,
   role: 'narocnik' | 'obrtnik'
 ): Promise<{ success: boolean; error?: string }> {
-  await ensureAdminAccess()
+  await requireAdmin(['super_admin', 'support'], 'write')
+  if (role !== 'narocnik' && role !== 'obrtnik') throw new Error('Neveljavna vloga.')
 
   const { data: existing } = await supabaseAdmin
     .from('profiles')
@@ -1095,7 +1111,7 @@ export async function setUserRole(
 export async function createObrtnikProfile(
   id: string
 ): Promise<{ success: boolean; error?: string }> {
-  await ensureAdminAccess()
+  await requireAdmin(['super_admin', 'support'], 'write')
 
   const { data: profile } = await supabaseAdmin
     .from('profiles')
@@ -1134,7 +1150,7 @@ export async function adminUpdatePonudbaStatus(
   status: 'poslana' | 'sprejeta' | 'zavrnjena',
   reason?: string
 ): Promise<{ success: boolean; error?: string }> {
-  const admin = await requireAdmin()
+  const admin = await requireAdmin(['super_admin', 'support'], 'write')
   try {
     const payload: Record<string, any> = { id: ponudbaId, status }
     if (reason) payload.admin_opomba = reason
