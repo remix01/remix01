@@ -9,9 +9,10 @@ export async function GET() {
 
     const [profiles, staleInquiries] = await Promise.all([
       supabaseAdmin.from('profiles').select('id, email, phone, full_name').limit(4000),
-      supabaseAdmin.from('povprasevanja').select('id, title, created_at, status').lt('created_at', staleDate).neq('status', 'zakljuceno').limit(100),
+      supabaseAdmin.from('povprasevanja').select('id, title, created_at, status').lt('created_at', staleDate).not('status','in','(zakljuceno,ocenjeno,preklicano,arhivirano)').limit(100),
     ])
 
+    for (const result of [profiles,staleInquiries]) if (result.error) throw result.error
     const emailMap: Record<string, any[]> = {}
     const phoneMap: Record<string, any[]> = {}
 
@@ -25,15 +26,15 @@ export async function GET() {
       ...Object.values(phoneMap).filter((rows) => rows.length > 1),
     ].flat()
 
-    const { data: incompleteCraftworkers } = await supabaseAdmin
+    const { data: incompleteCraftworkers, error: incompleteError } = await supabaseAdmin
       .from('obrtnik_profiles')
-      .select('id, business_name, logo_url')
-      .or('business_name.is.null,logo_url.is.null')
+      .select('id, business_name, location_city, obrtnik_categories(category_id)')
       .limit(100)
 
+    if (incompleteError) throw incompleteError
     return NextResponse.json({
       duplicateUsers,
-      incompleteCraftworkers: incompleteCraftworkers || [],
+      incompleteCraftworkers: (incompleteCraftworkers || []).filter(u=>!u.business_name||!u.location_city||!u.obrtnik_categories?.length),
       staleInquiries: staleInquiries.data || [],
     })
   } catch (error: any) {

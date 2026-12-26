@@ -53,28 +53,31 @@ export const metrics = {
         .gte('emitted_at', h24ago),
     ])
 
+    for(const result of [outboxPending,dlqUnresolved,sagasRunning,sagasFailed,alertsOpen,eventsLast1h,eventsLast24h])if(result.error)throw result.error
+
     // Conversion funnel (24h)
     const funnelCounts: Record<string, number> = {}
     for (const ev of ['task_created', 'task_matched', 'task_accepted', 'task_completed']) {
-      const { count } = await supabase
+      const { count, error } = await supabase
         .from('analytics_events')
         .select('*', { count: 'exact', head: true })
         .eq('event', ev)
-        .gte('occurred_at', h24ago)
+        .gte('created_at', h24ago)
+      if(error)throw error
       funnelCounts[ev] = count ?? 0
     }
 
     // Notification delivery stats (parallel with rest)
-    const notificationStats = await deliveryLog.getStats(24).catch(() => ({
-      success: 0, failed: 0, retryExhausted: 0,
-    }))
+    const notificationStats = await deliveryLog.getStats(24)
 
     // Unread in-app notifications last 1h (user-visible pending)
-    const { count: unreadNotifs1h } = await supabase
+    const { count: unreadNotifs1h, error: unreadError } = await supabase
       .from('notifications')
       .select('*', { count: 'exact', head: true })
       .eq('read', false)
       .gte('created_at', h1ago)
+
+    if(unreadError)throw unreadError
 
     // Overall status determination
     const status =

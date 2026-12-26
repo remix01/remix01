@@ -72,7 +72,7 @@ async function countFallback(eventName: EventName, fromIso: string, toIso?: stri
     let query = supabaseAdmin
       .from('ponudbe')
       .select('*', { count: 'exact', head: true })
-      .eq('status', 'accepted')
+      .in('status', ['sprejeta','accepted'])
       .gte('created_at', fromIso)
 
     if (toIso) query = query.lt('created_at', toIso)
@@ -84,12 +84,12 @@ async function countFallback(eventName: EventName, fromIso: string, toIso?: stri
   }
 
   let query = supabaseAdmin
-    .from('payment')
+    .from('escrow_transactions')
     .select('*', { count: 'exact', head: true })
-    .in('status', ['RELEASED', 'released', 'transferred'])
-    .gte('created_at', fromIso)
+    .in('status', ['paid','released','refunded','disputed']).not('stripe_charge_id','is',null).not('stripe_payment_intent_id','is',null)
+    .gte('paid_at', fromIso)
 
-  if (toIso) query = query.lt('created_at', toIso)
+  if (toIso) query = query.lt('paid_at', toIso)
 
   const { count, error } = await query
   if (error) throw error
@@ -103,12 +103,7 @@ async function getCountWithFallback(
   toIso: string | undefined,
   useAnalyticsEvents: boolean,
 ) {
-  if (useAnalyticsEvents) {
-    const analytics = await countAnalyticsEvent(eventName, fromIso, toIso)
-    if (!analytics.error && analytics.count !== null) {
-      return { count: analytics.count, source: 'analytics_events' as const }
-    }
-  }
+  // Business counts come from canonical records; events measure activity only.
 
   const fallbackCount = await countFallback(eventName, fromIso, toIso)
   return { count: fallbackCount, source: 'fallback_tables' as const }
@@ -220,29 +215,33 @@ export async function GET(request: NextRequest) {
 
         dailyStats[key].events += 1
         if (event.event === 'inquiry_submitted') dailyStats[key].inquiries += 1
-        if (event.event === 'payment_completed') dailyStats[key].conversions += 1
+
       })
     } else {
       // Build synthetic trend from core tables (fallback source)
-      const { data: inquiries } = await applyInquiryFilters(supabaseAdmin
+      const {data:inquiries,error:inquiryError} = await applyInquiryFilters(supabaseAdmin
         .from('povprasevanja')
         .select('created_at'))
         .gte('created_at', sevenDaysAgo.toISOString())
 
-      const { data: payments } = await supabaseAdmin
-        .from('payment')
-        .select('created_at')
-        .in('status', ['RELEASED', 'released', 'transferred'])
-        .gte('created_at', sevenDaysAgo.toISOString())
+      const {data:payments,error:paymentError} = await supabaseAdmin
+        .from('escrow_transactions')
+        .select('created_at:paid_at')
+        .in('status', ['paid','released','refunded','disputed']).not('stripe_charge_id','is',null).not('stripe_payment_intent_id','is',null)
+        .gte('paid_at', sevenDaysAgo.toISOString())
 
+      if(inquiryError)throw inquiryError
       inquiries?.forEach((row) => {
+        if(!row.created_at)throw new Error('Missing transaction timestamp')
         const key = row.created_at.split('T')[0]
         if (!dailyStats[key]) return
         dailyStats[key].inquiries += 1
         dailyStats[key].events += 1
       })
 
+      if(paymentError)throw paymentError
       payments?.forEach((row) => {
+        if(!row.created_at)throw new Error('Missing transaction timestamp')
         const key = row.created_at.split('T')[0]
         if (!dailyStats[key]) return
         dailyStats[key].conversions += 1
@@ -260,17 +259,23 @@ export async function GET(request: NextRequest) {
         if (category) categoryCount[category] = (categoryCount[category] || 0) + 1
       })
     } else {
-      const { data: inquiries } = await applyInquiryFilters(supabaseAdmin
+      const {data:inquiries,error:inquiryError} = await applyInquiryFilters(supabaseAdmin
         .from('povprasevanja')
         .select('kategorija'))
-        .gte('created_at', sevenDaysAgo.toISOString())
+        .gte('paid_at', sevenDaysAgo.toISOString())
 
+      if(inquiryError)throw inquiryError
       inquiries?.forEach((row) => {
         const category = row.kategorija || 'Brez kategorije'
         categoryCount[category] = (categoryCount[category] || 0) + 1
       })
     }
 
+    if(useAnalyticsEvents) {
+      const {data:paid,error:paidError}=await supabaseAdmin.from('escrow_transactions').select('paid_at').in('status',['paid','released','refunded','disputed']).not('stripe_charge_id','is',null).not('stripe_payment_intent_id','is',null).gte('paid_at',sevenDaysAgo.toISOString())
+      if(paidError)throw paidError
+      for(const row of paid??[]){const key=row.paid_at?.split('T')[0];if(key&&dailyStats[key])dailyStats[key].conversions++}
+    }
     const topCategories = Object.entries(categoryCount)
       .map(([category, count]) => ({ category, count }))
       .sort((a, b) => b.count - a.count)
@@ -294,6 +299,7 @@ export async function GET(request: NextRequest) {
       },
       dataSources: {
         primary: useAnalyticsEvents ? 'analytics_events' : 'fallback_tables',
+        business:'canonical_tables',
       },
     })
   } catch (error) {

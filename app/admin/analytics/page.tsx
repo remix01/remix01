@@ -116,32 +116,32 @@ export default function AnalyticsDashboard() {
       {/* Header */}
       <div>
         <h1 className="text-3xl font-bold text-foreground">Analitika</h1>
-        <p className="mt-2 text-muted-foreground">Pregled prihodkov, AI porabe in tržnih metrik</p>
+        <p className="mt-2 text-muted-foreground">Provizije in AI stroški tekočega meseca (UTC); števila naročil in ponudb za celotno obdobje.</p>
       </div>
 
       {/* KPI Cards - Revenue & Jobs */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <KpiCard
-          title="Mesečni prihodek"
-          value={`€${data.kpis.monthlyRevenue.toLocaleString('sl-SI', { maximumFractionDigits: 0 })}`}
+          title="Potrjene provizije (EUR)"
+          value={`€${data.kpis.monthlyRevenue.toLocaleString('sl-SI', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
           change={data.kpis.monthlyRevenueChange}
           icon={DollarSign}
         />
         <KpiCard
           title="Opravljenih del"
           value={data.kpis.completedJobs}
-          change={data.kpis.completedJobsChange}
+
           icon={BarChart3}
         />
         <KpiCard
-          title="Stopnja konverzije"
+          title="Plačane transakcije / povpraševanja"
           value={`${data.kpis.conversionRate}%`}
           icon={TrendingUp}
         />
         <KpiCard
           title="Aktivnih PRO"
           value={data.kpis.activeProUsers}
-          change={data.kpis.proUsersChange}
+
           icon={Users}
         />
       </div>
@@ -149,8 +149,8 @@ export default function AnalyticsDashboard() {
       {/* Revenue Chart */}
       <Card>
         <CardHeader>
-          <CardTitle>Prihodek po dnevih</CardTitle>
-          <CardDescription>Dnevni prihodek iz provizij v zadnjih 30 dneh</CardDescription>
+          <CardTitle>Provizije po dnevih</CardTitle>
+          <CardDescription>Provizije tekočega meseca (EUR, UTC)</CardDescription>
         </CardHeader>
         <CardContent>
           <ResponsiveContainer width="100%" height={300}>
@@ -195,8 +195,8 @@ export default function AnalyticsDashboard() {
           <CardContent className="space-y-4">
             <div className="space-y-2">
               <div className="flex justify-between items-center">
-                <span className="text-sm font-medium">Skupni stroški AI</span>
-                <span className="text-lg font-bold">€{data.aiAnalytics.totalAiCost.toFixed(2)}</span>
+                <span className="text-sm font-medium">Stroški AI tekočega meseca (USD)</span>
+                <span className="text-lg font-bold">USD {data.aiAnalytics.totalAiCost.toFixed(2)}</span>
               </div>
               <div className="h-2 bg-muted rounded-full overflow-hidden">
                 <div
@@ -247,7 +247,7 @@ export default function AnalyticsDashboard() {
               <MessageSquare className="h-5 w-5" />
               Tržni pokazatelji
             </CardTitle>
-            <CardDescription>Dinamika povpraševanja in ponudb</CardDescription>
+            <CardDescription>Povpraševanja in ponudbe za celotno obdobje</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
@@ -288,7 +288,7 @@ export default function AnalyticsDashboard() {
       <Card>
         <CardHeader>
           <CardTitle>Najboljši obrtniki</CardTitle>
-          <CardDescription>Obrtniki z največ opravljenih del in prihodkov</CardDescription>
+          <CardDescription>Obrtniki po potrjenih provizijah tekočega meseca (EUR)</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="overflow-x-auto">
@@ -298,7 +298,7 @@ export default function AnalyticsDashboard() {
                   <TableHead>E-pošta</TableHead>
                   <TableHead>Paket</TableHead>
                   <TableHead className="text-right">Opravljenih del</TableHead>
-                  <TableHead className="text-right">Prihodek</TableHead>
+                  <TableHead className="text-right">Provizije</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

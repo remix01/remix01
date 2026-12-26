@@ -4,257 +4,56 @@ import { requireAdmin, toAdminAuthFailure } from '@/lib/admin-auth'
 
 export const dynamic = 'force-dynamic'
 
+async function ledger(table:string,columns:string) {
+ const rows:any[]=[]
+ for(let offset=0;;offset+=500) {
+  const {data,error}=await (supabaseAdmin as any).from(table).select(columns).order('id').range(offset,offset+499)
+  if(error) throw error
+  rows.push(...data)
+  if(data.length<500)return rows
+ }
+}
+
 async function getAnalyticsData() {
-  try {
-    // Fetch all analytics data in parallel
-    const [
-      revenueData,
-      jobsData,
-      usersData,
-      aiCostData,
-      requestsData,
-      offersData,
-      topUsersData,
-    ] = await Promise.all([
-      // Monthly revenue from commission logs
-      supabaseAdmin
-        .from('commission_logs')
-        .select('created_at, platform_commission_cents')
-        .gte('created_at', new Date(new Date().setDate(1)).toISOString())
-        .eq('status', 'transferred'),
-      
-      // Completed jobs count this month
-      supabaseAdmin
-        .from('escrow_transactions')
-        .select('id', { count: 'exact', head: true })
-        .eq('status', 'released')
-        .gte('created_at', new Date(new Date().setDate(1)).toISOString()),
-      
-      // Active PRO users
-      supabaseAdmin
-        .from('profiles')
-        .select('id', { count: 'exact', head: true })
-        .eq('subscription_tier', 'pro'),
-      
-      // AI costs this month
-      supabaseAdmin
-        .from('profiles')
-        .select('ai_total_cost_usd')
-        .gte('updated_at', new Date(new Date().setDate(1)).toISOString()),
-      
-      // Total requests
-      supabaseAdmin
-        .from('povprasevanja')
-        .select('id', { count: 'exact', head: true }),
-      
-      // Total offers
-      supabaseAdmin
-        .from('ponudbe')
-        .select('id', { count: 'exact', head: true }),
-      
-      // Top users by revenue
-      supabaseAdmin
-        .from('profiles')
-        .select('id, email, subscription_tier')
-        .eq('role', 'partner')
-        .order('revenue_generated', { ascending: false })
-        .limit(10),
-    ])
-
-    // Process revenue chart data (last 30 days)
-    const revenueByDate: Record<string, number> = {}
-    if (revenueData.data) {
-      revenueData.data.forEach((item: any) => {
-        const date = new Date(item.created_at).toLocaleDateString('sl-SI')
-        const commissionEuros = (item.platform_commission_cents || 0) / 100
-        revenueByDate[date] = (revenueByDate[date] || 0) + commissionEuros
-      })
-    }
-
-    const revenueChart = Object.entries(revenueByDate)
-      .map(([date, revenue]) => ({
-        date,
-        revenue: Math.round(revenue * 100) / 100,
-      }))
-      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
-
-    // Calculate monthly revenue
-    const monthlyRevenue = revenueChart.reduce((sum, item) => sum + item.revenue, 0)
-
-    // Get previous month revenue for comparison
-    const prevMonthDate = new Date()
-    prevMonthDate.setMonth(prevMonthDate.getMonth() - 1)
-    const prevMonthStart = new Date(prevMonthDate.getFullYear(), prevMonthDate.getMonth(), 1)
-    const prevMonthEnd = new Date(prevMonthDate.getFullYear(), prevMonthDate.getMonth() + 1, 0)
-
-    const { data: prevRevenueData } = await supabaseAdmin
-      .from('commission_logs')
-      .select('platform_commission_cents')
-      .gte('created_at', prevMonthStart.toISOString())
-      .lte('created_at', prevMonthEnd.toISOString())
-      .eq('status', 'transferred')
-
-    const prevMonthRevenue = (prevRevenueData || []).reduce(
-      (sum: number, item: any) => sum + (item.platform_commission_cents || 0) / 100,
-      0
-    )
-
-    const monthlyRevenueChange =
-      prevMonthRevenue > 0
-        ? Math.round(((monthlyRevenue - prevMonthRevenue) / prevMonthRevenue) * 100)
-        : monthlyRevenue > 0
-        ? 100
-        : 0
-
-    // Completed jobs
-    const completedJobs = jobsData.count || 0
-
-    // Previous month jobs for comparison
-    const { count: prevJobsCount } = await supabaseAdmin
-      .from('escrow_transactions')
-      .select('id', { count: 'exact', head: true })
-      .eq('status', 'released')
-      .gte('created_at', prevMonthStart.toISOString())
-      .lte('created_at', prevMonthEnd.toISOString())
-
-    const prevCount = prevJobsCount ?? 0
-    const completedJobsChange =
-      prevCount > 0
-        ? Math.round(((completedJobs - prevCount) / prevCount) * 100)
-        : completedJobs > 0
-        ? 100
-        : 0
-
-    // Active PRO users
-    const activeProUsers = usersData.count || 0
-
-    // Previous month PRO users
-    const { data: proUsersHistory } = await supabaseAdmin
-      .from('profiles')
-      .select('id', { count: 'exact', head: true })
-      .eq('subscription_tier', 'pro')
-      .lte('updated_at', prevMonthStart.toISOString())
-
-    const proUsersChange =
-      (proUsersHistory?.length || 0) > 0
-        ? Math.round(((activeProUsers - (proUsersHistory?.length || 0)) / (proUsersHistory?.length || 1)) * 100)
-        : activeProUsers > 0
-        ? 100
-        : 0
-
-    // Conversion rate
-    const totalOffers = offersData.count || 0
-    const totalRequests = requestsData.count || 0
-    const conversionRate =
-      totalRequests > 0
-        ? Math.round((totalOffers / totalRequests) * 100)
-        : 0
-
-    // AI Analytics
-    const totalAiCost = (aiCostData.data || []).reduce(
-      (sum: number, item: any) => sum + (item.ai_total_cost_usd || 0),
-      0
-    )
-
-    // Get AI usage by tier
-    const { data: proAiUsage } = await supabaseAdmin
-      .from('profiles')
-      .select('ai_total_cost_usd')
-      .eq('subscription_tier', 'pro')
-
-    const proAiCost = (proAiUsage || []).reduce(
-      (sum: number, item: any) => sum + (item.ai_total_cost_usd || 0),
-      0
-    )
-
-    const proUsagePercentage =
-      totalAiCost > 0 ? Math.round((proAiCost / totalAiCost) * 100) : 0
-    const freeUsagePercentage = 100 - proUsagePercentage
-
-    // Average messages per user (from ai_messages_used_today)
-    const { data: messageStats } = await supabaseAdmin
-      .from('profiles')
-      .select('ai_messages_used_today')
-      .gt('ai_messages_used_today', 0)
-
-    const avgMessagesPerUser =
-      messageStats && messageStats.length > 0
-        ? messageStats.reduce((sum: number, item: any) => sum + (item.ai_messages_used_today || 0), 0) /
-          messageStats.length
-        : 0
-
-    // Marketplace metrics
-    const avgOffersPerRequest =
-      totalRequests > 0 ? (totalOffers / totalRequests).toFixed(1) : '0'
-
-    // Acceptance rate (accepted offers / all offers)
-    const { count: acceptedOffers } = await supabaseAdmin
-      .from('ponudbe')
-      .select('id', { count: 'exact', head: true })
-      .eq('status', 'accepted')
-
-    const acceptanceRate =
-      totalOffers > 0 ? Math.round(((acceptedOffers || 0) / totalOffers) * 100) : 0
-
-    // Top users with detailed stats
-    const topUsersList = (topUsersData.data || []).map(async (user: any) => {
-      const { count: jobsCompleted } = await supabaseAdmin
-        .from('escrow_transactions')
-        .select('id', { count: 'exact', head: true })
-        .eq('partner_id', user.id)
-        .eq('status', 'released')
-
-      const { data: commissionData } = await supabaseAdmin
-        .from('commission_logs')
-        .select('platform_commission_cents')
-        .eq('partner_id', user.id)
-
-      const revenueGenerated = (commissionData || []).reduce(
-        (sum: number, item: any) => sum + (item.platform_commission_cents || 0) / 100,
-        0
-      )
-
-      return {
-        id: user.id,
-        email: user.email,
-        subscription_tier: user.subscription_tier || 'start',
-        jobs_completed: jobsCompleted || 0,
-        revenue_generated: Math.round(revenueGenerated * 100) / 100,
-      }
-    })
-
-    const topUsers = await Promise.all(topUsersList)
-
-    return {
-      ok: true,
-      kpis: {
-        monthlyRevenue: Math.round(monthlyRevenue * 100) / 100,
-        completedJobs,
-        conversionRate,
-        activeProUsers,
-        monthlyRevenueChange,
-        completedJobsChange,
-        proUsersChange,
-      },
-      revenueChart,
-      aiAnalytics: {
-        totalAiCost: Math.round(totalAiCost * 100) / 100,
-        avgMessagesPerUser: Math.round(avgMessagesPerUser * 10) / 10,
-        proUsagePercentage,
-        freeUsagePercentage,
-      },
-      marketplaceMetrics: {
-        totalRequests,
-        avgOffersPerRequest: parseFloat(avgOffersPerRequest as string),
-        acceptanceRate,
-        totalOffers,
-      },
-      topUsers,
-    }
-  } catch (error) {
-    console.error('[v0] Analytics data fetch error:', error)
-    throw error
-  }
+ const now=new Date()
+ const start=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1)).toISOString()
+ const previous=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-1,1)).toISOString()
+ const [commissions,escrows,requests,offers,users,usage]=await Promise.all([
+  ledger('commission_logs','id,escrow_id,partner_id,gross_amount_cents,commission_cents,partner_payout_cents,stripe_transfer_id,status,transferred_at'),
+  ledger('escrow_transactions','id,partner_id,status,amount_total_cents,commission_cents,payout_cents,paid_at,released_at,stripe_charge_id,stripe_payment_intent_id,stripe_transfer_id'),
+  ledger('povprasevanja','id,status,created_at,obrtnik_id'),ledger('ponudbe','id,status,created_at'),
+  ledger('profiles','id,email,role,subscription_tier'),ledger('ai_usage_logs','id,user_id,cost_usd,created_at'),
+ ])
+ const byEscrow=new Map(escrows.map(e=>[e.id,e]))
+ const seen=new Set<string>()
+ const verified=commissions.filter(c=>c.status==='transferred').map(c=>{
+  const e=byEscrow.get(c.escrow_id)
+  if(seen.has(c.escrow_id))throw new Error('Duplicate escrow commission')
+  seen.add(c.escrow_id)
+  if(!e||!e.paid_at||!e.stripe_charge_id||!e.stripe_payment_intent_id||c.commission_cents<0||e.status!=='released'||!c.stripe_transfer_id||c.stripe_transfer_id!==e.stripe_transfer_id||!Number.isSafeInteger(c.commission_cents)||!c.transferred_at)throw new Error('Ledger references inconsistent')
+  if([c.gross_amount_cents,c.commission_cents,c.partner_payout_cents,e.amount_total_cents,e.commission_cents,e.payout_cents].some(v=>!Number.isSafeInteger(v)||v<0)||c.gross_amount_cents!==e.amount_total_cents||c.commission_cents!==e.commission_cents||c.partner_payout_cents!==e.payout_cents||c.gross_amount_cents!==c.commission_cents+c.partner_payout_cents||c.partner_id!==e.partner_id)throw new Error('Ledger amount mismatch')
+  return c
+ })
+ const current=verified.filter(c=>Date.parse(c.transferred_at)>=Date.parse(start)&&Date.parse(c.transferred_at)<=now.getTime())
+ const before=verified.filter(c=>Date.parse(c.transferred_at)>=Date.parse(previous)&&Date.parse(c.transferred_at)<Date.parse(start))
+ const sum=(rows:any[])=>rows.reduce((n,c)=>n+c.commission_cents,0)/100
+ const monthlyRevenue=sum(current),prev=sum(before)
+ const revenueByDate:Record<string,number>={}
+ for(const c of current){const day=new Date(c.transferred_at).toISOString().slice(0,10);revenueByDate[day]=(revenueByDate[day]??0)+c.commission_cents/100}
+ const monthlyUsage=usage.filter(u=>Date.parse(u.created_at)>=Date.parse(start)&&Date.parse(u.created_at)<=now.getTime())
+ if(monthlyUsage.some(u=>typeof u.cost_usd!=='number'||!Number.isFinite(u.cost_usd)))throw new Error('Invalid AI cost')
+ const totalAiCost=monthlyUsage.reduce((n,u)=>n+u.cost_usd,0)
+ const tiers=new Map(users.map(u=>[u.id,u.subscription_tier]))
+ const proCost=monthlyUsage.filter(u=>tiers.get(u.user_id)==='pro').reduce((n,u)=>n+u.cost_usd,0)
+ const accepted=offers.filter(o=>['sprejeta','accepted'].includes(o.status)).length
+ const paid=escrows.filter(e=>e.paid_at&&e.stripe_charge_id&&e.stripe_payment_intent_id&&['paid','released','refunded','disputed'].includes(e.status)).length
+ const completedJobs=requests.filter(r=>['zakljuceno','ocenjeno'].includes(r.status)).length
+ return {ok:true,period:{from:start,to:now.toISOString(),timeZone:'UTC'},currencies:{commission:'EUR',ai:'USD'},
+ kpis:{monthlyRevenue,completedJobs,conversionRate:requests.length?paid/requests.length*100:0,activeProUsers:users.filter(u=>u.subscription_tier==='pro').length,monthlyRevenueChange:prev?(monthlyRevenue-prev)/prev*100:undefined},
+ revenueChart:Object.entries(revenueByDate).sort().map(([date,revenue])=>({date,revenue})),
+ aiAnalytics:{totalAiCost,avgMessagesPerUser:new Set(monthlyUsage.map(u=>u.user_id)).size?monthlyUsage.length/new Set(monthlyUsage.map(u=>u.user_id)).size:0,proUsagePercentage:totalAiCost?proCost/totalAiCost*100:0,freeUsagePercentage:totalAiCost?(totalAiCost-proCost)/totalAiCost*100:0},
+ marketplaceMetrics:{totalRequests:requests.length,totalOffers:offers.length,acceptedOffers:accepted,paidTransactions:paid,payouts:verified.length,completedJobs,avgOffersPerRequest:requests.length?offers.length/requests.length:0,acceptanceRate:offers.length?accepted/offers.length*100:0},
+ topUsers:users.filter(u=>u.role==='obrtnik').map(u=>({...u,jobs_completed:requests.filter(r=>r.obrtnik_id===u.id&&['zakljuceno','ocenjeno'].includes(r.status)).length,revenue_generated:sum(current.filter(c=>c.partner_id===u.id))})).sort((a,b)=>b.revenue_generated-a.revenue_generated).slice(0,10)}
 }
 
 export async function GET(_request: NextRequest) {
