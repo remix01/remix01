@@ -165,12 +165,14 @@ export async function POST(req: NextRequest) {
     const respond = async (answer: Pick<ModelAnswer, 'reply' | 'topic' | 'actions'>, slots: ConciergeSlots, cached = false) => {
       const { cards, warning } =
         answer.topic === 'other' ? { cards: [], warning: '' } : await buildCards(slots, categories, language)
-      // The question stays last.
-      const reply = warning ? `${answer.reply}\n\n${warning}` : answer.reply
+      // The warning is shown once per job. The question stays last.
+      const warned = answer.topic === 'new_job' ? null : state.warned
+      const reply = warning && warned !== slots.category ? `${answer.reply}\n\n${warning}` : answer.reply
       const composed = composeAnswer({ ...answer, reply }, slots, categories, language)
       Object.assign(state, {
         slots,
         asked: composed.asked ?? (answer.topic === 'other' ? state.asked : null),
+        warned: warning && slots.category ? slots.category : warned,
         language,
         last_intent: intent,
         turn_count: state.turn_count + 1,

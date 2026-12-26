@@ -47,11 +47,11 @@ function rateCard(category: string, language: ConciergeLanguage): ConciergeCard[
 const words = (text: string) =>
   ` ${text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()} `
 
-/** Verified craftsmen of the category with something in their profile: the same place first, then by rating. */
+/** Verified craftsmen of the category: the same place first, then by rating. */
 async function providersCard(category: ServiceCategory, location: string, language: ConciergeLanguage): Promise<ConciergeCard[]> {
   const place = words(location)
   const providers = (await listVerifiedObrtniki({ kategorija: category.slug, limit: 100 }))
-    .filter((master) => master.is_verified && (master.description?.trim() || master.tagline?.trim() || master.total_reviews > 0))
+    .filter((master) => master.is_verified)
     .map((master) => {
       const city = master.profiles.location_city?.trim() || null
       return {

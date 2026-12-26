@@ -15,6 +15,8 @@ const stateSchema = z.object({
   slots: ConciergeSlotsSchema.catch({}).default({}),
   /** Detail that the last reply asked for */
   asked: z.enum(CONCIERGE_SLOTS).nullable().catch(null).default(null),
+  /** Category for which the reply already said that there are not enough craftsmen */
+  warned: z.string().nullable().catch(null).default(null),
   language: z.enum(SUPPORTED_CONCIERGE_LANGUAGES as [ConciergeLanguage, ...ConciergeLanguage[]]).optional().catch(undefined),
   last_intent: z.string().nullable().catch(null).default(null),
   turn_count: z.number().int().catch(0).default(0),
