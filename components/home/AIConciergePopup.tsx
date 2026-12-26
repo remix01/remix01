@@ -4,14 +4,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Bot, Globe, Mic, MicOff, Paperclip, Square, Volume2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { ConciergeCards } from '@/components/home/ConciergeCards'
+import { missingDetails } from '@/lib/concierge/slot-names'
 import { cn } from '@/lib/utils'
-import { openInquiryForm } from '@/lib/inquiry-form'
+import { openInquiryForm, type InquiryValues } from '@/lib/inquiry-form'
 import { useSpeechToText } from '@/hooks/useSpeechToText'
 import { useTextToSpeech } from '@/hooks/useTextToSpeech'
 import { useLanguage } from '@/hooks/useLanguage'
 import { generateFilePath, uploadFile, validateFile } from '@/lib/storage'
 import type { ConciergeLanguage } from '@/lib/ai/concierge-types'
-import type { ConciergeAction, ConciergeReply } from '@/lib/ai/structured-output'
+import type { ConciergeAction, ConciergeCard, ConciergeReply } from '@/lib/ai/structured-output'
 
 // Set NEXT_PUBLIC_CONCIERGE_V1=false and redeploy to return to /api/ai/concierge.
 const USE_V1 = process.env.NEXT_PUBLIC_CONCIERGE_V1 !== 'false'
@@ -41,6 +43,7 @@ const I18N: Record<WidgetLanguage, Record<string, string>> = {
     browse: 'Poglej mojstre',
     uploading: 'Nalagam datoteko...',
     thinking: 'Pripravljam odgovor...',
+    missing: 'Manjka:',
     tipsLabel: 'Namig:',
     tipsText: 'Dodajte lokacijo, okvirni proračun in nujnost za bolj natančen odgovor.',
     aiReplyTitle: 'AI odgovor',
@@ -71,6 +74,7 @@ const I18N: Record<WidgetLanguage, Record<string, string>> = {
     browse: 'Browse professionals',
     uploading: 'Uploading file...',
     thinking: 'Preparing response...',
+    missing: 'Missing:',
     tipsLabel: 'Tip:',
     tipsText: 'Include location, rough budget, and urgency for a more accurate answer.',
     aiReplyTitle: 'AI response',
@@ -86,6 +90,8 @@ const I18N: Record<WidgetLanguage, Record<string, string>> = {
   },
 }
 
+type ShownReply = Pick<ConciergeReply, 'reply' | 'actions'> & Partial<Pick<ConciergeReply, 'cards'>>
+
 export function AIConciergePopup() {
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
@@ -94,6 +100,7 @@ export function AIConciergePopup() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [assistantReply, setAssistantReply] = useState<string | null>(null)
   const [replyActions, setReplyActions] = useState<ConciergeAction[]>([])
+  const [replyCards, setReplyCards] = useState<ConciergeCard[]>([])
   const [askedQuestion, setAskedQuestion] = useState('')
   const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null)
   const [attachmentPreview, setAttachmentPreview] = useState<string | null>(null)
@@ -284,6 +291,12 @@ export function AIConciergePopup() {
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
+  const showReply = (answer: ShownReply) => {
+    setAssistantReply(answer.reply || null)
+    setReplyActions(answer.actions)
+    setReplyCards(answer.cards ?? [])
+  }
+
   const submitInquiry = async () => {
     const query = input.trim()
     if (!query || isSubmitting) return
@@ -311,7 +324,7 @@ export function AIConciergePopup() {
 
       const data = await response.json().catch(() => ({}))
       // A reached limit also comes with a reply and its buttons.
-      const answer: Pick<ConciergeReply, 'reply' | 'actions'> | undefined = USE_V1
+      const answer: ShownReply | undefined = USE_V1
         ? data.data
         : response.ok
           ? {
@@ -329,8 +342,7 @@ export function AIConciergePopup() {
         return
       }
 
-      setAssistantReply(answer.reply || null)
-      setReplyActions(answer.actions)
+      showReply(answer)
       setAskedQuestion(query)
       setStatusMessage(null)
       setInput('')
@@ -342,11 +354,35 @@ export function AIConciergePopup() {
     }
   }
 
-  // The assistant does not remember earlier questions, so the question is kept with the addition.
-  const addToQuestion = (text: string) => {
-    setInput(`${input.trim() || askedQuestion} ${text} `.slice(0, MAX_QUESTION))
+  // Only /api/v1/concierge offers chips. The current reply stays until the new one arrives.
+  const fillSlot = async (name: string, value: string) => {
+    if (isSubmitting) return
+    setErrorMessage(null)
+    setIsSubmitting(true)
+    try {
+      const response = await fetch('/api/v1/concierge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slot: { name, value }, language }),
+      })
+      const { data } = await response.json()
+      if (!data) throw new Error('Slot failed')
+      showReply(data)
+    } catch {
+      setErrorMessage(t.genericError)
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  // The session remembers details of a job. Other additions have to repeat the question.
+  const addToQuestion = (text: string, isDetail: boolean) => {
+    const start = isDetail ? input.trim() : input.trim() || askedQuestion
+    setInput(`${start} ${text} `.trimStart().slice(0, MAX_QUESTION))
     inputRef.current?.focus()
   }
+
+  const missing = missingDetails(replyActions, activeLanguage)
 
   const renderAction = (action: ConciergeAction, index: number) => {
     const href = action.type === 'browse_providers' ? '/mojstri' : action.type === 'contact_human' ? '/contact' : null
@@ -355,6 +391,20 @@ export function AIConciergePopup() {
       className: cn('h-auto min-h-11 max-w-full whitespace-normal text-left', index > 0 && 'bg-white'),
     }
     const key = `${action.type}:${action.label}`
+
+    if (action.type === 'fill_slot') {
+      return (
+        <button
+          key={key}
+          type="button"
+          disabled={isSubmitting}
+          className="min-h-11 max-w-full rounded-full border border-emerald-300 bg-white px-4 text-left text-sm font-medium text-emerald-700 disabled:opacity-50"
+          onClick={() => void fillSlot(action.slot, action.value)}
+        >
+          {action.label}
+        </button>
+      )
+    }
 
     if (href) {
       return (
@@ -370,11 +420,12 @@ export function AIConciergePopup() {
         {...props}
         onClick={() => {
           if (action.type === 'ask_more') {
-            addToQuestion(String(action.payload?.text ?? action.label))
+            addToQuestion(String(action.payload?.text ?? action.label), Boolean(action.payload?.slot))
             return
           }
           setOpen(false)
-          openInquiryForm(action.type === 'submit_inquiry' ? askedQuestion : '')
+          const { description, category, location } = (action.payload ?? {}) as InquiryValues
+          openInquiryForm(action.type === 'submit_inquiry' ? { category, location, description: description || askedQuestion } : {})
         }}
       >
         {action.label}
@@ -571,6 +622,12 @@ export function AIConciergePopup() {
                 )}
               </div>
               <p className="whitespace-pre-wrap text-sm text-emerald-900">{assistantReply}</p>
+              <ConciergeCards cards={replyCards} language={activeLanguage} />
+              {missing.length > 0 && (
+                <p className="mt-3 text-xs text-emerald-800">
+                  <span className="font-medium">{t.missing}</span> {missing.join(', ')}
+                </p>
+              )}
               <div className="mt-3 flex flex-wrap gap-2">
                 {replyActions.map(renderAction)}
               </div>
