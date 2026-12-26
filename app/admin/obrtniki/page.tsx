@@ -19,6 +19,7 @@ const statusConfig: Record<string, { label: string; icon: React.ReactNode; color
     icon: <Clock className="h-4 w-4 text-yellow-500" />,
     color: 'bg-yellow-100 text-yellow-800',
   },
+  NEAKTIVEN: { label: 'Nerazpoložljiv', icon: null, color: 'bg-muted text-muted-foreground' },
   SUSPENDIRAN: {
     label: 'Suspendiran',
     icon: <XCircle className="h-4 w-4 text-red-500" />,
@@ -70,6 +71,7 @@ export default async function ObrtnikiPage({ searchParams }: PageProps) {
           { value: '', label: 'Vsi' },
           { value: 'PENDING', label: 'Čakajoči' },
           { value: 'AKTIVEN', label: 'Verificirani' },
+          { value: 'NEAKTIVEN', label: 'Nerazpoložljivi' },
           { value: 'SUSPENDIRAN', label: 'Suspendirani' },
         ].map((tab) => (
           <Link

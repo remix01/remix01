@@ -3,6 +3,7 @@
 import { supabaseAdmin, logAction } from '@/lib/supabase-admin'
 import { revalidatePath } from 'next/cache'
 import type { Stranka, Partner, AdminStats, ChartData } from '@/types/admin'
+import { offerStatus, offerStatuses } from '@/lib/state/ponudbe-status'
 import { requireAdmin } from '@/lib/admin-auth'
 import { transitionOnboardingState } from '@/lib/onboarding/state-machine'
 import { canonicalWriteGateway } from '@/lib/services/canonicalWriteGateway'
@@ -131,20 +132,22 @@ export async function getPartnerji(
 
   let query = supabaseAdmin
     .from('obrtnik_profiles')
-    .select('*', { count: 'exact' })
+    .select('*, account:profiles!inner(is_suspended)', { count: 'exact' })
 
+  if (statusFilter) query = query.eq('account.is_suspended', statusFilter === 'SUSPENDIRAN')
   if (statusFilter === 'PENDING') {
     query = query.eq('is_verified', false).eq('verification_status', 'pending')
   } else if (statusFilter === 'AKTIVEN') {
     query = query.eq('is_verified', true).eq('is_available', true)
-  } else if (statusFilter === 'SUSPENDIRAN') {
+  } else if (statusFilter === 'NEAKTIVEN') {
     query = query.eq('is_verified', true).eq('is_available', false)
   }
 
-  const { data: obrtniki, count: total } = await query
+  const { data: obrtniki, count: total, error: queryError } = await query
     .order(sortBy === 'createdAt' ? 'created_at' : 'avg_rating', { ascending: sortBy !== 'createdAt' })
     .range(skip, skip + pageSize - 1)
 
+  if (queryError) throw queryError
   const ids = (obrtniki || []).map((o: any) => o.id)
 
   // Fetch email/phone from profiles (obrtnik_profiles has no email column)
@@ -185,11 +188,7 @@ export async function getPartnerji(
     telefon: profileMap[profile.id]?.phone || undefined,
     subscriptionTier: profile.subscription_tier,
     createdAt: new Date(profile.created_at),
-    status: profile.is_verified && !profile.is_available
-      ? 'SUSPENDIRAN'
-      : profile.is_verified
-        ? 'AKTIVEN'
-        : 'PENDING',
+    status: partnerStatus(profile, profile.account?.is_suspended),
     ocena: profile.avg_rating || 0,
     steviloPrevozov: 0,
   }))
@@ -320,13 +319,22 @@ export async function zavrniPartnerja(id: string, razlog: string): Promise<{ suc
   }
 }
 
+function partnerStatus(profile: {is_verified: boolean | null; is_available: boolean | null; verification_status?: string | null}, suspended?: boolean): Partner['status'] {
+  if (suspended) return 'SUSPENDIRAN'
+  if (!profile.is_verified) return profile.verification_status === 'rejected' ? 'ZAVRNJEN' : 'PENDING'
+  return profile.is_available ? 'AKTIVEN' : 'NEAKTIVEN'
+}
+
+async function setSuspended(id: string, suspended: boolean, razlog?: string) {
+  const admin = await requireAdmin(['super_admin', 'support'], 'status')
+  const { data, error } = await supabaseAdmin.from('profiles').update({ is_suspended: suspended })
+    .eq('id', id).eq('role', 'obrtnik').select('id').single()
+  if (error || !data) throw error ?? new Error('Obrtnik ni najden.')
+  await logAction(admin.userId, suspended ? 'PROVIDER_SUSPENDED' : 'PROVIDER_REACTIVATED', 'profiles', id, undefined, { is_suspended: suspended, razlog })
+}
+
 export async function suspendiranjPartnerja(id: string, razlog?: string) {
-  await requireAdmin(['super_admin', 'support'], 'status')
-  const { error } = await supabaseAdmin
-    .from('obrtnik_profiles')
-    .update({ is_available: false })
-    .eq('id', id)
-  if (error) throw error
+  await setSuspended(id, true, razlog)
   revalidatePath('/admin/partnerji')
 }
 
@@ -359,7 +367,7 @@ export async function getPartner(id: string): Promise<Partner | null> {
   await ensureAdminAccess()
   const [{ data: profile }, { data: profileData }, { data: categoryLink }] = await Promise.all([
     supabaseAdmin.from('obrtnik_profiles').select('*').eq('id', id).single(),
-    supabaseAdmin.from('profiles').select('email, phone').eq('id', id).maybeSingle(),
+    supabaseAdmin.from('profiles').select('email, phone, is_suspended').eq('id', id).maybeSingle(),
     supabaseAdmin
       .from('obrtnik_categories')
       .select('categories(name)')
@@ -383,7 +391,7 @@ export async function getPartner(id: string): Promise<Partner | null> {
     telefon: profileData?.phone || undefined,
     subscriptionTier: profile.subscription_tier,
     createdAt: new Date(profile.created_at),
-    status: profile.is_verified ? 'AKTIVEN' : 'PENDING',
+    status: partnerStatus(profile, profileData?.is_suspended),
     ocena: profile.avg_rating || 0,
     steviloPrevozov: 0,
   }
@@ -464,7 +472,7 @@ export async function getAdminOffers(
     .select('id, status, created_at, povprasevanje_id, obrtnik_id, price_estimate, message', { count: 'exact' })
 
   if (statusFilter !== 'vse') {
-    query = query.eq('status', statusFilter)
+    query = query.in('status', offerStatuses(statusFilter))
   }
 
   if (search) {
@@ -504,7 +512,7 @@ export async function getAdminOffers(
 
       return {
         id: row.id,
-        status: row.status || '—',
+        status: offerStatus(row.status || '—'),
         created_at: row.created_at,
         amount,
         message: row.message || '',
@@ -742,8 +750,7 @@ export async function updatePovprasevanjeAdmin(
 
 export async function reaktivirajPartnerja(id: string): Promise<{ success: boolean; error?: string }> {
   try {
-    await requireAdmin(['super_admin', 'support'], 'status')
-    await canonicalWriteGateway.updateProviderProfile(id, { is_available: true }, 'admin.reaktivirajPartnerja')
+    await setSuspended(id, false)
     revalidatePath(`/admin/partnerji/${id}`)
     revalidatePath('/admin/partnerji')
     return { success: true }

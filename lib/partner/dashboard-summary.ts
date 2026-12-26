@@ -1,3 +1,4 @@
+import { offerStatus } from '@/lib/state/ponudbe-status'
 import { createClient } from '@/lib/supabase/client'
 import type { DashboardFilters } from '@/lib/dashboard/filters'
 import { serializeDashboardFilters } from '@/lib/dashboard/filters'
@@ -31,7 +32,9 @@ async function fetchPartnerDashboardSummary({ userId, filters }: { userId: strin
     supabase.from('ocene').select('rating').eq('obrtnik_id', userId),
   ])
 
-  const offers = offersRes.data ?? []
+  for (const result of [offersRes, categoriesRes, avgRatingRes]) if (result.error) throw result.error
+  const from = filters.dateRange === 'custom' ? null : Date.now() - parseInt(filters.dateRange) * 86400000
+  const offers = (offersRes.data ?? []).filter(o => from === null || new Date(o.created_at).getTime() >= from).map(o => ({...o, status: offerStatus(o.status)}))
   const activeOffers = offers.filter((o) => o.status === 'poslana').length
   const acceptedOffers = offers.filter((o) => o.status === 'sprejeta').length
 

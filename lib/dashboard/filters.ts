@@ -27,9 +27,10 @@ export function normalizeDashboardStatus(status?: string | null): CanonicalLeadS
   if (!status) return undefined
   const trimmed = status.trim().toLowerCase()
   if (!trimmed) return undefined
+  if (trimmed === 'unknown') return undefined
   if (isCanonicalLeadStatus(trimmed)) return trimmed
   const mapped = toCanonicalLeadStatus(trimmed)
-  return mapped === 'new' && trimmed !== 'new' ? undefined : mapped
+  return mapped === 'unknown' ? undefined : mapped
 }
 
 export function parseDashboardFilters(input: DashboardFilterInput): DashboardFilters {

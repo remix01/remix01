@@ -115,3 +115,18 @@ describe('matchPartnersForRequest', () => {
     expect(db.writes).toHaveLength(before)
   })
 })
+
+test('suspension excludes an otherwise eligible provider', async () => {
+  const result = await setup({location_city:'Kranj'},[
+    craftsman('ready','Kranj',ELEKTRIKA),
+    craftsman('paused','Kranj',ELEKTRIKA,{profile:{location_city:'Kranj',is_suspended:true}}),
+  ])
+  expect(result.matches.map(m=>m.partnerId)).toEqual(['ready'])
+})
+
+it('does not replace the stored inquiry category with a client override', async () => {
+  db = fakeSupabase({ povprasevanja: [{id:'req',title:'Synthetic',category_id:ELEKTRIKA,location_city:'Ljubljana',lat:null,lng:null}], obrtnik_profiles:[craftsman('wrong-category','Ljubljana',KERAMIKA)] })
+  const result = await matchPartnersForRequest({requestId:'req',categoryId:KERAMIKA})
+  expect(result.matches).toEqual([])
+  expect(result.error).toBeTruthy()
+})

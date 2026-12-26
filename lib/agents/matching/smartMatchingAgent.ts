@@ -28,7 +28,8 @@ import { isFeatureEnabled } from '@/lib/features/agentFlags'
 import { distanceKm as kmBetween, locateCity, normalizeCity, toCoordinates, type Coordinates } from '@/lib/geo/slovenia'
 import { geocodeLocation } from '@/lib/google/geocoding'
 
-export const MAX_HARD_RADIUS_KM = 75   // never send leads beyond 75km
+export { MAX_MATCHING_RADIUS_KM as MAX_HARD_RADIUS_KM } from '@/lib/types/service-areas'
+import { MAX_MATCHING_RADIUS_KM as MAX_HARD_RADIUS_KM } from '@/lib/types/service-areas'
 export const MAX_MATCHES = 5            // top N to notify
 export const LEAD_SLA_HOURS = 4        // hours contractor has to respond
 const MIN_MATCHES_BEFORE_FALLBACK = 3
@@ -287,7 +288,7 @@ async function rankCraftsmen(input: RankInput) {
       daily_leads_today,
       daily_leads_reset_at,
       last_lead_assigned_at,
-      profile:profiles(location_city, subscription_tier),
+      profile:profiles(location_city, subscription_tier, is_suspended),
       service_areas(city, radius_km, lat, lng, is_active),
       obrtnik_categories!obrtnik_id(category_id)
     `)
@@ -314,7 +315,7 @@ async function rankCraftsmen(input: RankInput) {
   }
 
   // 4. Transform
-  const partners: PartnerCandidate[] = rawPartners.map((p: any) => ({
+  const partners: PartnerCandidate[] = rawPartners.filter((p: any) => p.profile && p.profile.is_suspended !== true).map((p: any) => ({
     id: p.id as string,
     business_name: (p.business_name as string) || 'Obrtnik',
     city: homeCity(p),
@@ -518,7 +519,8 @@ export async function matchPartnersForRequest(input: MatchingInput) {
 
     if (povError || !pov) throw new Error('Povpraševanje ni bilo mogoče naložiti')
 
-    const categoryId = input.categoryId || pov.category_id
+    if (input.categoryId && input.categoryId !== pov.category_id) throw new Error('Kategorija ne ustreza shranjenemu povpraševanju')
+    const categoryId = pov.category_id
     if (!categoryId) {
       console.warn(JSON.stringify({ level: 'warn', event: 'matching_no_category', requestId: input.requestId }))
       return { matches: [], matchingId: null, error: 'Povpraševanje nima izbrane kategorije' }

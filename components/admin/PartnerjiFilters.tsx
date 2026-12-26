@@ -39,6 +39,7 @@ export function PartnerjiFilters({ defaultSearch, defaultStatus }: PartnerjiFilt
         <option value="">Vsi statusi</option>
         <option value="PENDING">Čakajo verifikacijo</option>
         <option value="AKTIVEN">Aktivni</option>
+        <option value="NEAKTIVEN">Nerazpoložljivi</option>
         <option value="SUSPENDIRAN">Suspendirani</option>
       </select>
     </div>

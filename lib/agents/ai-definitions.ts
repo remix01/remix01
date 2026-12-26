@@ -17,7 +17,7 @@ const FALLBACK_DEFINITIONS: Record<string, Partial<AgentDefinition>> = {
 Pomagaš strankam najti prave mojstre za njihova dela.
 Odgovarjaš kratko in jasno v slovenščini.
 Ko stranka opiše problem, vprašaj: kje se nahaja, kako nujno je, ali ima proračun.
-Nato jim ponudi da oddajo povpraševanje na /narocnik/novo-povprasevanje`,
+Nato jim ponudi da oddajo povpraševanje na /novo-povprasevanje`,
     model_preference: 'auto',
     required_tier: null,
   },

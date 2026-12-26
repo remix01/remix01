@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { offerStatus } from '@/lib/state/ponudbe-status'
+import { use, useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Card } from '@/components/ui/card'
@@ -10,12 +11,12 @@ import { Label } from '@/components/ui/label'
 import Link from 'next/link'
 
 interface Props {
-  params: { ponudbaId: string }
+  params: Promise<{ ponudbaId: string }>
 }
 
 export default function OcenaPage({ params }: Props) {
   const router = useRouter()
-  const ponudbaId = params.ponudbaId
+  const ponudbaId = use(params).ponudbaId
 
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
@@ -67,14 +68,14 @@ export default function OcenaPage({ params }: Props) {
         }
 
         // Security check - verify this is the naročnik who created the povprasevanje
-        const povprasevanjeNarocnikId = (ponudba.narocnik_id as any)?.[0]?.narocnik_id
-        const povprasevanjeStatus = (ponudba.narocnik_id as any)?.[0]?.status
+        const povprasevanjeNarocnikId = (ponudba.narocnik_id as any)?.narocnik_id
+        const povprasevanjeStatus = (ponudba.narocnik_id as any)?.status
         if (povprasevanjeNarocnikId !== user.id) {
           setError('Nimate dostopa do te ocene')
           setLoading(false)
           return
         }
-        if (povprasevanjeStatus !== 'zakljuceno') {
+        if (povprasevanjeStatus !== 'zakljuceno' || offerStatus(ponudba.status) !== 'sprejeta') {
           setError('Oceno lahko oddate šele po zaključku dela.')
           setLoading(false)
           return
@@ -125,22 +126,22 @@ export default function OcenaPage({ params }: Props) {
       }
 
       // Create ocena with all fields
-      const { error: createError } = await supabase
-        .from('ocene')
-        .insert({
+      const response = await fetch('/api/reviews/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
           ponudba_id: ponudbaId,
-          narocnik_id: user.id,
           obrtnik_id: ponudba.obrtnik_id,
           rating,
           quality_rating: qualityRating || null,
           punctuality_rating: punctualityRating || null,
           price_rating: priceRating || null,
           comment: comment || null,
-          is_public: true,
-        })
+        }),
+      })
 
-      if (createError) {
-        if (createError.code === '23505') {
+      if (!response.ok) {
+        if (response.status === 409) {
           setError('Ocena že obstaja za to ponudbo')
         } else {
           setError('Napaka pri oddaji ocene. Poskusite znova.')

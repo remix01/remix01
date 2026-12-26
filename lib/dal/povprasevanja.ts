@@ -165,7 +165,7 @@ export async function getNarocnikPovprasevanja(narocnikId: string, filters?: {
   if (filters?.dateRange && filters.dateRange !== "custom") {
     const days = filters.dateRange === "30d" ? 30 : filters.dateRange === "90d" ? 90 : 7
     const from = new Date()
-    from.setDate(from.getDate() - (days - 1))
+    from.setDate(from.getDate() - (days))
     query = query.gte('created_at', from.toISOString())
   }
 
@@ -177,7 +177,7 @@ export async function getNarocnikPovprasevanja(narocnikId: string, filters?: {
 
   if (error) {
     console.error('[v0] Error fetching narocnik povprasevanja:', error)
-    return []
+    throw error
   }
 
   const results = data.map((item: any) => mapInquiryStatus({

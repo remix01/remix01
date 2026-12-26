@@ -4,7 +4,7 @@ import { CRAFTSMAN_PUBLIC_COLUMNS, CRAFTSMAN_CONTACT_PROFILE_COLUMNS } from '@/l
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { sendNotification } from '@/lib/notifications'
 import { enqueue } from '@/lib/jobs/queue'
-import { assertPonudbaTransition } from '@/lib/state/ponudbe-status'
+import { offerStatus, assertPonudbaTransition } from '@/lib/state/ponudbe-status'
 import { assertPovprasevanjeTransition } from '@/lib/state/povprasevanja-status'
 import type { 
   Ponudba, 
@@ -76,7 +76,7 @@ export async function getPonudbeForPovprasevanje(povprasevanjeId: string): Promi
     return []
   }
 
-  return data as unknown as Ponudba[]
+  return data.map(row => ({ ...row, status: offerStatus(row.status) })) as unknown as Ponudba[]
 }
 
 /**
@@ -109,7 +109,7 @@ export async function getObrtnikPonudbe(obrtnikId: string, limit?: number): Prom
     return []
   }
 
-  return data as unknown as Ponudba[]
+  return data.map(row => ({ ...row, status: offerStatus(row.status) })) as unknown as Ponudba[]
 }
 
 /**
@@ -145,7 +145,7 @@ export async function createPonudba(ponudba: PonudbaInsert): Promise<Ponudba | n
       type: 'nova_ponudba',
       title: 'Nova ponudba prejeta',
       message: `${result.obrtnik.profile.full_name} je poslal ponudbo za vaše povpraševanje.`,
-      link: `/narocnik/povprasevanja/${result.povprasevanje.id}`,
+      link: `/povprasevanja/${result.povprasevanje.id}`,
       metadata: { ponudbaId: result.id, obrtknikId: result.obrtnik_id }
     }).catch((err: any) => {
       console.error('[v0] Error sending notification:', err)
@@ -172,7 +172,7 @@ export async function createPonudba(ponudba: PonudbaInsert): Promise<Ponudba | n
         craftsman_name: craftsmanName,
         price: result.price_estimate ? `€${result.price_estimate}` : 'Po dogovoru',
         message: result.message || '',
-        link: `${baseUrl}/narocnik/povprasevanja/${result.povprasevanje.id}`,
+        link: `${baseUrl}/povprasevanja/${result.povprasevanje.id}`,
       }
       enqueue('sendEmail', emailPayload).catch((err: any) => console.error('[EMAIL] offer notify enqueue failed', err))
       enqueue('sendEmail', { ...emailPayload, customData: { reminder: '24h' } }, { delay: 24 * 60 * 60 }).catch((err: any) => console.error('[EMAIL] offer reminder 24h enqueue failed', err))

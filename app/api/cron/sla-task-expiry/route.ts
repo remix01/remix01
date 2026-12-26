@@ -140,7 +140,7 @@ async function _handler(req: NextRequest) {
               type: 'rok_izteka',
               title: 'Povpraševanje je poteklo',
               message: 'Vaše povpraševanje je poteklo brez izbire ponudnika. Ustvarite novo.',
-              link: '/narocnik/novo-povprasevanje',
+              link: '/novo-povprasevanje',
               metadata: { taskId: task.id },
             }).catch((err: any) => console.error('[v0] rok_izteka notification error:', err))
           }

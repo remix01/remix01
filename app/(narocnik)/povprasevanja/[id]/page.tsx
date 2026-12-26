@@ -67,6 +67,11 @@ export default async function PovprasevanjeDetailPage({ params }: Props) {
   }
 
   const statusLabels: Record<string, string> = {
+    v_izvedbi: 'V izvedbi',
+    sporno: 'Sporno',
+    ocenjeno: 'Ocenjeno',
+    arhivirano: 'Arhivirano',
+
     odprto: 'Odprto',
     dodeljeno: 'Poslano mojstru',
     v_teku: 'V teku',

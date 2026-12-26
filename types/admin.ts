@@ -19,7 +19,7 @@ export type Partner = {
   telefon?: string
   subscriptionTier?: string | null
   createdAt: Date
-  status: 'PENDING' | 'AKTIVEN' | 'SUSPENDIRAN' | 'ZAVRNJEN'
+  status: 'PENDING' | 'NEAKTIVEN' | 'AKTIVEN' | 'SUSPENDIRAN' | 'ZAVRNJEN'
   ocena: number
   steviloPrevozov: number
 }

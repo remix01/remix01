@@ -46,17 +46,21 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
   }
 
-  const allowed = ['vacation_mode', 'daily_lead_limit'] as const
-  const update: { vacation_mode?: boolean; daily_lead_limit?: number } = {}
+  const { data: account, error: accountError } = await createAdminClient().from('profiles').select('role,is_suspended').eq('id', userId).single()
+  if (accountError) return NextResponse.json({error:'Preverjanje dostopa ni uspelo'}, {status:500})
+  if (account?.role !== 'obrtnik' || account.is_suspended) return NextResponse.json({error:'Forbidden'}, {status:403})
+
+  const allowed = ['is_available', 'vacation_mode', 'daily_lead_limit'] as const
+  const update: { is_available?: boolean; vacation_mode?: boolean; daily_lead_limit?: number } = {}
 
   for (const key of allowed) {
     if (!(key in body)) continue
     const val = body[key]
-    if (key === 'vacation_mode') {
+    if (key === 'vacation_mode' || key === 'is_available') {
       if (typeof val !== 'boolean') {
         return NextResponse.json({ error: 'vacation_mode must be boolean' }, { status: 400 })
       }
-      update.vacation_mode = val
+      update[key] = val
     } else if (key === 'daily_lead_limit') {
       const n = Number(val)
       if (!Number.isInteger(n) || n < 0) {

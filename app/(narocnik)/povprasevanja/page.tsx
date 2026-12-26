@@ -1,3 +1,4 @@
+import { getLeadStatusLabelSl, toCanonicalLeadStatus } from '@/lib/lead-status'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
@@ -78,7 +79,7 @@ export default async function PovprasevanjaPage() {
       case 'expired':
         return 'Poteklo'
       default:
-        return status
+        return getLeadStatusLabelSl(toCanonicalLeadStatus(status))
     }
   }
 

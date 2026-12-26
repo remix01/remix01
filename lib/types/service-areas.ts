@@ -45,6 +45,9 @@ export const SERVICE_AREA_DEFAULTS = {
   is_active: true,
 } as const
 
+/** Existing matching hard limit; editing coverage must not promise a larger reach. */
+export const MAX_MATCHING_RADIUS_KM = 75
+
 // Transform DB row to display type
 export function toServiceAreaDisplay(row: ServiceAreaRow): ServiceAreaDisplay {
   return {

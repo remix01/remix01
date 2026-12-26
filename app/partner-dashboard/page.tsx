@@ -140,6 +140,7 @@ function PartnerDashboardInner() {
         userId: partner.id,
         filters: parseDashboardFilters(searchParams),
       })
+      setOffers(summary.offers as unknown as Offer[])
       setOpenRequestsCount(summary.relevantOpenRequests)
       setAvgRating(summary.avgRating ?? 0)
     }
@@ -195,7 +196,7 @@ function PartnerDashboardInner() {
               {/* Vacation mode toggle (Rec 7) */}
               <div className="flex items-center gap-2 px-3 py-2 rounded-lg border bg-background">
                 {vacationMode ? <Moon className="h-4 w-4 text-blue-500" /> : <Sun className="h-4 w-4 text-amber-500" />}
-                <span className="text-sm font-medium">{vacationMode ? 'Počitniški način' : 'Aktiven'}</span>
+                <span className="text-sm font-medium">{vacationMode ? 'Počitniški način' : partner?.is_available ? 'Razpoložljiv' : 'Nerazpoložljiv'}</span>
                 <Switch
                   checked={vacationMode}
                   onCheckedChange={toggleVacationMode}
