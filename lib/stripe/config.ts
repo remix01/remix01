@@ -51,7 +51,7 @@ export const STRIPE_PRODUCTS = {
     productId: process.env.STRIPE_CUSTOMER_PREMIUM_PRODUCT_ID || process.env.NEXT_PUBLIC_STRIPE_PRODUCT_ID_CUSTOMER_PREMIUM || '',
     priceId: process.env.STRIPE_CUSTOMER_PREMIUM_PRICE_ID || process.env.NEXT_PUBLIC_STRIPE_PRICE_ID_CUSTOMER_PREMIUM || '',
     name: 'LiftGo Customer Premium',
-    price: 9,
+    price: 20,
     commission: 0,
     features: [
       'Prioritetne ponudbe obrtnikov',

@@ -84,7 +84,7 @@ Tier-based AI limitacije:
 ### 7. **components/pricing-comparison.tsx** (Posodobljena datoteka)
 Komponenta za prikaz cenik na `/cenik` strani:
 - Tri naročnine za obrtnike (START, PRO, ELITE)
-- Dve naročnini za naročnike (FREE, PREMIUM €9/mesec)
+- Dve naročnini za naročnike (FREE, PREMIUM €20/mesec)
 - Primerjalna tabela za desktop
 - Kartice za mobilne naprave
 - Soft-limitna opozorila pri 80% limitov
