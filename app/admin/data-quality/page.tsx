@@ -22,15 +22,15 @@ async function getDataQualityStats() {
       .from('povprasevanja')
       .select('id, title, created_at, status')
       .lt('created_at', staleDate)
-      .neq('status', 'zakljuceno')
+      .not('status','in','(zakljuceno,ocenjeno,preklicano,arhivirano)')
       .limit(100),
     supabaseAdmin
       .from('obrtnik_profiles')
-      .select('id, business_name, logo_url')
-      .or('business_name.is.null,logo_url.is.null')
+      .select('id, business_name, location_city, obrtnik_categories(category_id)')
       .limit(100),
   ])
 
+  for (const result of [profiles,staleInquiries,incompleteCraftworkers]) if (result.error) throw result.error
   const emailMap: Record<string, any[]> = {}
   for (const p of profiles.data || []) {
     if (p.email) emailMap[p.email] = [...(emailMap[p.email] || []), p]
@@ -39,7 +39,7 @@ async function getDataQualityStats() {
 
   return {
     duplicateUsers,
-    incompleteCraftworkers: incompleteCraftworkers.data || [],
+    incompleteCraftworkers: (incompleteCraftworkers.data || []).filter(u=>!u.business_name||!u.location_city||!u.obrtnik_categories?.length),
     staleInquiries: staleInquiries.data || [],
   }
 }
@@ -101,14 +101,15 @@ export default async function DataQualityPage() {
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             {stats.incompleteCraftworkers.length === 0 ? (
-              <p className="text-muted-foreground">Ni nepopolnih.</p>
+              <p className="text-muted-foreground">V pregledanem vzorcu ni nepopolnih profilov.</p>
             ) : (
               stats.incompleteCraftworkers.slice(0, 10).map((u: any) => (
                 <div key={u.id} className="rounded border p-2">
                   <p className="font-medium">{u.business_name || u.id}</p>
                   <p className="text-xs text-muted-foreground">
                     {!u.business_name && 'Manjka ime podjetja. '}
-                    {!u.logo_url && 'Manjka logotip.'}
+                    {!u.location_city && 'Manjka lokacija. '}
+                    {!u.obrtnik_categories?.length && 'Manjka kategorija.'}
                   </p>
                 </div>
               ))

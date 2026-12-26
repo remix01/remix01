@@ -34,6 +34,7 @@ async function getAnalyticsData() {
       .gte('created_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()),
   ])
 
+  for(const result of [dailyResult,modelResult,topUsersResult,summaryResult])if(result.error)throw result.error
   return {
     rawLogs: dailyResult.data ?? [],
     modelLogs24h: modelResult.data ?? [],
