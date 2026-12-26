@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { use, useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Card } from '@/components/ui/card'
@@ -10,12 +10,12 @@ import { Label } from '@/components/ui/label'
 import Link from 'next/link'
 
 interface Props {
-  params: { ponudbaId: string }
+  params: Promise<{ ponudbaId: string }>
 }
 
 export default function OcenaPage({ params }: Props) {
   const router = useRouter()
-  const ponudbaId = params.ponudbaId
+  const { ponudbaId } = use(params)
 
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
@@ -50,7 +50,7 @@ export default function OcenaPage({ params }: Props) {
           .select(`
             id,
             status,
-            narocnik_id:povprasevanja(narocnik_id,status),
+            povprasevanje:povprasevanja(narocnik_id,status),
             obrtnik:obrtnik_profiles(
               id,
               business_name,
@@ -67,14 +67,14 @@ export default function OcenaPage({ params }: Props) {
         }
 
         // Security check - verify this is the naročnik who created the povprasevanje
-        const povprasevanjeNarocnikId = (ponudba.narocnik_id as any)?.[0]?.narocnik_id
-        const povprasevanjeStatus = (ponudba.narocnik_id as any)?.[0]?.status
-        if (povprasevanjeNarocnikId !== user.id) {
+        // An offer belongs to one povprasevanje, so this is an object and not a list
+        const povprasevanje = ponudba.povprasevanje
+        if (povprasevanje?.narocnik_id !== user.id) {
           setError('Nimate dostopa do te ocene')
           setLoading(false)
           return
         }
-        if (povprasevanjeStatus !== 'zakljuceno') {
+        if (povprasevanje.status !== 'zakljuceno') {
           setError('Oceno lahko oddate šele po zaključku dela.')
           setLoading(false)
           return
