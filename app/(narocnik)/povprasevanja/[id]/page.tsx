@@ -1,3 +1,5 @@
+import { stripeTestMode } from '@/lib/stripe/testMode'
+import { findEscrow } from '@/lib/services/escrowAccess'
 import { notFound, redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { getPovprasevanje } from '@/lib/dal/povprasevanja'
@@ -27,6 +29,29 @@ export default async function PovprasevanjeDetailPage({ params }: Props) {
   }
 
   const ponudbe = await getPonudbeForPovprasevanje(id)
+
+  const accepted = ponudbe.find(offer => offer.status === 'sprejeta')
+  let payment: 'checkout' | 'release' | 'waiting' | 'error' | null = null
+  let escrowId: string | null = null
+  if (accepted && stripeTestMode()) {
+    try {
+      const escrow = await findEscrow({ ponudbaId: accepted.id })
+      if (escrow && (escrow.user_id !== user.id || escrow.partner_id !== accepted.obrtnik_id ||
+          escrow.inquiry_id !== id || escrow.amount_total_cents !== Math.round(Number(accepted.price_estimate) * 100))) {
+        throw new Error('Escrow mismatch')
+      }
+      if (!escrow || ['cancelled', 'pending'].includes(escrow.status)) {
+        if (Number(accepted.price_estimate) >= 1) payment = 'checkout'
+      } else if (escrow.status === 'paid' && escrow.stripe_payment_intent_id && !escrow.stripe_transfer_id &&
+                 !escrow.stripe_refund_id && escrow.paid_at) {
+        escrowId = escrow.id
+        payment = escrow.stripe_release_status === 'release' ? 'waiting' : 'release'
+      }
+    } catch {
+      console.error('[inquiry] Escrow verification failed')
+      payment = 'error'
+    }
+  }
 
   const createdDate = new Date(povprasevanje.created_at).toLocaleDateString('sl-SI', {
     weekday: 'long',
@@ -65,6 +90,8 @@ export default async function PovprasevanjeDetailPage({ params }: Props) {
 
   return (
     <PovprasevanjeDetailClient
+      payment={payment}
+      escrowId={escrowId}
       povprasevanje={povprasevanje}
       ponudbe={ponudbe}
       id={id}

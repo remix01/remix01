@@ -38,6 +38,9 @@ export function withRateLimit(limiter: RateLimiter, handler: RouteHandler): Rout
       'X-RateLimit-Reset': new Date(result.resetAt).toISOString(),
     }
 
+    if (result.unavailable) {
+      return NextResponse.json({ error: 'Storitev trenutno ni dosegljiva.', code: 'RATE_LIMIT_UNAVAILABLE' }, { status: 503 })
+    }
     if (!result.allowed) {
       const retryAfter = Math.ceil((result.resetAt - Date.now()) / 1000)
 

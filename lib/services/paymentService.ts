@@ -1,3 +1,4 @@
+import { stripeTestMode } from '@/lib/stripe/testMode'
 /**
  * Payment Service - creates the escrow payment for an accepted offer.
  *
@@ -31,6 +32,7 @@ export const paymentService = {
    * reloaded page does not authorise the card twice.
    */
   async createPaymentIntent(userId: string, ponudbaId: string, userEmail: string): Promise<EscrowPayment> {
+    if (!stripeTestMode()) throw new ServiceError('Plačila niso omogočena.', 'FORBIDDEN', 403)
     const { data: ponudba, error } = await supabaseAdmin
       .from('ponudbe')
       .select('id, status, price_estimate, obrtnik_id, povprasevanje_id, povprasevanja:povprasevanje_id(id, narocnik_id, title)')
@@ -43,11 +45,11 @@ export const paymentService = {
     if (!ponudba || povprasevanje?.narocnik_id !== userId) {
       throw new ServiceError('Ponudba not found', 'NOT_FOUND', 404)
     }
-    if (ponudba.status !== 'sprejeta') {
+    if (!ponudba.obrtnik_id || ponudba.obrtnik_id === userId || ponudba.status !== 'sprejeta') {
       throw new ServiceError('Ponudba must be accepted first', 'VALIDATION', 400)
     }
     const amount = Math.round((ponudba.price_estimate ?? 0) * 100)
-    if (amount < 100) throw new ServiceError('Ponudba nima zneska za plačilo', 'VALIDATION', 400)
+    if (!Number.isSafeInteger(amount) || amount < 100) throw new ServiceError('Ponudba nima zneska za plačilo', 'VALIDATION', 400)
     if (!userEmail) throw new ServiceError('Manjka e-naslov plačnika', 'VALIDATION', 400)
 
     const { data: previous, error: previousError } = await supabaseAdmin
@@ -55,10 +57,17 @@ export const paymentService = {
       .select('*')
       .eq('ponudba_id', ponudbaId)
       .order('created_at', { ascending: false })
-    if (previousError) throw new ServiceError('Plačila ni bilo mogoče preveriti', 'DB_ERROR', 500)
+    if (previousError || !previous) throw new ServiceError('Plačila ni bilo mogoče preveriti', 'DB_ERROR', 500)
 
-    const open = previous?.find((e: any) => !['cancelled', 'refunded'].includes(e.status))
-    if (open) return existingPayment(open)
+    const open = previous.find(e => !['cancelled', 'refunded'].includes(e.status))
+    const reuse = (row: NonNullable<typeof open>) => {
+      if (row.user_id !== userId || row.partner_id !== ponudba.obrtnik_id || row.ponudba_id !== ponudbaId ||
+          row.inquiry_id !== ponudba.povprasevanje_id || row.amount_total_cents !== amount) {
+        throw new ServiceError('Plačilo se ne ujema s ponudbo.', 'CONFLICT', 409)
+      }
+      return existingPayment(row)
+    }
+    if (open) return reuse(open)
 
     const { data: craftsman, error: craftsmanError } = await supabaseAdmin
       .from('obrtnik_profiles')
@@ -85,7 +94,12 @@ export const paymentService = {
       },
       // Two parallel requests get the same PaymentIntent; a payment after a
       // cancelled one gets a new one
-    }, { idempotencyKey: `escrow-create:${ponudbaId}:${amount}:${previous?.length ?? 0}` })
+    }, { idempotencyKey: `escrow-create:${ponudbaId}:${amount}:${previous.length}` })
+
+    if (pi.livemode !== false || !pi.client_secret || pi.currency !== 'eur' || pi.amount !== amount ||
+        pi.metadata.ponudba_id !== ponudbaId || pi.status !== 'requires_payment_method') {
+      throw new ServiceError('Nepričakovano stanje plačila.', 'CONFLICT', 409)
+    }
 
     const { data: escrow, error: insertError } = await supabaseAdmin
       .from('escrow_transactions')
@@ -106,20 +120,17 @@ export const paymentService = {
       .select('id')
       .single()
 
-    if (insertError?.code === '23505') {
-      // The parallel request saved it first
-      const { data: winner } = await supabaseAdmin
+    if (insertError || !escrow) {
+      // A duplicate or lost response can mean a committed payment. Never
+      // cancel an intent another request may be about to confirm.
+      const { data: winner, error: lookupError } = await supabaseAdmin
         .from('escrow_transactions')
         .select('*')
         .eq('stripe_payment_intent_id', pi.id)
         .maybeSingle()
-      if (winner) return existingPayment(winner)
-    }
-    if (insertError || !escrow) {
-      // Without a local record nobody could release or refund it
-      await stripe.paymentIntents.cancel(pi.id).catch((err) =>
-        console.error('[paymentService] Unrecorded PaymentIntent not cancelled:', pi.id, err))
-      throw new ServiceError('Plačila ni bilo mogoče shraniti', 'DB_ERROR', 500)
+      if (winner && !lookupError) return reuse(winner)
+      console.error('[paymentService] Intent requires reconciliation', insertError?.code, lookupError?.code)
+      throw new ServiceError('Stanja plačila ni bilo mogoče potrditi.', 'DB_ERROR', 503)
     }
 
     await writeAuditLog({
@@ -158,6 +169,11 @@ async function existingPayment(escrow: any): Promise<EscrowPayment> {
     throw new ServiceError('Ta ponudba je že plačana', 'CONFLICT', 409)
   }
   const pi = await stripe.paymentIntents.retrieve(escrow.stripe_payment_intent_id)
+  if (pi.livemode !== false || pi.amount !== escrow.amount_total_cents || pi.currency !== 'eur' ||
+      pi.metadata.ponudba_id !== escrow.ponudba_id || !pi.client_secret ||
+      !['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(pi.status)) {
+    throw new ServiceError('Preverite obstoječe plačilo.', 'CONFLICT', 409)
+  }
   return {
     escrowId: escrow.id,
     paymentIntentId: pi.id,

@@ -27,7 +27,9 @@ export async function applyStripePaymentEvent(params: {
   const nextStatus = targetStatusForEvent(eventKind)
   const logCtx = stripeCorrelation(stripeEvent, escrow.id)
 
-  if (shouldSkipEventForCurrentStatus(currentStatus, nextStatus)) {
+  // A transfer event contains caller-supplied metadata. Only the approved
+  // settlement (or its recovery) can verify the destination and finalize it.
+  if (eventKind === 'transfer_created' || shouldSkipEventForCurrentStatus(currentStatus, nextStatus)) {
     console.info('[PAYMENT_STATE] Event skipped by state machine guard', { ...logCtx, currentStatus, nextStatus })
     return { applied: false, reason: 'state_guard_skip', paymentId: escrow.id, currentStatus }
   }

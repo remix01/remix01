@@ -19,10 +19,11 @@ export async function GET() {
     return ok(data)
   } catch (error) {
     if (error instanceof EarningsServiceError) {
+      console.error("[earnings]", error.code)
       return fail(error.code, error.message, error.status)
     }
 
-    console.error('Error in earnings API:', error)
+    console.error('[earnings] unexpected error', error instanceof Error ? error.name : 'unknown')
     return fail('INTERNAL_ERROR', 'Internal server error', 500)
   }
 }

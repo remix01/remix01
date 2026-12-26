@@ -27,8 +27,8 @@ export async function POST(request: NextRequest) {
   let event: Stripe.Event
   try {
     event = constructStripeEvent(rawBody, sig)
-  } catch (err) {
-    console.error('[WEBHOOK] Signature fail:', err)
+  } catch {
+    console.error('[WEBHOOK] Invalid signature')
     return fail('Neveljaven podpis')
   }
 

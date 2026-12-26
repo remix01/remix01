@@ -55,4 +55,4 @@ async function handler(request: NextRequest) {
   }
 }
 
-export const POST = withIdempotency(handler)
+export const POST = withIdempotency(handler, { lockOnly: true })

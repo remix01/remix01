@@ -1,4 +1,5 @@
 /** @jest-environment node */
+jest.mock('@/lib/stripe/testMode', () => ({ stripeTestMode: () => true }))
 import { fakeSupabase } from '../helpers/fakeSupabase'
 
 const mockDb: { current: any } = { current: null }
@@ -6,7 +7,7 @@ const mockDisputeInsert: { current: null | ((row: any) => any) } = { current: nu
 const mockStripe: any = {
   paymentIntents: { retrieve: jest.fn(), capture: jest.fn() },
   transfers: { list: jest.fn(), create: jest.fn() },
-  refunds: { create: jest.fn() },
+  refunds: { create: jest.fn(), retrieve: jest.fn() },
   accounts: { retrieve: jest.fn() },
 }
 
@@ -69,9 +70,12 @@ beforeEach(() => {
   jest.spyOn(console, 'info').mockImplementation(() => {})
   mockDisputeInsert.current = null
   setup()
-  mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', status: 'requires_capture' })
-  mockStripe.paymentIntents.capture.mockResolvedValue({ id: 'pi_1', status: 'succeeded', latest_charge: 'ch_1' })
-  mockStripe.accounts.retrieve.mockResolvedValue({ id: 'acct_1', payouts_enabled: true })
+  mockStripe.charges = { retrieve: jest.fn().mockResolvedValue({
+    captured: true, amount_refunded: 0, amount_captured: 10000, currency: 'eur', payment_intent: 'pi_1', livemode: false,
+  }) }
+  mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', livemode: false, amount: 10000, currency: 'eur', amount_capturable: 10000, status: 'requires_capture' })
+  mockStripe.paymentIntents.capture.mockResolvedValue({ id: 'pi_1', livemode: false, status: 'succeeded', amount: 10000, amount_received: 10000, currency: 'eur', latest_charge: 'ch_1' })
+  mockStripe.accounts.retrieve.mockResolvedValue({ id: 'acct_1', payouts_enabled: true, details_submitted: true, charges_enabled: true, capabilities: { transfers: 'active' } })
   mockStripe.transfers.list.mockResolvedValue({ data: [] })
   mockStripe.transfers.create.mockResolvedValue({ id: 'tr_1' })
 })
@@ -156,6 +160,8 @@ describe('time alone never pays the craftsman', () => {
 
   it('still finishes a release that a person had confirmed', async () => {
     setup({ status: 'releasing', stripe_release_status: 'release' })
+    mockDb.current.tables.escrow_audit_log.push({ transaction_id: 'esc-1', action: 'release_approved',
+      new_state: { actor: 'customer', actor_id: 'customer-1', version: 0, intent: 'pi_1', partner: 'partner-1', amount: 10000, net: 9000 } })
     await cron()
     expect(mockStripe.transfers.create).toHaveBeenCalledTimes(1)
     expect(escrow().status).toBe('released')
@@ -166,4 +172,11 @@ describe('time alone never pays the craftsman', () => {
     expect(mockStripe.transfers.create).not.toHaveBeenCalled()
     expect(escrow().status).toBe('paid')
   })
+})
+
+it('a stale release claim alone cannot authorize recovery', async () => {
+  setup({ status: 'releasing', stripe_release_status: 'release' })
+  const { resumeSettlement } = await import('@/lib/services/escrowSettlement')
+  await expect(resumeSettlement('esc-1')).rejects.toThrow()
+  expect(mockStripe.transfers.create).not.toHaveBeenCalled()
 })

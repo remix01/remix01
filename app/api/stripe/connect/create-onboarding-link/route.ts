@@ -1,3 +1,4 @@
+import { stripeTestMode } from '@/lib/stripe/testMode'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { stripe } from '@/lib/stripe'
@@ -12,6 +13,7 @@ const requestSchema = z.object({
 })
 
 export async function POST(request: Request) {
+  if (!stripeTestMode()) return NextResponse.json({ error: 'Povezovanje Stripe ni omogočeno.' }, { status: 403 })
   try {
     const supabase = await createClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
@@ -66,7 +68,10 @@ export async function POST(request: Request) {
 
     const baseUrl = env.NEXT_PUBLIC_APP_URL
     const account = await stripe.accounts.retrieve(accountId)
-    const onboardingLinkType = account.details_submitted ? 'account_update' : 'account_onboarding'
+    if (account.id !== accountId || (account.metadata?.userId && account.metadata.userId !== user.id)) {
+      return NextResponse.json({ error: 'Account ID mismatch' }, { status: 403 })
+    }
+    const onboardingLinkType = 'account_onboarding'
 
     // Create account link
     const accountLink = await stripe.accountLinks.create({
@@ -82,7 +87,7 @@ export async function POST(request: Request) {
     })
 
   } catch (error) {
-    console.error('[create-onboarding-link] Error:', error)
+    console.error('[create-onboarding-link] Error:', error instanceof Error ? error.name : 'unknown')
     
     if (error instanceof z.ZodError) {
       return NextResponse.json(

@@ -3,6 +3,12 @@ export interface EarningsStatisticsDto {
   totalEarnings: number
   paidOrdersCount: number
   pendingPayouts: number
+  authorized: number
+  captured: number
+  held: number
+  commission: number
+  refunded: number
+  disputed: number
 }
 
 export interface EarningsPayoutDto {
@@ -16,6 +22,7 @@ export interface EarningsPayoutDto {
 export interface EarningsResponseDto {
   stripeAccountId: string | null
   stripeOnboardingComplete: boolean
+  onboardingEnabled: boolean
   subscriptionPlan: string
   statistics: EarningsStatisticsDto
   recentPayouts: EarningsPayoutDto[]

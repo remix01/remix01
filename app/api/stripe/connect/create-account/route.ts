@@ -1,3 +1,4 @@
+import { stripeTestMode } from '@/lib/stripe/testMode'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { stripe } from '@/lib/stripe'
@@ -6,10 +7,11 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { CANONICAL_TABLES, CANONICAL_PROVIDER_RELATIONSHIP } from '@/lib/db/schema-contract'
 
 const requestSchema = z.object({
-  email: z.string().email(),
+  email: z.string().email().optional(),
 })
 
 export async function POST(request: Request) {
+  if (!stripeTestMode()) return NextResponse.json({ error: 'Povezovanje Stripe ni omogočeno.' }, { status: 403 })
   try {
     const supabase = await createClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
@@ -62,13 +64,14 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json()
-    const validatedData = requestSchema.parse(body)
+    requestSchema.parse(body)
+    if (!user.email) return NextResponse.json({ error: 'Missing email' }, { status: 400 })
 
     // Create Stripe Express account
     const account = await stripe.accounts.create({
       type: 'express',
       country: 'SI',
-      email: validatedData.email,
+      email: user.email,
       capabilities: {
         transfers: { requested: true },
       },
@@ -77,7 +80,7 @@ export async function POST(request: Request) {
         userId: user.id,
         platform: 'LiftGO'
       }
-    })
+    }, { idempotencyKey: `connect-account:${user.id}` })
 
     // Save account ID to database
     const { error: updateError } = await supabaseAdmin
@@ -96,7 +99,7 @@ export async function POST(request: Request) {
     })
 
   } catch (error) {
-    console.error('[create-account] Error:', error)
+    console.error('[create-account] Error:', error instanceof Error ? error.name : 'unknown')
     
     if (error instanceof z.ZodError) {
       return NextResponse.json(

@@ -29,8 +29,9 @@ async function handler(request: NextRequest) {
     const party = escrow ? escrowParty(escrow, user) : null
     if (!isAdmin && party === null) return notFound('Plačilo ne obstaja.')
     if (!escrow) return notFound('Plačilo ne obstaja.')
-    if (!isAdmin && party !== 'customer') return forbidden('Plačilo lahko sprosti samo naročnik.')
+    if (party === 'partner' || (!isAdmin && party !== 'customer')) return forbidden('Plačilo lahko sprosti samo naročnik.')
 
+    if (body.ponudbaId && body.ponudbaId !== escrow.ponudba_id) return badRequest('Napačna ponudba.')
     if (escrow.status !== 'paid') {
       const reasons: Record<string, string> = {
         pending: 'Plačilo še ni opravljeno.',
@@ -79,9 +80,9 @@ async function handler(request: NextRequest) {
     })
   } catch (err) {
     if (err instanceof EscrowError) return failure(err.message, err.status)
-    console.error('[ESCROW RELEASE]', err)
+    console.error('[ESCROW RELEASE]', err instanceof Error ? err.name : 'unknown')
     return failure('Izplačila ni bilo mogoče potrditi. Stanje preverjamo; ne ponavljajte plačila.', 500)
   }
 }
 
-export const POST = withIdempotency(handler)
+export const POST = withIdempotency(handler, { lockOnly: true })
