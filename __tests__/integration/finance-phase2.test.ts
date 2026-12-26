@@ -30,7 +30,7 @@ jest.mock('@/lib/env', () => ({ isProduction: () => false, assertEnv: () => {}, 
 } }))
 jest.mock('@/lib/stripe/client', () => ({ stripe: {
   webhooks: { constructEvent: (...args: any[]) => (mockSDK.webhooks.constructEvent as any)(...args) },
-  accounts: { retrieve: async () => ({ id: 'acct_p', payouts_enabled: true, charges_enabled: true, details_submitted: true }) },
+  accounts: { retrieve: async () => ({ id: 'acct_p', payouts_enabled: true, charges_enabled: true, capabilities: { transfers: 'active' }, details_submitted: true }) },
   paymentIntents: { retrieve: async () => mockIntent, create: (...args: any[]) => mockCreate(...args) },
   charges: { retrieve: async () => ({ id: 'ch_test', payment_intent: 'pi_test', captured: true, amount_captured: 25000,
     currency: 'eur', amount_refunded: 0, livemode: false }) },

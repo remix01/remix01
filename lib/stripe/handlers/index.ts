@@ -52,9 +52,29 @@ async function handleChargeRefunded(event: Stripe.Event) {
   }
 
   let refundId: string | undefined
+  const confirmed = new Map<string, Stripe.Refund>()
   if (charge.refunded === true) {
-    const refunds = charge.refunds ?? await stripe.refunds.list({ charge: charge.id, limit: 100 })
-    refundId = refunds.data.find(r => r.status === 'succeeded' && r.amount === charge.amount && r.currency === charge.currency)?.id
+    let page = charge.refunds ?? await stripe.refunds.list({ charge: charge.id, limit: 100 })
+    for (let pages = 0; ; pages++) {
+      for (const refund of page.data) {
+        if (refund.status !== 'succeeded') continue
+        const chargeId = typeof refund.charge === 'string' ? refund.charge : refund.charge?.id
+        if (!refund.id || chargeId !== charge.id || refund.currency !== charge.currency ||
+            !Number.isSafeInteger(refund.amount) || refund.amount <= 0 || confirmed.has(refund.id)) {
+          throw new Error('[WEBHOOK] Refund references require reconciliation')
+        }
+        confirmed.set(refund.id, refund)
+      }
+      if (!page.has_more) break
+      const cursor = page.data.at(-1)?.id
+      if (!cursor || pages >= 9) throw new Error('[WEBHOOK] Refund pagination requires reconciliation')
+      page = await stripe.refunds.list({ charge: charge.id, limit: 100, starting_after: cursor })
+    }
+    const total = [...confirmed.values()].reduce((sum, refund) => sum + refund.amount, 0)
+    if (!Number.isSafeInteger(total) || total !== charge.amount || charge.amount_refunded !== total) {
+      throw new Error('[WEBHOOK] Full refund requires reconciliation')
+    }
+    refundId = confirmed.keys().next().value
     if (!refundId) throw new Error('[WEBHOOK] Full refund requires reconciliation')
   }
 
@@ -67,7 +87,7 @@ async function handleChargeRefunded(event: Stripe.Event) {
       stripe_charge_id: charge.id,
       ...(refundId ? { stripe_refund_id: refundId } : {}),
     },
-    metadata: { refundAmount: charge.amount_refunded },
+    metadata: { refundAmount: charge.amount_refunded, refundIds: [...confirmed.keys()] },
   })
 
   if (!applied && currentStatus === 'released') {

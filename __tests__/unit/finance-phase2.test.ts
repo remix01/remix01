@@ -73,7 +73,7 @@ it('totals all transfers in cents, shows ten and isolates the provider', async (
 })
 it('verifies Connect instead of hard-coding its state', async () => {
   mockDb.tables.obrtnik_profiles[0].stripe_account_id = 'acct_test'
-  mockStripe.accounts.retrieve.mockResolvedValue({ id: 'acct_test', payouts_enabled: true, charges_enabled: true, details_submitted: true })
+  mockStripe.accounts.retrieve.mockResolvedValue({ id: 'acct_test', payouts_enabled: true, charges_enabled: true, capabilities: { transfers: 'active' }, details_submitted: true })
   expect((await earnings()).stripeOnboardingComplete).toBe(true)
 })
 it('fails closed outside test mode', async () => {
@@ -158,4 +158,10 @@ it('checks totals beyond a full PostgREST page even when the display has ten row
   const result = await earnings()
   expect(result.statistics).toMatchObject({ paidOrdersCount: 501, held: 125250, totalEarnings: 0 })
   expect(result.recentPayouts).toEqual([])
+})
+
+it('reports transfer-only Connect readiness without requiring card charges',async()=>{
+ mockDb.tables.obrtnik_profiles[0].stripe_account_id='acct_test'
+ mockStripe.accounts.retrieve.mockResolvedValue({id:'acct_test',payouts_enabled:true,details_submitted:true,charges_enabled:false,capabilities:{transfers:'active'}})
+ expect((await earnings()).stripeOnboardingComplete).toBe(true)
 })
