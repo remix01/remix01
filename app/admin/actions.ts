@@ -327,8 +327,16 @@ function partnerStatus(profile: {is_verified: boolean | null; is_available: bool
 
 async function setSuspended(id: string, suspended: boolean, razlog?: string) {
   const admin = await requireAdmin(['super_admin', 'support'], 'status')
+  // Legacy providers can have an unset role; the canonical provider row is required.
+  const { data: provider, error: providerError } = await supabaseAdmin.from('obrtnik_profiles')
+    .select('id').eq('id', id).maybeSingle()
+  if (providerError) {
+    console.error('[Admin provider] Eligibility query failed', { code: providerError.code })
+    throw new Error('Preverjanje obrtnika ni uspelo.')
+  }
+  if (!provider) throw new Error('Obrtnik ni najden.')
   const { data, error } = await supabaseAdmin.from('profiles').update({ is_suspended: suspended })
-    .eq('id', id).eq('role', 'obrtnik').select('id').single()
+    .eq('id', id).or('role.eq.obrtnik,role.is.null').select('id').single()
   if (error || !data) throw error ?? new Error('Obrtnik ni najden.')
   await logAction(admin.userId, suspended ? 'PROVIDER_SUSPENDED' : 'PROVIDER_REACTIVATED', 'profiles', id, undefined, { is_suspended: suspended, razlog })
 }
