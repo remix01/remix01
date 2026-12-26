@@ -121,7 +121,7 @@ export const earningsService = {
     return {
       stripeAccountId: partner.stripe_account_id,
       stripeOnboardingComplete: !!account && account.id === partner.stripe_account_id &&
-        account.charges_enabled === true && account.details_submitted === true && account.payouts_enabled === true,
+        account.capabilities?.transfers === 'active' && account.details_submitted === true && account.payouts_enabled === true,
       onboardingEnabled: stripeTestMode(),
       subscriptionPlan: partner.subscription_tier || 'start',
       ...summarize(rows, logs),

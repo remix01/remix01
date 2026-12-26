@@ -51,7 +51,7 @@ beforeEach(() => {
   }) }
   mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', livemode: false, amount: 10000, currency: 'eur', amount_capturable: 10000, status: 'requires_capture' })
   mockStripe.paymentIntents.capture.mockResolvedValue({ id: 'pi_1', livemode: false, status: 'succeeded', amount: 10000, amount_received: 10000, currency: 'eur', latest_charge: 'ch_1' })
-  mockStripe.accounts.retrieve.mockResolvedValue({ id: 'acct_1', payouts_enabled: true, details_submitted: true, charges_enabled: true })
+  mockStripe.accounts.retrieve.mockResolvedValue({ id: 'acct_1', payouts_enabled: true, details_submitted: true, charges_enabled: true, capabilities: { transfers: 'active' } })
   mockStripe.transfers.list.mockResolvedValue({ data: [] })
   mockStripe.transfers.create.mockResolvedValue({ id: 'tr_1' })
   mockStripe.refunds.create.mockResolvedValue({ id: 're_1', status: 'succeeded' })
@@ -249,4 +249,72 @@ it('rejects a partial authorization before showing paid state', async () => {
   const intent = { id: 'pi_1', status: 'requires_capture' as const, amount: 10000, amount_capturable: 100, currency: 'eur' }
   await expect(syncEscrowWithPaymentIntent(intent, 'stripe')).rejects.toThrow()
   expect(escrow().status).toBe('pending')
+})
+
+function loseClaimResponseOnce(match: (payload: any) => boolean) {
+  const from = mockDb.current.client.from
+  let lost = false
+  mockDb.current.client.from = (table: string) => {
+    const query = from(table)
+    if (table !== 'escrow_transactions') return query
+    const update = query.update
+    query.update = (payload: any) => {
+      update(payload)
+      if (!lost && match(payload)) {
+        const single = query.maybeSingle
+        query.maybeSingle = async () => {
+          const result = await single()
+          if (!result.data) return result
+          lost = true
+          return {data:null,error:{code:'08006',message:'Synthetic response lost after commit'}}
+        }
+      }
+      return query
+    }
+    return query
+  }
+}
+
+it('recovers when the initial release claim commits but its response is lost', async () => {
+  loseClaimResponseOnce(payload => payload.status === 'releasing')
+  await expect(releaseEscrow('esc-1','paid',ctx)).rejects.toThrow()
+  expect(escrow()).toMatchObject({status:'releasing',lock_version:1})
+  await expect(resumeSettlement('esc-1')).resolves.toMatchObject({status:'released'})
+  expect(mockStripe.transfers.create).toHaveBeenCalledTimes(1)
+})
+
+it('recovers again when a recovery claim commits but its response is lost', async () => {
+  mockStripe.transfers.create.mockRejectedValueOnce(stripeError('StripeConnectionError'))
+  await expect(releaseEscrow('esc-1','paid',ctx)).rejects.toThrow()
+  loseClaimResponseOnce(payload => payload.lock_version === 2)
+  await expect(resumeSettlement('esc-1')).rejects.toThrow()
+  expect(escrow()).toMatchObject({status:'releasing',lock_version:2})
+  mockStripe.transfers.create.mockResolvedValue({id:'tr_recovered'})
+  await expect(resumeSettlement('esc-1')).resolves.toMatchObject({status:'released'})
+  expect(mockStripe.transfers.create).toHaveBeenCalledTimes(2)
+})
+
+it('an approval write failure cannot leave a claim without recoverable approval', async () => {
+  const from=mockDb.current.client.from
+  mockDb.current.client.from=(table:string)=>{
+    const query=from(table)
+    if(table==='escrow_audit_log')query.insert=async()=>({error:{code:'08006'}})
+    return query
+  }
+  await expect(releaseEscrow('esc-1','paid',ctx)).rejects.toMatchObject({status:503})
+  expect(escrow()).toMatchObject({status:'paid',lock_version:0})
+  expect(mockStripe.paymentIntents.capture).not.toHaveBeenCalled()
+  expect(mockStripe.transfers.create).not.toHaveBeenCalled()
+})
+
+it('pays an onboarded transfer-only account without card-charge capability', async () => {
+  mockStripe.accounts.retrieve.mockResolvedValue({id:'acct_1',payouts_enabled:true,details_submitted:true,charges_enabled:false,capabilities:{transfers:'active'}})
+  await expect(releaseEscrow('esc-1','paid',ctx)).resolves.toMatchObject({status:'released'})
+  expect(mockStripe.transfers.create).toHaveBeenCalledTimes(1)
+})
+
+it.each(['pending','inactive',undefined])('does not pay without verified active transfers capability: %s',async capability=>{
+ mockStripe.accounts.retrieve.mockResolvedValue({id:'acct_1',payouts_enabled:true,details_submitted:true,charges_enabled:true,capabilities:{transfers:capability}})
+ await expect(releaseEscrow('esc-1','paid',ctx)).resolves.toMatchObject({payoutPending:true,status:'paid'})
+ expect(mockStripe.transfers.create).not.toHaveBeenCalled()
 })

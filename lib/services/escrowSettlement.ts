@@ -100,7 +100,12 @@ async function settle(escrowId: string, op: Operation, from: 'paid' | 'disputed'
   if (escrow.status !== from) throw new EscrowError('Stanje plačila se je spremenilo.', 409)
   if (!escrow.stripe_payment_intent_id) throw new EscrowError('Transakcija nima Stripe plačila.', 409)
 
-  if (op === 'release') ctx = await releaseDecision(escrow, ctx)
+  if (op === 'release') {
+    ctx = await releaseDecision(escrow, ctx)
+    // Persist authorization for the target version before the CAS can commit.
+    // A lost claim response must never strand a version without its decision.
+    await recordDecision({ ...escrow, lock_version: (escrow.lock_version ?? 0) + 1 }, ctx)
+  }
   const { data: claimed, error } = await supabaseAdmin
     .from('escrow_transactions')
     .update({
@@ -133,6 +138,7 @@ export async function resumeSettlement(escrowId: string): Promise<SettlementResu
 
   const recovery: SettlementContext = { actor: 'system', actorId: 'recovery', reason: 'resumed_after_interruption' }
   const decision = op === 'release' ? await releaseDecision(escrow, recovery) : recovery
+  if (op === 'release') await recordDecision({ ...escrow, lock_version: escrow.lock_version + 1 }, decision)
   // A new version, so that two recoveries cannot both continue
   const { data: claimed, error } = await supabaseAdmin
     .from('escrow_transactions')
@@ -159,7 +165,8 @@ async function run(escrow: any, op: Operation, from: 'paid' | 'disputed', ctx: S
       return { escrowId: escrow.id, status: 'refunded' }
     }
 
-    await recordDecision(escrow, ctx)
+    // Revalidate the claimed terms against the durable, version-bound approval.
+    ctx = await releaseDecision(escrow, { actor: 'system' })
     const chargeId = await captureFunds(escrow)
     const destination = await payoutAccount(escrow.partner_id)
     if (!destination) {
@@ -249,7 +256,7 @@ async function payoutAccount(partnerId: string | null): Promise<string | null> {
 
   const account = await stripe.accounts.retrieve(data.stripe_account_id)
   return account.id === data.stripe_account_id && account.payouts_enabled && account.details_submitted &&
-    account.charges_enabled && (!account.metadata?.userId || account.metadata.userId === partnerId) ? account.id : null
+    account.capabilities?.transfers === 'active' && (!account.metadata?.userId || account.metadata.userId === partnerId) ? account.id : null
 }
 
 async function findTransfer(escrowId: string): Promise<Stripe.Transfer | undefined> {
