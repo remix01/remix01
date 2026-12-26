@@ -118,6 +118,15 @@ it('three questions fill the slots one by one; submitting is offered once the ca
   expect(JSON.parse(create.mock.calls[2][0].messages[0].content)).toEqual({ message: 'Ljubljana', known: { category: 'vodovodna-dela', description: 'Pušča cev' }, asked: 'location' })
 })
 
+it('a question about another kind of work starts a new request, without the previous job', async () => {
+  say({ ...leak, slots: { ...leak.slots, location: 'Koper', urgency: 'today' } })
+  await post({ message: 'Pušča cev pod umivalnikom, Koper, danes' })
+  say({ topic: 'new_job', slots: { category: 'elektrika', description: 'Pušča cev pod umivalnikom. Menjava vtičnice.' } })
+  const { data } = await post({ message: 'Zamenjati je treba vtičnico' })
+  expect(slots()).toEqual({ category: 'elektrika', description: 'Menjava vtičnice.', location: 'Koper' })
+  expect(data.actions[0].payload).toMatchObject({ category: 'Elektrika', description: 'Menjava vtičnice.' })
+})
+
 describe('chips', () => {
   it('save the value, ask the next question in the language of the visitor, and never call the model', async () => {
     say({ ...leak, slots: { ...leak.slots, location: 'Koper' } })

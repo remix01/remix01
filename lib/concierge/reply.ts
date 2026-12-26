@@ -118,11 +118,11 @@ The input is JSON. "message" comes from a visitor of the website. "known" holds 
 - Do not ask for the kind of work, a description, the place, urgency or budget: the page adds that question after your reply.
 - Write no links, page paths, names of buttons or technical labels.
 
-"topic": same_job if the message continues the job in "known"; new_job if it starts a job, also when "known" is about a different one; other if the visitor needs no work done, for example a question about LiftGO, an account or a complaint.
+"topic": same_job if the message continues the job in "known", also when it adds a detail or corrects the kind of work; new_job if it starts a job, also when "known" is about a different one, for example a roof repair after a leaking pipe; other if the visitor needs no work done, for example a question about LiftGO, an account or a complaint.
 
 "slots": details of the job that the visitor has stated in "message". Never guess: use "${UNKNOWN}", or an empty string for description and location, for what is not stated.
 - category: the best match for the work${categories.length ? `: ${categories.map(({ slug, name }) => `${slug} (${name})`).join(', ')}` : ''}. ${UNKNOWN} if the work itself is not clear.
-- description: what needs to be done, in the visitor's language and words, in at most two sentences, together with the description in "known" if the message adds to it. Without the place, urgency and budget. Empty if the message does not say what the job is.
+- description: what needs to be done, in the visitor's language and words, in at most two sentences, together with the description in "known" if the topic is same_job and the message adds to it. For new_job only the new work, nothing from "known". Without the place, urgency and budget. Empty if the message does not say what the job is.
 - location: the town, postcode or address, as written.
 - urgency: today, this_week or not_urgent.
 - budget: in euros, under_100, 100_300, over_300, or no_limit if they say that money does not matter.
@@ -189,11 +189,26 @@ export function parseConciergeOutput(output: unknown, language: ConciergeLanguag
   return { reply, topic, slots, actions: actions.slice(0, 3) }
 }
 
+/** The description without the sentences of the previous job in front of it. */
+function withoutPrevious(description: string, previous: string): string {
+  const start = previous.replace(/[\s.!?;]+$/, '')
+  if (!start || !description.toLowerCase().startsWith(start.toLowerCase())) return description
+  // Only whole sentences: "Pušča cev pod umivalnikom" is not "Pušča cev" and something else.
+  const rest = description.slice(start.length).match(/^\s*[.!?;\n]+\s*(\S[\s\S]*)$/)
+  return rest ? rest[1] : description
+}
+
 /** Another job starts with empty details, except for the place, which is usually the same. */
-export const mergeSlots = (known: ConciergeSlots, { topic, slots }: Pick<ModelAnswer, 'topic' | 'slots'>): ConciergeSlots => ({
-  ...(topic === 'new_job' ? (known.location ? { location: known.location } : {}) : known),
-  ...slots,
-})
+export function mergeSlots(known: ConciergeSlots, { topic, slots }: Pick<ModelAnswer, 'topic' | 'slots'>): ConciergeSlots {
+  if (topic !== 'new_job') return { ...known, ...slots }
+  const merged: ConciergeSlots = { ...(known.location ? { location: known.location } : {}), ...slots }
+  // The model sometimes repeats the previous job in the new description. The craftsman must not get it.
+  const otherWork = known.category && slots.category && known.category !== slots.category
+  if (otherWork && known.description && merged.description) {
+    merged.description = withoutPrevious(merged.description, known.description)
+  }
+  return merged
+}
 
 /** Adds the question for the next missing detail and the buttons that fit what is known. */
 export function composeAnswer(
