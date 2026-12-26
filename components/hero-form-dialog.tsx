@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
+import type { InquiryValues } from "@/lib/inquiry-form"
 import { publicInquirySchema } from "@/lib/validators/public-inquiry"
 
 const STORITVE = [
@@ -63,6 +64,8 @@ interface HeroFormDialogProps {
   onOpenChange: (open: boolean) => void
   initialQuery?: string
   initialStoritev?: string
+  /** Details from the AI concierge. They come before initialQuery and initialStoritev. */
+  initialValues?: InquiryValues
 }
 
 function matchStoritev(input?: string): string {
@@ -71,27 +74,33 @@ function matchStoritev(input?: string): string {
   return STORITVE.find((s) => s.toLowerCase().includes(lower) || lower.includes(s.toLowerCase())) ?? ""
 }
 
-export function HeroFormDialog({ open, onOpenChange, initialQuery, initialStoritev }: HeroFormDialogProps) {
+export function HeroFormDialog({ open, onOpenChange, initialQuery, initialStoritev, initialValues = {} }: HeroFormDialogProps) {
   const [submitted, setSubmitted] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [gdprChecked, setGdprChecked] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const startStoritev = initialValues.category || matchStoritev(initialStoritev)
+  const startOpis = initialValues.description || initialQuery
   const [formData, setFormData] = useState({
-    storitev: matchStoritev(initialStoritev),
-    lokacija: "",
+    storitev: startStoritev,
+    lokacija: initialValues.location ?? "",
     email: "",
     telefon: "",
     zeljeniDatum: "",
-    opis: initialQuery ?? "",
+    opis: startOpis ?? "",
   })
+  const [lokacijaInput, setLokacijaInput] = useState(initialValues.location ?? "")
   const [prefilled, setPrefilled] = useState(false)
 
   if (open && !prefilled) {
     const updates: Partial<typeof formData> = {}
-    if (initialQuery && initialQuery !== formData.opis) updates.opis = initialQuery
-    const matched = matchStoritev(initialStoritev)
-    if (matched && matched !== formData.storitev) updates.storitev = matched
+    if (startOpis && startOpis !== formData.opis) updates.opis = startOpis
+    if (startStoritev && startStoritev !== formData.storitev) updates.storitev = startStoritev
+    if (initialValues.location && initialValues.location !== formData.lokacija) {
+      updates.lokacija = initialValues.location
+      setLokacijaInput(initialValues.location)
+    }
     if (Object.keys(updates).length > 0) {
       setFormData((prev) => ({ ...prev, ...updates }))
     }
@@ -101,8 +110,13 @@ export function HeroFormDialog({ open, onOpenChange, initialQuery, initialStorit
     setPrefilled(false)
   }
   const [showLokacijaSuggestions, setShowLokacijaSuggestions] = useState(false)
-  const [lokacijaInput, setLokacijaInput] = useState("")
   const [filteredLokacije, setFilteredLokacije] = useState<string[]>([])
+
+  // The API finds the category by its exact name and creates a new one for an unknown
+  // name, so a category from the database is offered as it is, next to the fixed list.
+  const storitve = initialValues.category && !STORITVE.includes(initialValues.category)
+    ? [initialValues.category, ...STORITVE]
+    : STORITVE
 
   const validatePhone = (phone: string) => {
     const cleaned = phone.replace(/\s/g, "")
@@ -292,7 +306,7 @@ export function HeroFormDialog({ open, onOpenChange, initialQuery, initialStorit
                     <SelectValue placeholder="-- Izberi storitev --" />
                   </SelectTrigger>
                   <SelectContent>
-                    {STORITVE.map((s) => (
+                    {storitve.map((s) => (
                       <SelectItem key={s} value={s}>
                         {s}
                       </SelectItem>

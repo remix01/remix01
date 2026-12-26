@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { use, useState, useEffect } from 'react'
 import { notFound } from 'next/navigation'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -18,8 +18,7 @@ export default function MojsterDetailPage({ params }: PageProps) {
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('portfolio')
 
-  const paramsValue = params as any
-  const id = paramsValue.id || (params as any).id
+  const { id } = use(params)
 
   useEffect(() => {
     const loadObrtnik = async () => {
@@ -45,10 +44,9 @@ export default function MojsterDetailPage({ params }: PageProps) {
           .eq('is_verified', true)
           .maybeSingle()
 
-        if (error || !data) {
-          notFound()
-          return
-        }
+        // Without data the page below shows "not found"; notFound() only works while rendering
+        if (error) throw error
+        if (!data) return
 
         // Rows in profiles are not public; this view holds only the public card
         const { data: card } = await (supabase as any)
@@ -74,7 +72,6 @@ export default function MojsterDetailPage({ params }: PageProps) {
         setObrtnik(data)
       } catch (err) {
         console.error('[v0] Error loading obrtnik:', err)
-        notFound()
       } finally {
         setLoading(false)
       }
