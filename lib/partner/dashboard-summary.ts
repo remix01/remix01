@@ -1,3 +1,4 @@
+import { offerStatus } from '@/lib/state/ponudbe-status'
 import { createClient } from '@/lib/supabase/client'
 import type { DashboardFilters } from '@/lib/dashboard/filters'
 import { serializeDashboardFilters } from '@/lib/dashboard/filters'
@@ -31,7 +32,9 @@ async function fetchPartnerDashboardSummary({ userId, filters }: { userId: strin
     supabase.from('ocene').select('rating').eq('obrtnik_id', userId),
   ])
 
-  const offers = offersRes.data ?? []
+  for (const result of [offersRes, categoriesRes, avgRatingRes]) if (result.error) throw result.error
+  const from = filters.dateRange === 'custom' ? null : Date.now() - parseInt(filters.dateRange) * 86400000
+  const offers = (offersRes.data ?? []).filter(o => from === null || new Date(o.created_at).getTime() >= from).map(o => ({...o, status: offerStatus(o.status)}))
   const activeOffers = offers.filter((o) => o.status === 'poslana').length
   const acceptedOffers = offers.filter((o) => o.status === 'sprejeta').length
 
@@ -46,7 +49,7 @@ async function fetchPartnerDashboardSummary({ userId, filters }: { userId: strin
     .filter((name: unknown): name is string => typeof name === 'string')
 
   // Phase 2: fetch completion status and open requests in parallel.
-  // Pass offers.length so getCompletionStatus skips its own ponudbe count query.
+  // Onboarding is historical; a display date filter must not undo completion.
   let openRequestsQuery = supabase
     .from('povprasevanja')
     .select('id', { count: 'exact', head: true })
@@ -63,7 +66,7 @@ async function fetchPartnerDashboardSummary({ userId, filters }: { userId: strin
   }
 
   const [completionStatus, openRequestsRes] = await Promise.all([
-    getCompletionStatus(userId, offers.length),
+    getCompletionStatus(userId, offersRes.data?.length ?? 0),
     openRequestsQuery,
   ])
 

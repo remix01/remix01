@@ -77,6 +77,10 @@ export default async function PovprasevanjaPage({ searchParams }: PageProps) {
             <option value="odprto">Odprto</option>
             <option value="dodeljeno">Dodeljeno</option>
             <option value="v_teku">V teku</option>
+            <option value="v_izvedbi">V izvedbi</option>
+            <option value="sporno">Sporno</option>
+            <option value="ocenjeno">Ocenjeno</option>
+            <option value="arhivirano">Arhivirano</option>
             <option value="zakljuceno">Zaključeno</option>
             <option value="preklicano">Preklicano</option>
           </select>

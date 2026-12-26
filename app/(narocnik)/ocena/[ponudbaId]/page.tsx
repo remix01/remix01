@@ -1,5 +1,6 @@
 'use client'
 
+import { offerStatus } from '@/lib/state/ponudbe-status'
 import { use, useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
@@ -74,7 +75,7 @@ export default function OcenaPage({ params }: Props) {
           setLoading(false)
           return
         }
-        if (povprasevanje.status !== 'zakljuceno') {
+        if (povprasevanje.status !== 'zakljuceno' || offerStatus(ponudba.status) !== 'sprejeta') {
           setError('Oceno lahko oddate šele po zaključku dela.')
           setLoading(false)
           return
@@ -125,22 +126,22 @@ export default function OcenaPage({ params }: Props) {
       }
 
       // Create ocena with all fields
-      const { error: createError } = await supabase
-        .from('ocene')
-        .insert({
+      const response = await fetch('/api/reviews/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
           ponudba_id: ponudbaId,
-          narocnik_id: user.id,
           obrtnik_id: ponudba.obrtnik_id,
           rating,
           quality_rating: qualityRating || null,
           punctuality_rating: punctualityRating || null,
           price_rating: priceRating || null,
           comment: comment || null,
-          is_public: true,
-        })
+        }),
+      })
 
-      if (createError) {
-        if (createError.code === '23505') {
+      if (!response.ok) {
+        if (response.status === 409) {
           setError('Ocena že obstaja za to ponudbo')
         } else {
           setError('Napaka pri oddaji ocene. Poskusite znova.')

@@ -293,7 +293,7 @@ describe('transitionOnboardingState', () => {
         is_verified: false,
         verification_status: 'pending',
         stripe_account_id: null,
-        stripe_onboarded: false,
+        stripe_onboarding_complete: false,
       },
       existingOnboardingState: null,
     })
@@ -314,7 +314,7 @@ describe('transitionOnboardingState', () => {
         is_verified: false,
         verification_status: 'pending',
         stripe_account_id: null,
-        stripe_onboarded: false,
+        stripe_onboarding_complete: false,
       },
       existingOnboardingState: { state: 'verification_pending' },
     })
@@ -341,7 +341,7 @@ describe('transitionOnboardingState', () => {
         is_verified: true,
         verification_status: 'verified',
         stripe_account_id: 'acct_x',
-        stripe_onboarded: true,
+        stripe_onboarding_complete: true,
       },
       // Current DB state is DRAFT, derived would be ACTIVE — skip from draft→active is invalid
       existingOnboardingState: { state: 'draft' },
@@ -361,7 +361,7 @@ describe('transitionOnboardingState', () => {
         is_verified: true,
         verification_status: 'verified',
         stripe_account_id: 'acct_bf',
-        stripe_onboarded: true,
+        stripe_onboarding_complete: true,
       },
       existingOnboardingState: { state: 'completed' },
     })
@@ -381,7 +381,7 @@ describe('transitionOnboardingState', () => {
         is_verified: true,
         verification_status: 'verified',
         stripe_account_id: 'acct_re',
-        stripe_onboarded: true,
+        stripe_onboarding_complete: true,
       },
       // Legacy "blocked" maps to SUSPENDED; derived is ACTIVE — suspended→active is allowed
       existingOnboardingState: { state: 'blocked' },
@@ -402,7 +402,7 @@ describe('transitionOnboardingState', () => {
         is_verified: false,
         verification_status: 'pending',
         stripe_account_id: null,
-        stripe_onboarded: false,
+        stripe_onboarding_complete: false,
       },
       // registered → profile_completed is a valid transition
       existingOnboardingState: { state: 'registered' },
@@ -447,7 +447,7 @@ describe('transitionOnboardingState', () => {
         is_verified: false,
         verification_status: 'pending',
         stripe_account_id: null,
-        stripe_onboarded: false,
+        stripe_onboarding_complete: false,
       },
       // registered → profile_completed is valid, but the optimistic lock returns empty
       existingOnboardingState: { state: 'registered' },

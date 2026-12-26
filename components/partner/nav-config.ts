@@ -35,7 +35,7 @@ export const partnerMobilePrimaryNav: PartnerNavLink[] = [
   { href: '/partner-dashboard', icon: Home, label: 'Domov' },
   { href: '/partner-dashboard/povprasevanja', icon: FileText, label: 'Povpraš.' },
   { href: '/partner-dashboard/sporocila', icon: MessageSquare, label: 'Sporočila' },
-  { href: '/partner-dashboard/offers/generate', icon: Briefcase, label: 'Ponudbe' },
+  { href: '/partner-dashboard?tab=offers', icon: Briefcase, label: 'Ponudbe' },
 ]
 
 const partnerSecondaryNav: PartnerNavLink[] = [

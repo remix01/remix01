@@ -32,21 +32,28 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   }
   // null role treated as narocnik (legacy users without explicit role set)
 
-  const filters = parseDashboardFilters(await searchParams)
+  const params = await searchParams
+  const filters = parseDashboardFilters(params)
+  if (!params.dateRange) filters.dateRange = 'custom'
   const filterQuery = serializeDashboardFilters(filters)
 
   // Fetch povprasevanja
   const povprasevanja = await getNarocnikPovprasevanja(user.id, { ...filters, limit: 100 })
 
+  const filteredOut = !povprasevanja.length && !!(filters.status || filters.location || filters.category || filters.dateRange !== 'custom')
+    && (await getNarocnikPovprasevanja(user.id, {limit: 1})).length > 0
+
   // Calculate stats
-  const ACTIVE_STATUSES: ReadonlyArray<CanonicalLeadStatus> = ['new', 'matched', 'contacted', 'in_progress']
+  const ACTIVE_STATUSES: ReadonlyArray<CanonicalLeadStatus> = ['new', 'matched', 'contacted', 'in_progress', 'v_izvedbi', 'sporno']
   const COMPLETED_STATUS: CanonicalLeadStatus = 'completed'
   const aktivna = povprasevanja.filter(p => ACTIVE_STATUSES.includes(p.status as CanonicalLeadStatus)).length
-  const zaprta = povprasevanja.filter(p => p.status === COMPLETED_STATUS).length
+  const zaprta = povprasevanja.filter(p => p.status === COMPLETED_STATUS || String(p.status) === 'ocenjeno').length
   const ponudbe_count = povprasevanja.reduce((sum, p) => sum + (p.ponudbe_count || 0), 0)
 
   // Get last 5 povprasevanja
-  const recentPovprasevanja = povprasevanja.slice(0, 5)
+  const recentPovprasevanja = [...povprasevanja].sort((a,b) =>
+    Number(ACTIVE_STATUSES.includes(b.status as CanonicalLeadStatus)) - Number(ACTIVE_STATUSES.includes(a.status as CanonicalLeadStatus))
+  ).slice(0, 5)
 
   const formatDate = (dateString: string) => {
     const date = new Date(dateString)
@@ -112,7 +119,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <p className="text-muted-foreground mt-1">Upravljajte vaša povpraševanja in prejete ponudbe</p>
       </div>
 
-      {/* Stats Cards */}
+      <p className="text-sm text-muted-foreground">Do 100 najnovejših povpraševanj{filters.dateRange !== 'custom' && ' v zadnjih ' + parseInt(filters.dateRange) + ' dneh'}</p>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
         <Link href={`/povprasevanja?${filterQuery}`}><Card className="border-l-4 border-l-blue-500">
           <CardContent className="p-6">
@@ -180,14 +187,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <CardContent className="p-12 text-center">
               <div className="text-5xl mb-4">📥</div>
               <h3 className="text-lg font-semibold text-foreground mb-2">
-                Še nimate oddanih povpraševanj
+                {filteredOut ? 'Za izbrane filtre ni rezultatov' : 'Še nimate oddanih povpraševanj'}
               </h3>
               <p className="text-muted-foreground mb-6 max-w-sm mx-auto">
-                Oddajte prvo povpraševanje in prejmite ponudbe preverjenih mojstrov.
+                {filteredOut ? 'Spremenite filtre ali prikažite vsa povpraševanja.' : 'Oddajte prvo povpraševanje in prejmite ponudbe preverjenih mojstrov.'}
               </p>
-              <Link href="/novo-povprasevanje">
+              <Link href={filteredOut ? "/dashboard" : "/novo-povprasevanje"}>
                 <Button className="bg-primary hover:bg-primary/90">
-                  Oddaj prvo povpraševanje →
+                  {filteredOut ? 'Odstrani filtre' : 'Oddaj prvo povpraševanje →'}
                 </Button>
               </Link>
             </CardContent>

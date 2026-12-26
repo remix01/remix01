@@ -48,11 +48,20 @@ async function _handler(request: NextRequest) {
         const obrtnikIds = matchedCategories.map((c) => c.obrtnik_id)
         const { data: obrtniki } = await supabase.from('obrtnik_profiles').select('id').in('id', obrtnikIds).eq('is_verified', true).eq('is_available', true)
         if (!obrtniki?.length) { skipped++; continue }
+        // Discipline is independent of availability. Do not overwrite that
+        // preference on suspension; verify the canonical profile before delivery.
+        const { data: eligibleProfiles, error: eligibilityError } = await supabase.from('profiles')
+          .select('id').in('id', obrtniki.map(o => o.id)).eq('is_suspended', false)
+        if (eligibilityError) {
+          console.error('[notification-sweep] Recipient eligibility unavailable', { code: eligibilityError.code })
+          return NextResponse.json({ error: 'Preverjanje prejemnikov ni uspelo.' }, { status: 503 })
+        }
+        if (!eligibleProfiles?.length) { skipped++; continue }
         const { data: claimed } = await supabase.from('povprasevanja').update({ notified_at: new Date().toISOString() }).eq('id', p.id).is('notified_at', null).select('id')
         if (!claimed?.length) { skipped++; continue }
         didClaim = true
 
-        for (const o of obrtniki) {
+        for (const o of eligibleProfiles) {
           await canonicalWriteGateway.appendNotification({
             user_id: o.id,
             type: 'novo_povprasevanje',

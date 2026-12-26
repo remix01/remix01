@@ -62,7 +62,7 @@ function PartnerDashboardInner() {
   const [vacationLoading, setVacationLoading] = useState(false)
   const skipFirstRefresh = useRef(true)
 
-  const filterQuery = serializeDashboardFilters(parseDashboardFilters(searchParams))
+  const filterQuery = serializeDashboardFilters(parseDashboardFilters(searchParams, 'custom'))
 
   const toggleVacationMode = async (enabled: boolean) => {
     setVacationLoading(true)
@@ -85,7 +85,7 @@ function PartnerDashboardInner() {
     if (!id) return
     const summary = await getPartnerDashboardSummary({
       userId: id,
-      filters: parseDashboardFilters(searchParams),
+      filters: parseDashboardFilters(searchParams, 'custom'),
     })
     setOffers(summary.offers as unknown as Offer[])
     if (summary.onboardingProgress) setCompletionStatus(summary.onboardingProgress)
@@ -111,7 +111,7 @@ function PartnerDashboardInner() {
 
         const summary = await getPartnerDashboardSummary({
           userId: partnerData.id,
-          filters: parseDashboardFilters(searchParams),
+          filters: parseDashboardFilters(searchParams, 'custom'),
         })
 
         if (summary.onboardingProgress) setCompletionStatus(summary.onboardingProgress)
@@ -138,8 +138,9 @@ function PartnerDashboardInner() {
       }
       const summary = await getPartnerDashboardSummary({
         userId: partner.id,
-        filters: parseDashboardFilters(searchParams),
+        filters: parseDashboardFilters(searchParams, 'custom'),
       })
+      setOffers(summary.offers as unknown as Offer[])
       setOpenRequestsCount(summary.relevantOpenRequests)
       setAvgRating(summary.avgRating ?? 0)
     }
@@ -195,7 +196,7 @@ function PartnerDashboardInner() {
               {/* Vacation mode toggle (Rec 7) */}
               <div className="flex items-center gap-2 px-3 py-2 rounded-lg border bg-background">
                 {vacationMode ? <Moon className="h-4 w-4 text-blue-500" /> : <Sun className="h-4 w-4 text-amber-500" />}
-                <span className="text-sm font-medium">{vacationMode ? 'Počitniški način' : 'Aktiven'}</span>
+                <span className="text-sm font-medium">{vacationMode ? 'Počitniški način' : partner?.is_available ? 'Razpoložljiv' : 'Nerazpoložljiv'}</span>
                 <Switch
                   checked={vacationMode}
                   onCheckedChange={toggleVacationMode}

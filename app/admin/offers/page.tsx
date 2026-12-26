@@ -1,10 +1,11 @@
 import Link from 'next/link'
 import { getAdminOffers } from '@/app/admin/actions'
+import { offerStatus } from '@/lib/state/ponudbe-status'
 import { OfferStatusAction } from '@/components/admin/offer-status-action'
 
 const statusColors: Record<string, string> = {
-  osnutek: 'bg-gray-100 text-gray-800',
-  poslano: 'bg-blue-100 text-blue-800',
+  draft: 'bg-gray-100 text-gray-800',
+  poslana: 'bg-blue-100 text-blue-800',
   pending: 'bg-yellow-100 text-yellow-800',
   accepted: 'bg-green-100 text-green-800',
   sprejeta: 'bg-green-100 text-green-800',
@@ -38,7 +39,7 @@ function formatAmount(value: number | null) {
 export default async function AdminOffersPage({ searchParams }: PageProps) {
   const params = await searchParams
   const search = params.q || ''
-  const statusFilter = params.status || 'vse'
+  const statusFilter = offerStatus(params.status || 'vse')
   const page = Math.max(1, Number(params.page || '1'))
   const { items, total, pageSize } = await getAdminOffers(search, statusFilter, page)
   const hasPrev = page > 1
@@ -68,14 +69,13 @@ export default async function AdminOffersPage({ searchParams }: PageProps) {
             className="rounded-lg border border-border bg-card px-4 py-2 text-foreground"
           >
             <option value="vse">Vsi statusi</option>
-            <option value="osnutek">Osnutek</option>
-            <option value="poslano">Poslano</option>
-            <option value="pending">Pending</option>
-            <option value="accepted">Accepted</option>
+            <option value="draft">Osnutek</option>
+            <option value="poslana">Poslano</option>
             <option value="sprejeta">Sprejeta</option>
-            <option value="rejected">Rejected</option>
             <option value="zavrnjena">Zavrnjena</option>
-            <option value="expired">Expired</option>
+            <option value="umaknjena">Umaknjena</option>
+            <option value="preklicana">Preklicana</option>
+            <option value="expired">Potekla</option>
           </select>
           <button type="submit" className="rounded-lg border border-border bg-card px-4 py-2 text-foreground hover:bg-muted">
             Filtriraj

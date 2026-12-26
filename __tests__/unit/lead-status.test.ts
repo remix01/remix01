@@ -10,7 +10,7 @@ describe('lead status mapping', () => {
 
   it('maps canonical statuses back to db-compatible legacy status', () => {
     expect(toLegacyInquiryStatus('new')).toBe('odprto')
-    expect(toLegacyInquiryStatus('matched')).toBe('odprto')
+    expect(toLegacyInquiryStatus('matched')).toBe('dodeljeno')
     expect(toLegacyInquiryStatus('contacted')).toBe('v_teku')
     expect(toLegacyInquiryStatus('completed')).toBe('zakljuceno')
   })

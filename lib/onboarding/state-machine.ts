@@ -39,6 +39,7 @@ export type ProviderSnapshot = {
   verificationStatus: 'pending' | 'verified' | 'rejected' | null
   stripeAccountId: string | null
   stripeOnboarded: boolean
+  isSuspended?: boolean
 }
 
 function cleanText(value: string | null | undefined): string {
@@ -61,6 +62,8 @@ const INITIAL_STATES: ReadonlySet<OnboardingStatus> = new Set([
 
 export function deriveOnboardingState(snapshot: ProviderSnapshot): { state: OnboardingState; blockedReasons: string[] } {
   const blockedReasons: string[] = []
+
+  if (snapshot.isSuspended) return { state: OnboardingStatus.SUSPENDED, blockedReasons: ['account_suspended'] }
 
   if (!snapshot.role) blockedReasons.push('missing_role')
   if (snapshot.role === 'obrtnik' && !snapshot.obrtnikProfileExists) blockedReasons.push('missing_obrtnik_profile')
@@ -98,7 +101,7 @@ export function assertOnboardingTransitionValid(
 }
 
 export async function loadSnapshot(userId: string): Promise<ProviderSnapshot> {
-  const { data: profile, error: profileError } = await supabaseAdmin.from('profiles').select('id, role').eq('id', userId).maybeSingle()
+  const { data: profile, error: profileError } = await supabaseAdmin.from('profiles').select('id, role, is_suspended').eq('id', userId).maybeSingle()
   if (profileError) throw profileError
 
   const { data: provider, error: providerError } = await supabaseAdmin
@@ -118,6 +121,7 @@ export async function loadSnapshot(userId: string): Promise<ProviderSnapshot> {
     verificationStatus: (provider?.verification_status ?? null) as ProviderSnapshot['verificationStatus'],
     stripeAccountId: provider?.stripe_account_id ?? null,
     stripeOnboarded: provider?.stripe_onboarding_complete ?? false,
+    isSuspended: profile?.is_suspended ?? false,
   }
 }
 
