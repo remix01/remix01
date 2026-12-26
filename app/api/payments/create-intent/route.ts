@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { paymentService, handleServiceError } from '@/lib/services'
+import { paymentService } from '@/lib/services/paymentService'
+import { handleServiceError, ServiceError } from '@/lib/services/serviceError'
 import { withRateLimit } from '@/lib/rate-limit/with-rate-limit'
 import { paymentLimiter } from '@/lib/rate-limit/limiters'
 import { withIdempotency } from '@/lib/idempotency/withIdempotency'
@@ -9,7 +10,7 @@ async function postHandler(request: NextRequest) {
   try {
     const { ponudbaId } = await request.json()
 
-    if (!ponudbaId) {
+    if (typeof ponudbaId !== 'string' || !ponudbaId) {
       return NextResponse.json(
         { error: 'ponudbaId is required' },
         { status: 400 }
@@ -38,13 +39,16 @@ async function postHandler(request: NextRequest) {
       clientSecret: result.clientSecret,
       amount: result.amount,
       currency: result.currency,
+      commissionCents: result.commissionCents,
+      payoutCents: result.payoutCents,
     })
   } catch (error) {
-    console.error('[api/payments/create-intent] error:', error)
-    return handleServiceError(error)
+    if (error instanceof ServiceError) return handleServiceError(error)
+    console.error('[api/payments/create-intent] failed', error instanceof Error ? error.name : 'unknown')
+    return NextResponse.json({ error: 'Plačila ni bilo mogoče pripraviti.' }, { status: 503 })
   }
 }
 
-export const POST = withIdempotency(withRateLimit(paymentLimiter, postHandler))
+export const POST = withIdempotency(withRateLimit(paymentLimiter, postHandler), { lockOnly: true })
 
 

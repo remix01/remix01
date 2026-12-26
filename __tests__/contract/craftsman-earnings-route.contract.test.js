@@ -25,8 +25,8 @@ describe('Craftsman earnings route/service contract', () => {
   })
 
   it('empty payouts state is preserved as [] in DTO response', () => {
-    expect(serviceSource).toMatch(/const payoutList = \(payouts \?\? \[\]\)\.map\(toPayoutDto\)/)
-    expect(serviceSource).toMatch(/recentPayouts: payoutList/)
+    expect(serviceSource).toContain('const payoutList: EarningsPayoutDto[] = []')
+    expect(serviceSource).toContain('recentPayouts: payoutList.slice(0, 10)')
   })
 
   it('response DTO shape is explicit and consumed by PaymentsSection without any', () => {
@@ -37,10 +37,13 @@ describe('Craftsman earnings route/service contract', () => {
     expect(paymentsSource).not.toMatch(/\(payout: any\)/)
   })
 
-  it('payment/commission calculations remain semantically unchanged', () => {
-    expect(serviceSource).toMatch(/const totalEarnings = payoutList\.reduce\(\(sum, p\) => sum \+ p\.amount, 0\)/)
-    expect(serviceSource).toMatch(/new Date\(now\.getFullYear\(\), now\.getMonth\(\), 1\)/)
-    expect(serviceSource).toMatch(/\.eq\('status', 'sprejeta'\)/)
-    expect(serviceSource).toMatch(/pendingPayouts = \(acceptedPonudbe \?\? \[\]\)/)
+  it('only confirmed escrow transfers enter earnings and the UI limit never applies to totals', () => {
+    expect(serviceSource).toContain("ledger<Escrow>('escrow_transactions'")
+    expect(serviceSource).toContain("ledger<Commission>('commission_logs'")
+    expect(serviceSource).not.toContain(".from('ponudbe')")
+    expect(serviceSource).not.toContain(".from('payouts')")
+    expect(serviceSource).toContain('log.stripe_transfer_id !== row.stripe_transfer_id')
+    expect(serviceSource).toContain('total += net')
+    expect(serviceSource).toContain('rows.size < total')
   })
 })

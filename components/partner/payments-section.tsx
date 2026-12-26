@@ -10,48 +10,56 @@ interface PaymentsSectionProps {
   partnerId: string
 }
 
-interface ApiEnvelope<T> {
-  ok?: boolean
-  data?: T
-}
-
-function extractEarningsPayload(payload: unknown): EarningsResponseDto | null {
-  if (!payload || typeof payload !== 'object') return null
-
-  const maybeEnvelope = payload as ApiEnvelope<EarningsResponseDto>
-  if (maybeEnvelope.ok && maybeEnvelope.data) {
-    return maybeEnvelope.data
-  }
-
-  if (maybeEnvelope.data) {
-    return maybeEnvelope.data
-  }
-
-  return payload as EarningsResponseDto
-}
-
 export function PaymentsSection({ partnerId }: PaymentsSectionProps) {
+  return <AccountPayments key={partnerId} />
+}
+
+function AccountPayments() {
+  const [connecting, setConnecting] = useState(false)
+  const [connectError, setConnectError] = useState(false)
   const [data, setData] = useState<EarningsResponseDto | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
+    let active = true
     const fetchEarnings = async () => {
       try {
         const response = await fetch('/api/craftsman/earnings')
-        if (response.ok) {
-          const payload = await response.json()
-          const earnings = extractEarningsPayload(payload)
-          setData(earnings)
-        }
+        const payload = await response.json()
+        if (!response.ok || !payload.ok || !payload.data?.statistics) throw new Error('Earnings unavailable')
+        if (active) setData(payload.data)
       } catch (error) {
         console.error('Error fetching earnings:', error)
       } finally {
-        setLoading(false)
+        if (active) setLoading(false)
       }
     }
 
     fetchEarnings()
-  }, [partnerId])
+    return () => { active = false }
+  }, [])
+
+  async function connect() {
+    setConnecting(true)
+    setConnectError(false)
+    try {
+      const post = async (path: string) => {
+        const response = await fetch('/api/stripe/connect/' + path, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+        })
+        if (!response.ok) throw new Error('Stripe Connect unavailable')
+        return response.json()
+      }
+      if (!data?.stripeAccountId) await post('create-account')
+      const { url } = await post('create-onboarding-link')
+      if (new URL(url).origin !== 'https://connect.stripe.com') throw new Error('Invalid onboarding link')
+      window.location.assign(url)
+    } catch {
+      console.error('[payments] Stripe Connect failed')
+      setConnectError(true)
+      setConnecting(false)
+    }
+  }
 
   if (loading) {
     return (
@@ -113,7 +121,7 @@ export function PaymentsSection({ partnerId }: PaymentsSectionProps) {
           </div>
           <div className="flex gap-2">
             {!data.stripeOnboardingComplete && (
-              <Button size="sm">
+              <Button size="sm" onClick={connect} disabled={connecting || !data.onboardingEnabled}>
                 Poveži Stripe
               </Button>
             )}
@@ -132,18 +140,20 @@ export function PaymentsSection({ partnerId }: PaymentsSectionProps) {
             )}
           </div>
         </div>
+        {connectError && <p role="alert">Povezovanje s Stripe ni uspelo.</p>}
+        {!data.onboardingEnabled && !data.stripeOnboardingComplete && <p>Povezovanje trenutno ni omogočeno.</p>}
       </Card>
 
       {/* Earnings Statistics */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="p-6">
-          <p className="text-sm text-muted-foreground">Ta mesec zasluženo</p>
+          <p className="text-sm text-muted-foreground">Na Stripe ta mesec</p>
           <p className="text-2xl font-bold mt-2">
             {formatCurrency(data.statistics.thisMonthEarnings)}
           </p>
         </Card>
         <Card className="p-6">
-          <p className="text-sm text-muted-foreground">Skupaj zasluženo</p>
+          <p className="text-sm text-muted-foreground">Skupaj na Stripe</p>
           <p className="text-2xl font-bold mt-2">
             {formatCurrency(data.statistics.totalEarnings)}
           </p>
@@ -162,9 +172,26 @@ export function PaymentsSection({ partnerId }: PaymentsSectionProps) {
         </Card>
       </div>
 
+      <Card className="p-6">
+        <h3 className="text-lg font-semibold mb-4">Stanje plačil</h3>
+        <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {([
+            ['Avtorizirano', data.statistics.authorized],
+            ['Zajeto bruto brez sporov in vračil', data.statistics.captured],
+            ['Od tega v hrambi', data.statistics.held],
+            ['Provizija pri prenosih', data.statistics.commission],
+            ['Vrnjeno', data.statistics.refunded],
+            ['V sporu', data.statistics.disputed],
+          ] as const).map(([label, amount]) => (
+            <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd>{formatCurrency(amount)}</dd></div>
+          ))}
+        </dl>
+        <p className="mt-4 text-sm text-muted-foreground">Čakajoča izplačila so odobreni neto zneski v hrambi. Datum nakazila na banko preverite v Stripe.</p>
+      </Card>
+
       {/* Recent Payouts Table */}
       <Card className="p-6">
-        <h3 className="text-lg font-semibold mb-4">Zadnja izplačila</h3>
+        <h3 className="text-lg font-semibold mb-4">Zadnji prenosi na Stripe Connect</h3>
         {data.recentPayouts.length === 0 ? (
           <p className="text-muted-foreground text-center py-8">
             Še nimate izplačil.
@@ -197,7 +224,7 @@ export function PaymentsSection({ partnerId }: PaymentsSectionProps) {
                     <td className="py-3 px-4">
                       <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-1 text-xs font-medium text-green-700 dark:bg-green-900/20 dark:text-green-400">
                         <CheckCircle className="h-3 w-3" />
-                        Izplačano
+                        Preneseno na Stripe
                       </span>
                     </td>
                   </tr>

@@ -1,3 +1,4 @@
+import { stripe } from '@/lib/stripe/client'
 import Stripe from 'stripe'
 import { handleCheckoutCompleted } from './checkoutCompleted'
 import { handlePaymentSucceeded, syncEscrowPayment } from './paymentSucceeded'
@@ -50,11 +51,22 @@ async function handleChargeRefunded(event: Stripe.Event) {
     return
   }
 
+  let refundId: string | undefined
+  if (charge.refunded === true) {
+    const refunds = charge.refunds ?? await stripe.refunds.list({ charge: charge.id, limit: 100 })
+    refundId = refunds.data.find(r => r.status === 'succeeded' && r.amount === charge.amount && r.currency === charge.currency)?.id
+    if (!refundId) throw new Error('[WEBHOOK] Full refund requires reconciliation')
+  }
+
   const { applied, reason, currentStatus } = await applyStripePaymentEvent({
     stripeEvent: event,
     paymentIntentId: piId,
     eventKind: 'charge_refunded',
-    extraFields: { refunded_at: new Date().toISOString() },
+    extraFields: {
+      refunded_at: new Date().toISOString(),
+      stripe_charge_id: charge.id,
+      ...(refundId ? { stripe_refund_id: refundId } : {}),
+    },
     metadata: { refundAmount: charge.amount_refunded },
   })
 
@@ -75,12 +87,16 @@ async function handleChargeDisputed(event: Stripe.Event) {
   const piId = typeof dispute.payment_intent === 'string' ? dispute.payment_intent : dispute.payment_intent?.id
   if (!piId) return
 
-  await applyStripePaymentEvent({
+  const { applied, currentStatus } = await applyStripePaymentEvent({
     stripeEvent: event,
     paymentIntentId: piId,
     eventKind: 'dispute_opened',
+    extraFields: { stripe_release_status: null },
     metadata: { stripeDisputeId: dispute.id, reason: dispute.reason },
   })
+  if (!applied && (currentStatus === 'pending' || currentStatus === 'releasing')) {
+    throw new Error('[WEBHOOK] Dispute awaiting escrow state reconciliation')
+  }
 }
 
 export const stripeWebhookHandlers: Record<string, StripeWebhookHandler> = {

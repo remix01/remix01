@@ -25,6 +25,7 @@ export class RateLimiter {
    */
   async check(identifier: string): Promise<{
     allowed: boolean
+    unavailable?: boolean
     remaining: number
     resetAt: number
     limit: number
@@ -70,10 +71,14 @@ export class RateLimiter {
           limit: this.maxRequests,
         }
       } catch (err) {
-        console.warn(`[RateLimiter] Redis error for "${this.name}", falling back to in-memory:`, err)
+        if (this.name !== 'payment') console.warn(`[RateLimiter] Redis error for "${this.name}", falling back to in-memory:`, err)
       }
     }
 
+    if (this.name === 'payment') {
+      console.error('[RateLimiter] Distributed payment limit unavailable')
+      return { allowed: false, unavailable: true, remaining: 0, resetAt: now + this.windowMs, limit: this.maxRequests }
+    }
     return this._checkInMemory(identifier, now, windowStart)
   }
 

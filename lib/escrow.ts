@@ -7,7 +7,7 @@ export type EscrowStatus =
   | 'releasing' | 'resolving'
 
 export type AuditEventType =
-  | 'created' | 'paid' | 'released' | 'refunded'
+  | 'created' | 'paid' | 'captured' | 'released' | 'refunded'
   | 'dispute_opened' | 'dispute_resolved' | 'cancelled'
 
 export const ALLOWED_ESCROW_TRANSITIONS: Record<EscrowStatus, EscrowStatus[]> = {

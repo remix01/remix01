@@ -1,5 +1,6 @@
 'use client'
 
+import { PaymentFlow } from '@/components/payments/PaymentFlow'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
@@ -16,6 +17,8 @@ import Link from 'next/link'
 
 export function PovprasevanjeDetailClient({
   povprasevanje,
+  payment,
+  escrowId,
   ponudbe,
   id,
   createdDate,
@@ -26,13 +29,13 @@ export function PovprasevanjeDetailClient({
 }: any) {
   const router = useRouter()
   const [releasing, setReleasing] = useState(false)
-  const [activePonudba, setActivePonudba] = useState<any>(null)
+  const activePonudba = ponudbe.find((p: any) => p.status === 'sprejeta')
 
   useEffect(() => {
     // Subscribe to realtime changes
     const supabase = createClient()
     const channel = supabase
-      .channel('ponudbe-changes')
+      .channel(`ponudbe-changes:${id}:${crypto.randomUUID()}`)
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
@@ -43,26 +46,24 @@ export function PovprasevanjeDetailClient({
       })
       .subscribe()
 
-    // Find accepted ponudba
-    const accepted = ponudbe.find((p: any) => p.status === 'sprejeta')
-    setActivePonudba(accepted)
-
     return () => { supabase.removeChannel(channel) }
-  }, [id, ponudbe, router])
+  }, [id, router])
 
   const handleReleasePayment = async () => {
+    if (!escrowId || payment !== 'release' || releasing) return
     if (!confirm('Ste prepričani da je delo opravljeno? Plačilo bo sproščeno mojstru.')) return
     setReleasing(true)
     try {
       const res = await fetch('/api/escrow/release', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ponudbaId: activePonudba.id })
+        body: JSON.stringify({ escrowId, ponudbaId: activePonudba.id })
       })
       if (res.status === 202) {
         // Confirmed, but the craftsman cannot be paid yet
         const data = await res.json().catch(() => null)
         alert(data?.message ?? 'Delo je potrjeno, izplačilo še čaka.')
+        router.refresh()
       } else if (res.ok) {
         alert('✅ Plačilo uspešno sproščeno!')
         router.refresh()
@@ -215,8 +216,18 @@ export function PovprasevanjeDetailClient({
           </div>
         )}
 
-        {/* Section 5: Payment Release UI */}
-        {activePonudba?.status === 'sprejeta' && (
+        {payment === 'error' && <p role="alert">Stanja plačila ni bilo mogoče preveriti.</p>}
+        {payment === 'waiting' && <p>Delo je potrjeno. Prenos še čaka.</p>}
+        {activePonudba && payment === 'checkout' && (
+          <PaymentFlow
+            key={activePonudba.id}
+            ponudbaId={activePonudba.id}
+            amount={Number(activePonudba.price_estimate)}
+            jobTitle={povprasevanje.title}
+            craftworkerName={activePonudba.obrtnik?.business_name ?? 'Mojster'}
+          />
+        )}
+        {activePonudba && escrowId && payment === 'release' && (
           <div className="border border-green-200 bg-green-50 rounded-xl p-6">
             <h3 className="font-semibold text-green-900 mb-2">✅ Je mojster opravil delo?</h3>
             <p className="text-sm text-green-700 mb-4">

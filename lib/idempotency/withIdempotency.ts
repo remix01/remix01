@@ -25,6 +25,7 @@ type RouteHandler = (req: NextRequest, ctx?: any) => Promise<NextResponse | Resp
 
 export interface IdempotencyOptions {
   required?: boolean
+  lockOnly?: boolean
 }
 
 /**
@@ -79,7 +80,8 @@ export function withIdempotency(
 
     const key = buildScopedKey(req, rawKey)
 
-    const cached = await getCachedResponse(key)
+    // Financial routes must reauthenticate on every call. Never cache client secrets.
+    const cached = options.lockOnly ? null : await getCachedResponse(key)
     if (cached) {
       return NextResponse.json(cached.response_body, {
         status: cached.response_status,
@@ -107,7 +109,7 @@ export function withIdempotency(
 
       // A server error is not a result. Storing it would replay the failure for
       // 24 hours; without it the client can retry with the same key.
-      if (response.status >= 500) {
+      if (options.lockOnly || response.status >= 500) {
         await releaseLock(key)
         return response
       }
