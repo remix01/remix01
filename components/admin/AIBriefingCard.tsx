@@ -14,6 +14,9 @@ export function AIBriefingCard() {
       const res = await fetch('/api/ai/admin-briefing')
       const data = await res.json()
       setBriefing(data.briefing || 'Ni podatkov.')
+    } catch {
+      // Connection lost or page left mid-request: keep an earlier briefing if there is one
+      setBriefing((current) => current || 'Pregleda ni bilo mogoče naložiti. Poskusite znova.')
     } finally {
       setLoading(false)
     }

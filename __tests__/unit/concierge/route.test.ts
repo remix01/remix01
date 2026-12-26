@@ -4,6 +4,7 @@ const getUser = jest.fn()
 const setCachedResponse = jest.fn()
 let cached: string | null = null
 let aiAvailable = true
+let mockTier = 'start'
 
 jest.mock('@/lib/supabase-admin', () => {
   const from = (table: string) => {
@@ -11,7 +12,7 @@ jest.mock('@/lib/supabase-admin', () => {
       get(_t, prop) {
         if (prop === 'then') return (resolve: (v: unknown) => void) => resolve({ data: [], error: null })
         if (prop === 'insert') return (row: unknown) => { inserts.push({ table, row }); return query }
-        if (prop === 'maybeSingle') return async () => ({ data: table === 'profiles' ? { id: 'u1' } : null, error: null })
+        if (prop === 'maybeSingle') return async () => ({ data: table === 'profiles' ? { id: 'u1', subscription_tier: mockTier } : null, error: null })
         return () => query
       },
     })
@@ -48,10 +49,10 @@ const allowed = assertAgentAllowed as jest.Mock
 const planner = planAndMatch as jest.Mock
 const FLAGS = ['CONCIERGE_TRACE_ENABLED', 'CONCIERGE_PLANNER_ENABLED', 'CONCIERGE_TRACE_RESPONSE_ENABLED', 'LLM_POOL_ENABLED']
 
-const ask = async (city?: string) => {
+const ask = async (city?: string, imageUrl?: string) => {
   const res = await POST(new NextRequest('http://localhost/api/ai/concierge', {
     method: 'POST',
-    body: JSON.stringify({ message: 'Popravilo pipe v kopalnici', language: 'sl', ...(city ? { location: { lat: 0, lng: 0, city } } : {}) }),
+    body: JSON.stringify({ message: 'Popravilo pipe v kopalnici', language: 'sl', imageUrl, ...(city ? { location: { lat: 0, lng: 0, city } } : {}) }),
   }))
   return res.json()
 }
@@ -61,6 +62,7 @@ beforeEach(() => {
   inserts.length = 0
   cached = null
   aiAvailable = true
+  mockTier = 'start'
   allowed.mockResolvedValue(undefined)
   getUser.mockResolvedValue({ data: { user: { id: 'u1' } } })
   agent.mockResolvedValue({ response: 'Odgovor agenta' })
@@ -87,10 +89,41 @@ describe('all flags off', () => {
     expect(Object.keys(await ask())).toEqual(['message', 'language', 'intent', 'usedAgents', 'canSubmitInquiry'])
   })
 
-  it('keeps the old message when the agent fails, without touching the pool', async () => {
+  it('says so when the agent fails, without touching the pool or the cache', async () => {
     agent.mockRejectedValue(new Error('down'))
-    expect((await ask()).message).toContain('Agent trenutno ni na voljo.')
+    expect((await ask()).message).toContain('AI pomočnik trenutno ni na voljo')
+    expect(setCachedResponse).not.toHaveBeenCalled()
     expect(pool).not.toHaveBeenCalled()
+  })
+})
+
+describe('what the user sees', () => {
+  it('gives guests no internal label or path, in any language', async () => {
+    getUser.mockResolvedValue({ data: { user: null } })
+    for (const language of ['sl', 'en', 'hr', 'de', 'it']) {
+      const res = await POST(new NextRequest('http://localhost/api/ai/concierge', {
+        method: 'POST', body: JSON.stringify({ message: 'Montažo pohištva bi rabil', language }),
+      }))
+      const body = await res.json()
+      expect(body.intent).toBe('general_help')
+      expect(body.message.length).toBeGreaterThan(50)
+      expect(body.message).not.toMatch(/general_help|#|\/mojstri/)
+    }
+  })
+
+  it('caches the same question separately for each picture', async () => {
+    for (const image of [undefined, 'https://x/a.jpg', 'https://x/b.jpg']) await ask(undefined, image)
+    expect(new Set(setCachedResponse.mock.calls.map(([key]) => key)).size).toBe(3)
+  })
+
+  it('shows the agents that answered and does not cache a partial answer', async () => {
+    mockTier = 'pro'
+    agent.mockResolvedValueOnce({ response: 'Prvi odgovor' }).mockRejectedValue(new Error('down'))
+    const body = await ask()
+    expect(agent.mock.calls.length).toBeGreaterThan(1)
+    expect(body.message).toContain('Prvi odgovor')
+    expect(body.message).not.toContain('ni na voljo')
+    expect(setCachedResponse).not.toHaveBeenCalled()
   })
 })
 
@@ -145,8 +178,8 @@ describe('flags on', () => {
     expect(allowed).toHaveBeenCalledWith('u1', expect.any(String))
 
     pool.mockClear()
-    allowed.mockRejectedValue(new QuotaExceededError('Dnevna kvota dosežena'))
-    expect((await ask()).message).toContain('Dnevna kvota dosežena')
+    allowed.mockRejectedValue(new QuotaExceededError('Dnevna kvota za "support_agent" dosežena'))
+    expect((await ask()).message).toMatch(/^Današnje število AI odgovorov/)
     expect(pool).not.toHaveBeenCalled()
   })
 
@@ -166,8 +199,8 @@ describe('flags on', () => {
 
   it('does not let the pool bypass the quota', async () => {
     process.env.LLM_POOL_ENABLED = 'true'
-    agent.mockRejectedValue(new QuotaExceededError('Dnevna kvota dosežena'))
-    expect((await ask()).message).toContain('Dnevna kvota dosežena')
+    agent.mockRejectedValue(new QuotaExceededError('Dnevna kvota za "support_agent" dosežena'))
+    expect((await ask()).message).toMatch(/^Današnje število AI odgovorov/)
     expect(pool).not.toHaveBeenCalled()
   })
 })

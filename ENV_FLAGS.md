@@ -12,3 +12,9 @@ Vklopi samo vrednost `true`; vse drugo je izklopljeno. Po spremembi na Vercelu j
 | `LLM_POOL_ENABLED` | `false` | Ob napaki `executeAgent` poskusi ponudnike po vrsti | |
 
 Nastavitve za pool: `LLM_PROVIDER_ORDER` (privzeto `anthropic,openai`; možna sta še `gemini`, `ollama`), `OLLAMA_BASE_URL`, `OLLAMA_MODEL` (privzeto `llama3.1`). Ponudniki brez ključa se preskočijo.
+
+## Preklop widgeta
+
+| Spremenljivka | Privzeto | Učinek |
+|---|---|---|
+| `NEXT_PUBLIC_CONCIERGE_V1` | vklopljeno | Widget kliče `/api/v1/concierge`. Samo vrednost `false` ga vrne na `/api/ai/concierge`. Vrednost se vgradi ob gradnji, zato je po spremembi potreben nov deploy. |
