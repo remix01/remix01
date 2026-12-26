@@ -178,7 +178,7 @@ Every successful response includes usage info:
 
 3. **components/pricing-comparison.tsx**
    - Added ELITE plan (€79) to pricing page
-   - Added customers section (FREE + PREMIUM €9)
+   - Added customers section (FREE + PREMIUM €20)
    - Responsive cards for all tiers
 
 4. **STRIPE_INTEGRATION.md**
