@@ -18,24 +18,19 @@ interface Conversation {
   sender_id: string
 }
 
-interface ConversationListProps {
-  currentUserId: string
-  selectedConversation: string | null
-  onSelectConversation: (povprasevanjeId: string, receiverId: string) => void
-}
-
-export function ConversationList({
-  currentUserId,
-  selectedConversation,
-  onSelectConversation,
-}: ConversationListProps) {
+export function useConversations(currentUserId: string) {
+  const [failed, setFailed] = useState(false)
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [loading, setLoading] = useState(true)
   const supabaseRef = useRef(createClient())
   const reloadTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
+    const client = supabaseRef.current
+    let active = true
+    let revision = 0
     const loadConversations = async () => {
+      const request = ++revision
       try {
         // Query grouped conversations with unread count
         const { data, error } = await supabaseRef.current
@@ -57,14 +52,15 @@ export function ConversationList({
 
         if (error) throw error
 
-        // Group by povprasevanje_id and get latest message + unread count
+        // Group by inquiry and peer and get latest message + unread count
         const convMap = new Map<string, any>()
 
         data?.forEach((msg: any) => {
           const otherId = msg.sender_id === currentUserId ? msg.receiver_id : msg.sender_id
 
-          if (!convMap.has(msg.povprasevanje_id)) {
-            convMap.set(msg.povprasevanje_id, {
+          const key = `${msg.povprasevanje_id}:${otherId}`
+          if (!convMap.has(key)) {
+            convMap.set(key, {
               povprasevanje_id: msg.povprasevanje_id,
               povprasevanje_title: (msg.povprasevanja as any)?.title || 'Povpraševanje',
               other_user_id: otherId,
@@ -77,7 +73,7 @@ export function ConversationList({
           }
 
           if (msg.receiver_id === currentUserId && !msg.is_read) {
-            convMap.get(msg.povprasevanje_id).unread_count += 1
+            convMap.get(key).unread_count += 1
           }
         })
 
@@ -106,18 +102,21 @@ export function ConversationList({
           (a, b) => new Date(b.last_message_time).getTime() - new Date(a.last_message_time).getTime()
         )
 
+        if (!active || request !== revision) return
+        setFailed(false)
         setConversations(sortedConversations)
       } catch (error) {
+        if (active && request === revision) setFailed(true)
         console.error('Error loading conversations:', error)
       } finally {
-        setLoading(false)
+        if (active && request === revision) setLoading(false)
       }
     }
 
     loadConversations()
 
     const scheduleReload = () => {
-      if (reloadTimeoutRef.current) return
+      if (!active || reloadTimeoutRef.current) return
 
       reloadTimeoutRef.current = setTimeout(() => {
         reloadTimeoutRef.current = null
@@ -126,15 +125,15 @@ export function ConversationList({
     }
 
     // Subscribe to new messages and changes
-    const channel = supabaseRef.current
-      .channel(`sporocila_${currentUserId}`)
+    const channel = client
+      .channel(`inbox:${currentUserId}:${crypto.randomUUID()}`)
       .on(
         'postgres_changes',
         {
           event: 'INSERT',
           schema: 'public',
           table: 'sporocila',
-          filter: `or(sender_id.eq.${currentUserId},receiver_id.eq.${currentUserId})`,
+          filter: `sender_id=eq.${currentUserId}`,
         },
         () => {
           scheduleReload()
@@ -143,26 +142,51 @@ export function ConversationList({
       .on(
         'postgres_changes',
         {
-          event: 'UPDATE',
+          event: '*',
           schema: 'public',
           table: 'sporocila',
-          filter: `receiver_id.eq.${currentUserId}`,
+          filter: `receiver_id=eq.${currentUserId}`,
         },
         () => {
           scheduleReload()
         }
       )
-      .subscribe()
+      .subscribe((status, error) => {
+        if (!active) return
+        if (status === 'SUBSCRIBED') scheduleReload()
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.error('[sporocila] Inbox subscription failed', error ?? status)
+          setFailed(true)
+        }
+      })
 
     return () => {
+      active = false
       if (reloadTimeoutRef.current) {
         clearTimeout(reloadTimeoutRef.current)
         reloadTimeoutRef.current = null
       }
-      supabaseRef.current.removeChannel(channel)
+      void client.removeChannel(channel)
     }
   }, [currentUserId])
 
+  return { conversations, loading, failed }
+}
+
+interface ConversationListProps {
+  list: ReturnType<typeof useConversations>
+  selectedReceiver: string | null
+  selectedConversation: string | null
+  onSelectConversation: (povprasevanjeId: string, receiverId: string) => void
+}
+
+export function ConversationList({
+  list: { conversations, loading, failed },
+  selectedReceiver,
+  selectedConversation,
+  onSelectConversation,
+}: ConversationListProps) {
+  if (failed) return <p role="alert">Pogovorov ni bilo mogoče naložiti.</p>
   if (loading) {
     return (
       <div className="flex items-center justify-center h-full bg-white rounded-lg border">
@@ -188,10 +212,10 @@ export function ConversationList({
         <div className="divide-y overflow-y-auto flex-1">
           {conversations.map((conv) => (
             <button
-              key={conv.povprasevanje_id}
+              key={`${conv.povprasevanje_id}:${conv.other_user_id}`}
               onClick={() => onSelectConversation(conv.povprasevanje_id, conv.other_user_id)}
               className={`w-full text-left p-4 transition-colors hover:bg-slate-50 border-l-4 ${
-                selectedConversation === conv.povprasevanje_id
+                selectedConversation === conv.povprasevanje_id && selectedReceiver === conv.other_user_id
                   ? 'bg-blue-50 border-l-[#0F3460]'
                   : 'border-l-transparent'
               }`}

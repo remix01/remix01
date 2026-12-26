@@ -107,9 +107,13 @@ export function StrankeTable({ stranke, currentPage, totalPages, searchTerm = ''
   }
 
   const handleBulkSuspend = async () => {
-    await bulkSuspendStranke(selected)
-    setSelected([])
-    window.location.reload()
+    try {
+      await bulkSuspendStranke(selected)
+      setSelected([])
+      window.location.reload()
+    } catch {
+      setActionError('Suspenzija izbranih strank ni uspela. Preverite dovoljenja in stanje računov.')
+    }
   }
 
   const handleBulkDeactivate = async () => {
@@ -228,8 +232,12 @@ export function StrankeTable({ stranke, currentPage, totalPages, searchTerm = ''
                       title={stranka.status === 'SUSPENDIRAN' ? 'Aktiviraj' : 'Suspendiraj'}
                       onClick={async () => {
                         const newStatus = stranka.status === 'SUSPENDIRAN' ? 'AKTIVEN' : 'SUSPENDIRAN'
-                        await updateStrankaStatus(stranka.id, newStatus)
-                        window.location.reload()
+                        try {
+                          await updateStrankaStatus(stranka.id, newStatus)
+                          window.location.reload()
+                        } catch {
+                          setActionError('Sprememba statusa stranke ni uspela. Preverite dovoljenja in stanje računa.')
+                        }
                       }}
                     >
                       <Ban className="h-4 w-4" />

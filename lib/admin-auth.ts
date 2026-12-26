@@ -50,7 +50,7 @@ export function toAdminAuthFailure(error: unknown): {
   }
 }
 
-export async function requireAdmin(allowedRoles?: AdminRole[]): Promise<AdminContext> {
+export async function requireAdmin(allowedRoles?: AdminRole[], operation?: 'write' | 'status'): Promise<AdminContext> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
 
@@ -79,6 +79,13 @@ export async function requireAdmin(allowedRoles?: AdminRole[]): Promise<AdminCon
     throw new AdminAuthError('FORBIDDEN')
   }
 
+  // MODERATOR and OPERATER share the support role but differ on writes.
+  if (operation === 'write' && !['SUPER_ADMIN', 'MODERATOR'].includes(adminUser.vloga)) {
+    throw new AdminAuthError('FORBIDDEN')
+  }
+  if (operation === 'status' && !['SUPER_ADMIN', 'MODERATOR', 'OPERATER'].includes(adminUser.vloga)) {
+    throw new AdminAuthError('FORBIDDEN')
+  }
   const role = ROLE_MAP[adminUser.vloga] || 'support'
 
   if (jwtRole && !['admin', 'super_admin', 'support', 'finance'].includes(jwtRole)) {

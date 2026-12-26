@@ -106,13 +106,17 @@ async function getHomeData(): Promise<{
       supabaseAdmin
         .from('ocene')
         .select('id, rating, comment, profiles:profiles!ocene_narocnik_id_fkey(full_name)')
+        .eq('is_public', true)
         .eq('rating', 5)
         .not('comment', 'is', null)
         .order('created_at', { ascending: false })
         .limit(6),
-      // Single-row aggregate — no row data shipped, just count + avg
-      supabaseAdmin
-        .rpc('get_ratings_summary'),
+      // The legacy summary includes private reviews. Count public rows without pagination.
+      Promise.all([1, 2, 3, 4, 5].map(rating => supabaseAdmin
+        .from('ocene')
+        .select('id', { count: 'exact', head: true })
+        .eq('is_public', true)
+        .eq('rating', rating))),
       supabaseAdmin
         .from('povprasevanja')
         .select('id, location_city, categories(name), created_at')
@@ -122,12 +126,17 @@ async function getHomeData(): Promise<{
     ])
 
     const MIN_REVIEWS_FOR_RATING = 10
-    const totalReviews = (ratingsAggQuery.data as any)?.total ?? 0
-    const rawAvg = (ratingsAggQuery.data as any)?.avg ?? null
-    const avgRating: number | null =
-      totalReviews >= MIN_REVIEWS_FOR_RATING && rawAvg != null
-        ? Math.round(Number(rawAvg) * 10) / 10
-        : null
+    if (reviewsQuery.error) throw reviewsQuery.error
+    const counts = ratingsAggQuery.map(({ count, error }) => {
+      if (error) throw error
+      if (count === null) throw new Error('Public review count unavailable')
+      return count
+    })
+    const totalReviews = counts.reduce((sum, count) => sum + count, 0)
+    const points = counts.reduce((sum, count, index) => sum + count * (index + 1), 0)
+    const avgRating = totalReviews >= MIN_REVIEWS_FOR_RATING
+      ? Math.round(points * 10 / totalReviews) / 10
+      : null
 
     const stats: HomeStats = {
       rating: avgRating,
