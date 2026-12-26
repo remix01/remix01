@@ -17,6 +17,7 @@ ohlapnejše pravice od sedanjih.
 | Datoteka | Kdaj | Kaj naredi |
 |---|---|---|
 | `migrations/20261224190000_restrict_craftsman_columns` | ob objavi v `main` (nova različica že teče) | Skrije kontaktne in plačilne podatke izvajalcev. Po uvedbi se aplikacije ne vrača na različico pred #818: ta bere `select('*')` in bi prenehala delovati. |
+| `migrations/20261226161500_ai_guest_budget` | ob objavi v `main` | Dnevni proračun AI za goste (`ai_guest_budget`, `ai_guest_calls`). Dokler ni uvedena, `/api/v1/concierge` gostom vrača varen odgovor brez klica modela. |
 | `migrations_after_release/20261225100000_exploration_events` | pred vklopom `CONCIERGE_TRACE_ENABLED` | Tabela za sled AI Concierge. |
 | `migrations_after_release/20261225100100_povprasevanja_approval_state` | pred vklopom `CONCIERGE_APPROVAL_ENABLED` (samo demo) | Stolpec `povprasevanja.approval_state`. |
 

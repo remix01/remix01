@@ -1,4 +1,14 @@
 import { z } from 'zod'
+import { SUPPORTED_CONCIERGE_LANGUAGES, type ConciergeLanguage } from '@/lib/ai/concierge-types'
+
+export const CONCIERGE_MESSAGE_MAX = 2000
+
+export const conciergeBodySchema = z.object({
+  message: z.string().trim().min(1, 'Sporočilo je obvezno').max(CONCIERGE_MESSAGE_MAX, 'Sporočilo je predolgo'),
+  language: z.enum(SUPPORTED_CONCIERGE_LANGUAGES as [ConciergeLanguage, ...ConciergeLanguage[]]).optional(),
+  // Accepted for compatibility with /api/ai/concierge; pictures are not read yet.
+  imageUrl: z.string().optional(),
+})
 
 export const notificationsListQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),

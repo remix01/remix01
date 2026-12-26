@@ -11,6 +11,12 @@ import { useTextToSpeech } from '@/hooks/useTextToSpeech'
 import { useLanguage } from '@/hooks/useLanguage'
 import { generateFilePath, uploadFile, validateFile } from '@/lib/storage'
 import type { ConciergeLanguage } from '@/lib/ai/concierge-types'
+import type { ConciergeAction, ConciergeReply } from '@/lib/ai/structured-output'
+
+// Set NEXT_PUBLIC_CONCIERGE_V1=false and redeploy to return to /api/ai/concierge.
+const USE_V1 = process.env.NEXT_PUBLIC_CONCIERGE_V1 !== 'false'
+/** Same limit as in the request schema of /api/v1/concierge */
+const MAX_QUESTION = 2000
 
 type WidgetLanguage = 'sl' | 'en'
 
@@ -84,6 +90,7 @@ export function AIConciergePopup() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [assistantReply, setAssistantReply] = useState<string | null>(null)
+  const [replyActions, setReplyActions] = useState<ConciergeAction[]>([])
   const [askedQuestion, setAskedQuestion] = useState('')
   const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null)
   const [attachmentPreview, setAttachmentPreview] = useState<string | null>(null)
@@ -99,6 +106,7 @@ export function AIConciergePopup() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const replyRef = useRef<HTMLDivElement | null>(null)
+  const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const { language, setLanguage } = useLanguage('sl')
   const activeLanguage: WidgetLanguage = language === 'en' ? 'en' : 'sl'
   const t = I18N[activeLanguage]
@@ -292,21 +300,34 @@ export function AIConciergePopup() {
         source: 'ai_concierge_widget',
       }
 
-      const response = await fetch('/api/ai/concierge', {
+      const response = await fetch(USE_V1 ? '/api/v1/concierge' : '/api/ai/concierge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
 
-      if (response.status === 429) {
+      const data = await response.json().catch(() => ({}))
+      // A reached limit also comes with a reply and its buttons.
+      const answer: Pick<ConciergeReply, 'reply' | 'actions'> | undefined = USE_V1
+        ? data.data
+        : response.ok
+          ? {
+              reply: typeof data.message === 'string' ? data.message : '',
+              actions: [
+                { type: 'submit_inquiry', label: t.submitRequest },
+                { type: 'browse_providers', label: t.browse },
+              ],
+            }
+          : undefined
+
+      if (!answer) {
+        if (response.status !== 429) throw new Error('Submit failed')
         setErrorMessage(t.rateLimited)
         return
       }
-      if (!response.ok) throw new Error('Submit failed')
 
-      const data = await response.json().catch(() => ({}))
-      const reply = typeof data.message === 'string' ? data.message : ''
-      setAssistantReply(reply || null)
+      setAssistantReply(answer.reply || null)
+      setReplyActions(answer.actions)
       setAskedQuestion(query)
       setStatusMessage(null)
       setInput('')
@@ -316,6 +337,46 @@ export function AIConciergePopup() {
     } finally {
       setIsSubmitting(false)
     }
+  }
+
+  // The assistant does not remember earlier questions, so the question is kept with the addition.
+  const addToQuestion = (text: string) => {
+    setInput(`${input.trim() || askedQuestion} ${text} `.slice(0, MAX_QUESTION))
+    inputRef.current?.focus()
+  }
+
+  const renderAction = (action: ConciergeAction, index: number) => {
+    const href = action.type === 'browse_providers' ? '/mojstri' : action.type === 'contact_human' ? '/contact' : null
+    const props = {
+      variant: index === 0 ? ('default' as const) : ('outline' as const),
+      className: cn('h-auto min-h-11 max-w-full whitespace-normal text-left', index > 0 && 'bg-white'),
+    }
+    const key = `${action.type}:${action.label}`
+
+    if (href) {
+      return (
+        <Button key={key} {...props} asChild>
+          <Link href={href}>{action.label}</Link>
+        </Button>
+      )
+    }
+    return (
+      <Button
+        key={key}
+        type="button"
+        {...props}
+        onClick={() => {
+          if (action.type === 'ask_more') {
+            addToQuestion(String(action.payload?.text ?? action.label))
+            return
+          }
+          setOpen(false)
+          openInquiryForm(action.type === 'submit_inquiry' ? askedQuestion : '')
+        }}
+      >
+        {action.label}
+      </Button>
+    )
   }
 
   return (
@@ -363,6 +424,8 @@ export function AIConciergePopup() {
 
           {/* Text input */}
           <textarea
+            ref={inputRef}
+            maxLength={MAX_QUESTION}
             aria-label="LiftGO concierge input"
             className="mt-3 min-h-28 w-full rounded-xl border border-slate-200 p-3 text-sm outline-none transition focus:border-emerald-500"
             placeholder={interimTranscript || t.placeholder}
@@ -504,19 +567,7 @@ export function AIConciergePopup() {
               </div>
               <p className="whitespace-pre-wrap text-sm text-emerald-900">{assistantReply}</p>
               <div className="mt-3 flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  className="min-h-11"
-                  onClick={() => {
-                    setOpen(false)
-                    openInquiryForm(askedQuestion)
-                  }}
-                >
-                  {t.submitRequest}
-                </Button>
-                <Button variant="outline" className="min-h-11 bg-white" asChild>
-                  <Link href="/mojstri">{t.browse}</Link>
-                </Button>
+                {replyActions.map(renderAction)}
               </div>
             </div>
           )}
