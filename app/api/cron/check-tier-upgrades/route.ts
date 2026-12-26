@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
         if (updateError) throw new Error(updateError.message)
 
         const userRow = Array.isArray(craftworker.user) ? craftworker.user[0] : craftworker.user
-        const fullName = (userRow as any)?.name || craftworker.user_id
+        const fullName = (userRow as any)?.name ?? craftworker.user_id
         const email = (userRow as any)?.email
 
         upgradeCount++

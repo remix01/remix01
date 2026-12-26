@@ -11,6 +11,7 @@
  * Events are logged to event_log table for audit trail + analytics.
  */
 
+import { after } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/server'
 import type { EventName, EventPayload, LiftGOEvents } from './eventTypes'
 
@@ -42,17 +43,24 @@ class EventBus {
     payload: EventPayload<T>
   ): Promise<void> {
     // Fire-and-forget for non-blocking behavior
-    Promise.resolve()
+    const work = Promise.resolve()
       .then(async () => {
         // Persist to outbox for reliability
         const { outbox } = await import('./outbox')
-        await outbox.publish(event, payload)
+        // Not saved: the direct dispatch below is then the only chance
+        await outbox.publish(event, payload).catch(() => {})
       })
       .then(() => this.logEvent(event, payload))
       .then(() => this.dispatchHandlers(event, payload))
       .catch((err: any) => {
         console.error('[EventBus] Error in event dispatch:', err)
       })
+    try {
+      // Vercel may freeze the function once the response is sent
+      after(() => work)
+    } catch {
+      // Outside a request (scripts, tests)
+    }
   }
 
   /**
@@ -71,7 +79,7 @@ class EventBus {
       return
     }
 
-    await Promise.allSettled(
+    const results = await Promise.allSettled(
       handlers.map((handler: any) =>
         handler(payload).catch((err: any) => {
           console.error(`[EventBus] Handler error for ${event}:`, err)
@@ -79,6 +87,8 @@ class EventBus {
         })
       )
     )
+    const failure = results.find((r) => r.status === 'rejected')
+    if (failure) throw (failure as PromiseRejectedResult).reason
   }
 
   /**

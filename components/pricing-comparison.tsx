@@ -458,7 +458,7 @@ export function PricingComparison() {
               </div>
 
               <h3 className="mt-4 font-display text-2xl font-bold text-foreground">PREMIUM</h3>
-              <p className="mt-2 text-sm text-muted-foreground">9 € / mesec</p>
+              <p className="mt-2 text-sm text-muted-foreground">20 € / mesec</p>
               
               <div className="mt-6 border-t pt-6">
                 <div className="space-y-3">

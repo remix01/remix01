@@ -156,7 +156,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     // Cache only for simple haiku agents (not offer_writing/comparison which use context)
     const useCache = agentDef.model_preference === 'haiku' || agentDef.model_preference === 'auto'
     const noContextProvided = !context || Object.keys(context).length === 0
-    const cacheKey = useCache && noContextProvided ? buildCacheKey(`${agentType}:${message}`) : null
+    const cacheKey = useCache && noContextProvided ? buildCacheKey(JSON.stringify([agentType, user.id, claudeMessages, message])) : null
 
     if (cacheKey) {
       const cached = await getCachedResponse(cacheKey)

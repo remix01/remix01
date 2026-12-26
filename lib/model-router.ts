@@ -1,6 +1,8 @@
 // Model routing: Haiku for simple messages, Sonnet for complex ones
 // Expected distribution: ~80% Haiku, ~20% Sonnet
 
+import { CLAUDE_COSTS } from '@/lib/ai/models'
+
 export type ModelSelection = {
   modelId: string
   reason: string
@@ -96,6 +98,7 @@ export function selectModel(message: string): ModelSelection {
 const MODEL_COSTS: Record<string, { input: number; output: number }> = {
   'claude-haiku-4-5-20251001': { input: 0.8, output: 4.0 },
   'claude-sonnet-4-6': { input: 3.0, output: 15.0 },
+  ...CLAUDE_COSTS,
 }
 
 export function estimateCost(modelId: string, inputTokens: number, outputTokens: number): number {

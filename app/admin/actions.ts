@@ -330,6 +330,7 @@ export async function suspendiranjPartnerja(id: string, razlog?: string) {
 }
 
 export async function getStranka(id: string): Promise<Stranka | null> {
+  await ensureAdminAccess()
   const { data: user } = await supabaseAdmin
     .from('profiles')
     .select('*')
@@ -354,6 +355,7 @@ export async function getStranka(id: string): Promise<Stranka | null> {
 }
 
 export async function getPartner(id: string): Promise<Partner | null> {
+  await ensureAdminAccess()
   const [{ data: profile }, { data: profileData }, { data: categoryLink }] = await Promise.all([
     supabaseAdmin.from('obrtnik_profiles').select('*').eq('id', id).single(),
     supabaseAdmin.from('profiles').select('email, phone').eq('id', id).maybeSingle(),
@@ -532,15 +534,46 @@ export async function getAdminOffers(
 
 export async function updateStrankaStatus(id: string, status: 'AKTIVEN' | 'SUSPENDIRAN') {
   await ensureAdminAccess()
+  if (status === 'AKTIVEN') {
+    // Lifts the login ban set by deactivateStranka
+    const { error } = await supabaseAdmin.auth.admin.updateUserById(id, { ban_duration: 'none' })
+    if (error) throw error
+  }
   await canonicalWriteGateway.createOrUpdateProfile({ id, is_suspended: status === 'SUSPENDIRAN' }, 'admin.updateStrankaStatus')
   revalidatePath(`/admin/stranke/${id}`)
   revalidatePath('/admin/stranke')
 }
 
-export async function deleteStranka(id: string) {
-  await ensureAdminAccess()
-  await canonicalWriteGateway.deleteProfile(id, 'admin.deleteStranka')
-  revalidatePath('/admin/stranke')
+/**
+ * Blocks the customer's login and keeps all data. A profile cannot be deleted:
+ * escrow_audit_log is immutable, so the foreign key cannot clear performed_by.
+ * updateStrankaStatus(id, 'AKTIVEN') reverses it.
+ */
+export async function deactivateStranka(id: string): Promise<{ success: boolean; error?: string }> {
+  try {
+    const admin = await requireAdmin()
+
+    const [profile, adminUser] = await Promise.all([
+      supabaseAdmin.from('profiles').select('id, is_suspended').eq('id', id).eq('role', 'narocnik').maybeSingle(),
+      supabaseAdmin.from('admin_users').select('id').eq('auth_user_id', id).eq('aktiven', true).maybeSingle(),
+    ])
+    if (profile.error) throw profile.error
+    if (adminUser.error) throw adminUser.error
+    if (!profile.data) return { success: false, error: 'Stranka ne obstaja.' }
+    if (adminUser.data) return { success: false, error: 'Računa administratorja ni mogoče deaktivirati.' }
+
+    const { error: banError } = await supabaseAdmin.auth.admin.updateUserById(id, { ban_duration: '876000h' })
+    if (banError) throw banError
+    await canonicalWriteGateway.createOrUpdateProfile({ id, is_suspended: true }, 'admin.deactivateStranka')
+    await logAction(admin.userId, 'CUSTOMER_DEACTIVATED', 'profiles', id, { is_suspended: profile.data.is_suspended }, { is_suspended: true })
+
+    revalidatePath(`/admin/stranke/${id}`)
+    revalidatePath('/admin/stranke')
+    return { success: true }
+  } catch (e: any) {
+    console.error('[deactivateStranka] failed:', id, e)
+    return { success: false, error: e.message || 'Napaka pri deaktivaciji stranke' }
+  }
 }
 
 export async function updateStranka(
@@ -707,16 +740,22 @@ export async function reaktivirajPartnerja(id: string): Promise<{ success: boole
 }
 
 export async function bulkSuspendStranke(ids: string[]): Promise<void> {
+  await ensureAdminAccess()
   await Promise.all(ids.map(id => canonicalWriteGateway.createOrUpdateProfile({ id, is_suspended: true }, 'admin.bulkSuspendStranke')))
   revalidatePath('/admin/stranke')
 }
 
-export async function bulkDeleteStranke(ids: string[]): Promise<void> {
-  await Promise.all(ids.map(id => canonicalWriteGateway.deleteProfile(id, 'admin.bulkDeleteStranke')))
-  revalidatePath('/admin/stranke')
+export async function bulkDeactivateStranke(ids: string[]): Promise<{ success: boolean; error?: string }> {
+  await ensureAdminAccess()
+  const results = await Promise.all(ids.map(deactivateStranka))
+  const failed = results.filter(r => !r.success)
+  return failed.length
+    ? { success: false, error: `Neuspešnih deaktivacij: ${failed.length} od ${ids.length}. ${failed[0].error}` }
+    : { success: true }
 }
 
 export async function exportStrankeCSV(): Promise<string> {
+  await ensureAdminAccess()
   const { data: users } = await supabaseAdmin
     .from('profiles')
     .select('*')
@@ -741,6 +780,7 @@ export async function dodajStranko(data: {
   lokacija?: string
 }): Promise<{ success: boolean; error?: string }> {
   try {
+    await ensureAdminAccess()
     const email = data.email.trim().toLowerCase()
     const ime = data.ime.trim()
     const priimek = data.priimek.trim()
@@ -860,6 +900,7 @@ export async function dodajPartnerja(data: {
   payment_confirmed?: boolean
 }): Promise<{ success: boolean; error?: string }> {
   try {
+    await ensureAdminAccess()
     const businessName = data.business_name.trim()
     const email = data.email.trim().toLowerCase()
     const fullName = [data.ime?.trim(), data.priimek?.trim()].filter(Boolean).join(' ').trim()
@@ -1125,6 +1166,7 @@ export async function getAktivneKategorije() {
 }
 
 export async function getChartData(): Promise<{ stranke: ChartData[]; partnerji: ChartData[] }> {
+  await ensureAdminAccess()
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Maj', 'Jun', 'Jul', 'Avg', 'Sep', 'Okt', 'Nov', 'Dec']
   const now = new Date()
   const chartData: { stranke: ChartData[]; partnerji: ChartData[] } = {

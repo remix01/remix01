@@ -377,13 +377,13 @@ describe('Usage logging / cost tracking side-effect contract', () => {
   })
 
   it('materials / job-summary / quote-generator keep cost summary + usage log side-effects', () => {
-    expect(routeSrc.materials).toMatch(/upsert_agent_cost_summary/)
+    expect(routeSrc.materials).toMatch(/recordAgentCost\(/)
     expect(routeSrc.materials).toMatch(/from\('ai_usage_logs'\)\.insert\(|logAgentUsage\(/)
 
-    expect(routeSrc.jobSummary).toMatch(/upsert_agent_cost_summary/)
+    expect(routeSrc.jobSummary).toMatch(/recordAgentCost\(/)
     expect(routeSrc.jobSummary).toMatch(/from\('ai_usage_logs'\)\.insert\(|logAgentUsage\(/)
 
-    expect(routeSrc.quoteGenerator).toMatch(/upsert_agent_cost_summary/)
+    expect(routeSrc.quoteGenerator).toMatch(/recordAgentCost\(/)
     expect(routeSrc.quoteGenerator).toMatch(/from\('ai_usage_logs'\)\.insert\(|logAgentUsage\(/)
   })
 })
