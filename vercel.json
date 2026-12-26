@@ -53,5 +53,15 @@
       "path": "/api/cron/escrow-auto-release",
       "schedule": "0 3 * * *"
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "stabilization/pr-01-runtime-safety": false,
+      "stabilization/pr-02-access-realtime": false,
+      "stabilization/pr-03-financial-integrity": false,
+      "stabilization/pr-04-portal-statuses": false,
+      "stabilization/pr-05-ai-offer-analysis": false,
+      "stabilization/pr-06-admin-analytics": false
+    }
+  }
 }

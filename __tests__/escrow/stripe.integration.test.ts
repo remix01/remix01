@@ -30,8 +30,7 @@ describe('Stripe Integration Tests', () => {
 
     it('should retrieve payment intent', async () => {
       if (!paymentIntentId) {
-        console.log('Skipping: no payment intent created')
-        return
+        throw new Error('Stripe test setup did not create a PaymentIntent')
       }
 
       const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId)
@@ -40,8 +39,7 @@ describe('Stripe Integration Tests', () => {
 
     it('should cancel payment intent', async () => {
       if (!paymentIntentId) {
-        console.log('Skipping: no payment intent to cancel')
-        return
+        throw new Error('Stripe test setup did not create a PaymentIntent to cancel')
       }
 
       const cancelled = await stripe.paymentIntents.cancel(paymentIntentId)

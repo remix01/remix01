@@ -1,4 +1,14 @@
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
+// Exercise the reminder handler with an acquired lock. Redis outage behavior is
+// covered separately by cron/phase5 guard tests.
+jest.mock('@/lib/cache/redis-client', () => ({
+  ...jest.requireActual('@/lib/cache/redis-client'),
+  getRedis: () => ({
+    set: async () => 'OK',
+    get: async () => null,
+    eval: async () => 1,
+  }),
+}))
 
 import { NextRequest } from 'next/server'
 

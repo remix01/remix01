@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto'
 /**
  * Cron execution guard — shared protection for all Vercel cron routes.
  *
@@ -11,9 +12,8 @@
  *   5. Unhandled-error catch — never propagates, returns 500 instead
  *
  * Lock backend: Upstash Redis (already used project-wide via getRedis()).
- * If Redis is unavailable the guard logs a warning and proceeds without a
- * lock — application-level idempotency (DB claim patterns, RPC idempotency)
- * remains the safety net for financial operations.
+ * Redis outage prevents execution. Financial handlers must additionally retain
+ * their database claims and provider idempotency keys.
  *
  * Usage:
  *   export const GET = withCronGuard(
@@ -87,6 +87,7 @@ export function withCronGuard(opts: CronGuardOptions, handler: Handler): Handler
     const redis = getRedis()
     const start = Date.now()
     let lockAcquired = false
+    const lockToken = randomUUID()
 
     try {
       // ── 2. Window idempotency ─────────────────────────────────────────────
@@ -105,26 +106,28 @@ export function withCronGuard(opts: CronGuardOptions, handler: Handler): Handler
       // ── 3. Overlap lock ───────────────────────────────────────────────────
       if (redis) {
         let acquired: string | null
-        let redisError = false
         try {
-          acquired = await redis.set(lockKey, '1', { nx: true, ex: lockTtlSeconds })
+          acquired = await redis.set(lockKey, lockToken, { nx: true, ex: lockTtlSeconds })
         } catch (err) {
-          // Network/Upstash error — distinct from NX contention.
-          // Proceed unlocked so a Redis outage does not silently drop jobs.
-          redisError = true
-          acquired = null
-          cronLog('warn', jobName, 'lock_redis_error:proceeding_unlocked', { err: describeError(err) })
+          // Connectivity failure prevents execution; NX contention is a separate skip.
+          cronLog('error',jobName,'lock_redis_unavailable')
+          return NextResponse.json({error:'redis_unavailable',degraded:true},{status:503})
         }
-        if (!redisError && acquired === null) {
+        if (acquired === null) {
           // NX returned null → another instance holds the lock
           cronLog('warn', jobName, 'skip:locked')
           return NextResponse.json({ ok: true, skipped: true, reason: 'already_running' })
         }
-        if (!redisError) lockAcquired = true
+        lockAcquired = true
       } else {
-        cronLog('warn', jobName, 'no_redis:proceeding_unlocked')
+        cronLog('error',jobName,'redis_not_configured')
+        return NextResponse.json({error:'redis_unavailable',degraded:true},{status:503})
       }
 
+      if (windowKey && windowTtlSeconds && redis) {
+        const done = await redis.get('cron:win:' + jobName + ':' + windowKey())
+        if (done !== null) return NextResponse.json({ok:true,skipped:true,reason:'window_completed'})
+      }
       cronLog('info', jobName, 'start')
 
       // ── 4. Execute ────────────────────────────────────────────────────────
@@ -133,7 +136,7 @@ export function withCronGuard(opts: CronGuardOptions, handler: Handler): Handler
       // ── 5. Mark window complete (only on success) ─────────────────────────
       if (windowKey && windowTtlSeconds && redis && response.status < 400) {
         const wKey = `cron:win:${jobName}:${windowKey()}`
-        await redis.set(wKey, '1', { ex: windowTtlSeconds }).catch(() => null)
+        await redis.set(wKey, '1', { ex: windowTtlSeconds })
       }
 
       cronLog('info', jobName, 'done', { ms: Date.now() - start, status: response.status })
@@ -144,7 +147,7 @@ export function withCronGuard(opts: CronGuardOptions, handler: Handler): Handler
     } finally {
       // Always release the lock, even if handler threw
       if (lockAcquired && redis) {
-        await redis.del(lockKey).catch(() => null)
+        await redis.eval("if redis.call('get',KEYS[1]) == ARGV[1] then return redis.call('del',KEYS[1]) else return 0 end",[lockKey],[lockToken]).catch(() => null)
       }
     }
   }
