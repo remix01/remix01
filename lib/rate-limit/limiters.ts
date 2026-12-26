@@ -69,6 +69,13 @@ export const aiAuthLimiter = new RateLimiter(
   'ai-auth'
 )
 
+// AI endpoints that do not count towards the daily agent quota
+export const aiDailyLimiter = new RateLimiter(
+  24 * 60 * 60 * 1000, // 24 hours
+  50,                  // 50 requests per user and endpoint
+  'ai-daily'
+)
+
 // Payment/checkout endpoints
 export const paymentLimiter = new RateLimiter(
   60 * 1000,      // 1 minute
@@ -108,6 +115,7 @@ export const RATE_LIMITERS = {
   ai: aiLimiter,
   aiGuest: aiGuestLimiter,
   aiAuth: aiAuthLimiter,
+  aiDaily: aiDailyLimiter,
   payment: paymentLimiter,
   webhook: webhookLimiter,
   bid: bidLimiter,
@@ -169,4 +177,9 @@ export async function checkAIRateLimit(
   }
 
   return null
+}
+
+/** True while the user is within the daily limit of this endpoint. Counts the request. */
+export async function withinDailyAILimit(userId: string, endpoint: string): Promise<boolean> {
+  return (await aiDailyLimiter.check(`${endpoint}:user:${userId}`)).allowed
 }

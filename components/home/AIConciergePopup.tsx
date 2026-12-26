@@ -1,9 +1,11 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
 import { Bot, Globe, Mic, MicOff, Paperclip, Square, Volume2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { openInquiryForm } from '@/lib/inquiry-form'
 import { useSpeechToText } from '@/hooks/useSpeechToText'
 import { useTextToSpeech } from '@/hooks/useTextToSpeech'
 import { useLanguage } from '@/hooks/useLanguage'
@@ -25,6 +27,9 @@ const I18N: Record<WidgetLanguage, Record<string, string>> = {
     uploadError: 'Nalaganje datoteke ni uspelo. Poskusite znova.',
     uploadValidationError: 'Nepodprt tip ali prevelika datoteka.',
     genericError: 'Prišlo je do napake. Poskusite znova.',
+    rateLimited: 'Preveč vprašanj naenkrat. Poskusite znova čez minuto.',
+    submitRequest: 'Oddaj povpraševanje',
+    browse: 'Poglej mojstre',
     uploading: 'Nalagam datoteko...',
     thinking: 'Pripravljam odgovor...',
     tipsLabel: 'Namig:',
@@ -52,6 +57,9 @@ const I18N: Record<WidgetLanguage, Record<string, string>> = {
     uploadError: 'File upload failed. Please try again.',
     uploadValidationError: 'Unsupported file type or file too large.',
     genericError: 'Something went wrong. Please try again.',
+    rateLimited: 'Too many questions at once. Try again in a minute.',
+    submitRequest: 'Submit a request',
+    browse: 'Browse professionals',
     uploading: 'Uploading file...',
     thinking: 'Preparing response...',
     tipsLabel: 'Tip:',
@@ -76,6 +84,7 @@ export function AIConciergePopup() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [assistantReply, setAssistantReply] = useState<string | null>(null)
+  const [askedQuestion, setAskedQuestion] = useState('')
   const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null)
   const [attachmentPreview, setAttachmentPreview] = useState<string | null>(null)
   const [attachmentName, setAttachmentName] = useState<string | null>(null)
@@ -89,6 +98,7 @@ export function AIConciergePopup() {
   const audioStreamRef = useRef<MediaStream | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const replyRef = useRef<HTMLDivElement | null>(null)
   const { language, setLanguage } = useLanguage('sl')
   const activeLanguage: WidgetLanguage = language === 'en' ? 'en' : 'sl'
   const t = I18N[activeLanguage]
@@ -124,6 +134,11 @@ export function AIConciergePopup() {
     return () => window.removeEventListener('liftgo:open-concierge', handler as EventListener)
   }, [])
 
+  // On phones the reply and its buttons start below the visible part of the panel
+  useEffect(() => {
+    if (assistantReply) replyRef.current?.scrollIntoView({ block: 'start' })
+  }, [assistantReply])
+
   // Stop audio recording stream on unmount/close
   useEffect(() => {
     return () => {
@@ -146,7 +161,9 @@ export function AIConciergePopup() {
     }
 
     try {
-      await navigator.mediaDevices.getUserMedia({ audio: true })
+      // Only asks for permission; speech recognition opens the microphone itself.
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream.getTracks().forEach((track) => track.stop())
       start()
     } catch {
       setErrorMessage(t.micDenied)
@@ -281,11 +298,16 @@ export function AIConciergePopup() {
         body: JSON.stringify(payload),
       })
 
+      if (response.status === 429) {
+        setErrorMessage(t.rateLimited)
+        return
+      }
       if (!response.ok) throw new Error('Submit failed')
 
       const data = await response.json().catch(() => ({}))
       const reply = typeof data.message === 'string' ? data.message : ''
       setAssistantReply(reply || null)
+      setAskedQuestion(query)
       setStatusMessage(null)
       setInput('')
       removeAttachment()
@@ -464,7 +486,7 @@ export function AIConciergePopup() {
 
           {/* AI reply */}
           {assistantReply && (
-            <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+            <div ref={replyRef} className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-emerald-800">{t.aiReplyTitle}</p>
                 {ttsSupported && (
@@ -481,6 +503,21 @@ export function AIConciergePopup() {
                 )}
               </div>
               <p className="whitespace-pre-wrap text-sm text-emerald-900">{assistantReply}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  className="min-h-11"
+                  onClick={() => {
+                    setOpen(false)
+                    openInquiryForm(askedQuestion)
+                  }}
+                >
+                  {t.submitRequest}
+                </Button>
+                <Button variant="outline" className="min-h-11 bg-white" asChild>
+                  <Link href="/mojstri">{t.browse}</Link>
+                </Button>
+              </div>
             </div>
           )}
 
