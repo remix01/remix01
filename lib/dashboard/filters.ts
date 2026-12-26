@@ -33,12 +33,11 @@ export function normalizeDashboardStatus(status?: string | null): CanonicalLeadS
   return mapped === 'unknown' ? undefined : mapped
 }
 
-export function parseDashboardFilters(input: DashboardFilterInput): DashboardFilters {
-  const defaults = getDefaultDashboardFilters()
+export function parseDashboardFilters(input: DashboardFilterInput, defaultDateRange: DashboardDateRange = getDefaultDashboardFilters().dateRange): DashboardFilters {
   const dateRangeRaw = readParam(input, 'dateRange')?.toLowerCase()
   const dateRange = (dateRangeRaw && (DASHBOARD_DATE_RANGES as readonly string[]).includes(dateRangeRaw))
     ? (dateRangeRaw as DashboardDateRange)
-    : defaults.dateRange
+    : defaultDateRange
 
   const status = normalizeDashboardStatus(readParam(input, 'status'))
   const categoryRaw = readParam(input, 'category')?.trim()

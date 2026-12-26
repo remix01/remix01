@@ -49,7 +49,7 @@ async function fetchPartnerDashboardSummary({ userId, filters }: { userId: strin
     .filter((name: unknown): name is string => typeof name === 'string')
 
   // Phase 2: fetch completion status and open requests in parallel.
-  // Pass offers.length so getCompletionStatus skips its own ponudbe count query.
+  // Onboarding is historical; a display date filter must not undo completion.
   let openRequestsQuery = supabase
     .from('povprasevanja')
     .select('id', { count: 'exact', head: true })
@@ -66,7 +66,7 @@ async function fetchPartnerDashboardSummary({ userId, filters }: { userId: strin
   }
 
   const [completionStatus, openRequestsRes] = await Promise.all([
-    getCompletionStatus(userId, offers.length),
+    getCompletionStatus(userId, offersRes.data?.length ?? 0),
     openRequestsQuery,
   ])
 

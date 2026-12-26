@@ -62,7 +62,7 @@ function PartnerDashboardInner() {
   const [vacationLoading, setVacationLoading] = useState(false)
   const skipFirstRefresh = useRef(true)
 
-  const filterQuery = serializeDashboardFilters(parseDashboardFilters(searchParams))
+  const filterQuery = serializeDashboardFilters(parseDashboardFilters(searchParams, 'custom'))
 
   const toggleVacationMode = async (enabled: boolean) => {
     setVacationLoading(true)
@@ -85,7 +85,7 @@ function PartnerDashboardInner() {
     if (!id) return
     const summary = await getPartnerDashboardSummary({
       userId: id,
-      filters: parseDashboardFilters(searchParams),
+      filters: parseDashboardFilters(searchParams, 'custom'),
     })
     setOffers(summary.offers as unknown as Offer[])
     if (summary.onboardingProgress) setCompletionStatus(summary.onboardingProgress)
@@ -111,7 +111,7 @@ function PartnerDashboardInner() {
 
         const summary = await getPartnerDashboardSummary({
           userId: partnerData.id,
-          filters: parseDashboardFilters(searchParams),
+          filters: parseDashboardFilters(searchParams, 'custom'),
         })
 
         if (summary.onboardingProgress) setCompletionStatus(summary.onboardingProgress)
@@ -138,7 +138,7 @@ function PartnerDashboardInner() {
       }
       const summary = await getPartnerDashboardSummary({
         userId: partner.id,
-        filters: parseDashboardFilters(searchParams),
+        filters: parseDashboardFilters(searchParams, 'custom'),
       })
       setOffers(summary.offers as unknown as Offer[])
       setOpenRequestsCount(summary.relevantOpenRequests)
