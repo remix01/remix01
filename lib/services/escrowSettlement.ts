@@ -68,7 +68,10 @@ async function releaseDecision(row: EscrowRow, ctx: SettlementContext): Promise<
     if (error) throw new EscrowError('Preverjanje odločitve ni uspelo.', 503)
     const decision = data?.map(r => r.new_state as Record<string, unknown> | null).find(d =>
       d && d.version === row.lock_version && d.partner === row.partner_id &&
-      d.intent === row.stripe_payment_intent_id && d.amount === row.amount_total_cents && d.net === row.payout_cents)
+      d.intent === row.stripe_payment_intent_id && d.amount === row.amount_total_cents && d.net === row.payout_cents &&
+      typeof d.actor_id === 'string' && d.actor_id !== row.partner_id &&
+      (d.actor === 'admin' || (d.actor === 'customer' && d.actor_id === row.user_id &&
+        row.status !== 'disputed' && row.status !== 'resolving')))
     if (!decision || typeof decision.actor_id !== 'string' ||
         (decision.actor !== 'admin' && decision.actor !== 'customer')) throw new EscrowError('Manjka potrditev izplačila.', 409)
     ctx = { actor: decision.actor, actorId: decision.actor_id, reason: 'approved_retry' }
@@ -166,7 +169,7 @@ async function run(escrow: any, op: Operation, from: 'paid' | 'disputed', ctx: S
     }
 
     // Revalidate the claimed terms against the durable, version-bound approval.
-    ctx = await releaseDecision(escrow, { actor: 'system' })
+    await releaseDecision(escrow, { actor: 'system' })
     const chargeId = await captureFunds(escrow)
     const destination = await payoutAccount(escrow.partner_id)
     if (!destination) {

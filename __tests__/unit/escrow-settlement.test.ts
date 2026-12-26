@@ -318,3 +318,10 @@ it.each(['pending','inactive',undefined])('does not pay without verified active 
  await expect(releaseEscrow('esc-1','paid',ctx)).resolves.toMatchObject({payoutPending:true,status:'paid'})
  expect(mockStripe.transfers.create).not.toHaveBeenCalled()
 })
+
+it('an abandoned customer approval cannot shadow a valid finance decision after a dispute',async()=>{
+ setup({status:'disputed'})
+ mockDb.current.tables.escrow_audit_log.push({transaction_id:'esc-1',action:'release_approved',new_state:{actor:'customer',actor_id:'customer-1',version:1,partner:'partner-1',intent:'pi_1',amount:10000,net:9000}})
+ await expect(releaseEscrow('esc-1','disputed',{actor:'admin',actorId:'finance-1'})).resolves.toMatchObject({status:'released'})
+ expect(mockStripe.transfers.create).toHaveBeenCalledTimes(1)
+})
