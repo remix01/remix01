@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { executeAgent } from '@/lib/ai/orchestrator'
 import { executeRedisOperation } from '@/lib/cache/redis-client'
+import { inquiryAnalysisSchema, parseAnalysis } from '@/lib/ai/analysis-output'
 import { createClient } from '@/lib/supabase/server'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
 
@@ -72,13 +73,14 @@ Vrni JSON oblike:
       useTools: false,
     })
 
-    const jsonMatch = ai.response.match(/\{[\s\S]*\}/)
-    const parsed = safeJsonParse(jsonMatch?.[0] || ai.response, {
-      summary: [],
-      estimatedMaterials: [],
-      estimatedDuration: 'Ni ocene',
-      redFlags: [],
-    })
+    const parsed = parseAnalysis(inquiryAnalysisSchema, ai.response)
+    if (!parsed) {
+      // Not cached, so the next try asks the model again
+      return NextResponse.json({
+        success: true,
+        data: { summary: [], estimatedMaterials: [], estimatedDuration: 'Ni ocene', redFlags: [] },
+      })
+    }
 
     await executeRedisOperation(
       (redis) => redis.set(cacheKey, JSON.stringify(parsed), { ex: 60 * 60 * 6 }),

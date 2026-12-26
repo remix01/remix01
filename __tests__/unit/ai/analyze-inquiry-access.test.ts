@@ -42,6 +42,14 @@ it('analyses the stored text and not the text from the browser', async () => {
   expect(executeAgent.mock.calls[0][0].userMessage).not.toContain('podtaknjeno')
 })
 
+it('does not cache a reply without an analysis', async () => {
+  for (const response of ['Žal ne morem.', '{}', '{"summary":[]}']) {
+    executeAgent.mockResolvedValueOnce({ response })
+    expect((await (await call({ inquiryId: 'i1' })).json()).data.summary).toEqual([])
+  }
+  expect(store.size).toBe(0)
+})
+
 it('returns the same analysis from the cache', async () => {
   const first = await (await call({ inquiryId: 'i1' })).json()
   const second = await (await call({ inquiryId: 'i1' })).json()
