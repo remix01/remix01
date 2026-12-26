@@ -248,6 +248,28 @@
                   "message": {
                     "type": "string"
                   },
+                  "slot": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "enum": [
+                          "category",
+                          "description",
+                          "location",
+                          "urgency",
+                          "budget"
+                        ]
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "value"
+                    ]
+                  },
                   "language": {
                     "type": "string",
                     "enum": [
@@ -261,10 +283,7 @@
                   "imageUrl": {
                     "type": "string"
                   }
-                },
-                "required": [
-                  "message"
-                ]
+                }
               }
             }
           }
@@ -290,29 +309,191 @@
                         "actions": {
                           "type": "array",
                           "items": {
-                            "type": "object",
-                            "properties": {
-                              "type": {
-                                "type": "string",
-                                "enum": [
-                                  "submit_inquiry",
-                                  "browse_providers",
-                                  "open_form",
-                                  "ask_more",
-                                  "contact_human"
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "submit_inquiry",
+                                      "browse_providers",
+                                      "open_form",
+                                      "ask_more",
+                                      "contact_human"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "payload": {
+                                    "type": "object",
+                                    "additionalProperties": {}
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "label"
                                 ]
                               },
-                              "label": {
-                                "type": "string"
-                              },
-                              "payload": {
+                              {
                                 "type": "object",
-                                "additionalProperties": {}
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "fill_slot"
+                                    ]
+                                  },
+                                  "slot": {
+                                    "type": "string",
+                                    "enum": [
+                                      "category",
+                                      "description",
+                                      "location",
+                                      "urgency",
+                                      "budget"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "slot",
+                                  "label",
+                                  "value"
+                                ]
                               }
-                            },
-                            "required": [
-                              "type",
-                              "label"
+                            ]
+                          }
+                        },
+                        "cards": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "summary"
+                                    ]
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "slots": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "title",
+                                  "slots"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "price"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "range_min": {
+                                    "type": "number"
+                                  },
+                                  "range_max": {
+                                    "type": "number"
+                                  },
+                                  "currency": {
+                                    "type": "string",
+                                    "enum": [
+                                      "EUR"
+                                    ]
+                                  },
+                                  "unit": {
+                                    "type": "string",
+                                    "enum": [
+                                      "hour"
+                                    ]
+                                  },
+                                  "note": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "label",
+                                  "range_min",
+                                  "range_max",
+                                  "currency",
+                                  "unit",
+                                  "note"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "providers"
+                                    ]
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "providers": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "category": {
+                                          "type": "string"
+                                        },
+                                        "city": {
+                                          "type": "string"
+                                        },
+                                        "rating": {
+                                          "type": "number"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "name",
+                                        "category",
+                                        "city",
+                                        "rating"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "title",
+                                  "providers"
+                                ]
+                              }
                             ]
                           }
                         },
@@ -338,6 +519,7 @@
                       "required": [
                         "reply",
                         "actions",
+                        "cards",
                         "canSubmitInquiry",
                         "meta"
                       ]
@@ -456,29 +638,191 @@
                         "actions": {
                           "type": "array",
                           "items": {
-                            "type": "object",
-                            "properties": {
-                              "type": {
-                                "type": "string",
-                                "enum": [
-                                  "submit_inquiry",
-                                  "browse_providers",
-                                  "open_form",
-                                  "ask_more",
-                                  "contact_human"
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "submit_inquiry",
+                                      "browse_providers",
+                                      "open_form",
+                                      "ask_more",
+                                      "contact_human"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "payload": {
+                                    "type": "object",
+                                    "additionalProperties": {}
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "label"
                                 ]
                               },
-                              "label": {
-                                "type": "string"
-                              },
-                              "payload": {
+                              {
                                 "type": "object",
-                                "additionalProperties": {}
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "fill_slot"
+                                    ]
+                                  },
+                                  "slot": {
+                                    "type": "string",
+                                    "enum": [
+                                      "category",
+                                      "description",
+                                      "location",
+                                      "urgency",
+                                      "budget"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "slot",
+                                  "label",
+                                  "value"
+                                ]
                               }
-                            },
-                            "required": [
-                              "type",
-                              "label"
+                            ]
+                          }
+                        },
+                        "cards": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "summary"
+                                    ]
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "slots": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "title",
+                                  "slots"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "price"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "range_min": {
+                                    "type": "number"
+                                  },
+                                  "range_max": {
+                                    "type": "number"
+                                  },
+                                  "currency": {
+                                    "type": "string",
+                                    "enum": [
+                                      "EUR"
+                                    ]
+                                  },
+                                  "unit": {
+                                    "type": "string",
+                                    "enum": [
+                                      "hour"
+                                    ]
+                                  },
+                                  "note": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "label",
+                                  "range_min",
+                                  "range_max",
+                                  "currency",
+                                  "unit",
+                                  "note"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "providers"
+                                    ]
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "providers": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "category": {
+                                          "type": "string"
+                                        },
+                                        "city": {
+                                          "type": "string"
+                                        },
+                                        "rating": {
+                                          "type": "number"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "name",
+                                        "category",
+                                        "city",
+                                        "rating"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "title",
+                                  "providers"
+                                ]
+                              }
                             ]
                           }
                         },
@@ -504,6 +848,7 @@
                       "required": [
                         "reply",
                         "actions",
+                        "cards",
                         "canSubmitInquiry",
                         "meta"
                       ]

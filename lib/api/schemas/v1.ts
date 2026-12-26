@@ -1,10 +1,14 @@
 import { z } from 'zod'
 import { SUPPORTED_CONCIERGE_LANGUAGES, type ConciergeLanguage } from '@/lib/ai/concierge-types'
+import { CONCIERGE_SLOTS } from '@/lib/ai/structured-output'
 
 export const CONCIERGE_MESSAGE_MAX = 2000
 
 export const conciergeBodySchema = z.object({
-  message: z.string().trim().min(1, 'Sporočilo je obvezno').max(CONCIERGE_MESSAGE_MAX, 'Sporočilo je predolgo'),
+  // Either a message or a slot.
+  message: z.string().trim().min(1, 'Sporočilo je obvezno').max(CONCIERGE_MESSAGE_MAX, 'Sporočilo je predolgo').optional(),
+  // A tapped chip. The value is saved as it is, so no model is asked.
+  slot: z.object({ name: z.enum(CONCIERGE_SLOTS), value: z.string().trim().min(1).max(400) }).optional(),
   language: z.enum(SUPPORTED_CONCIERGE_LANGUAGES as [ConciergeLanguage, ...ConciergeLanguage[]]).optional(),
   // Accepted for compatibility with /api/ai/concierge; pictures are not read yet.
   imageUrl: z.string().optional(),

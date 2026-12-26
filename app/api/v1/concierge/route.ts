@@ -1,5 +1,6 @@
-import { randomUUID } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { mapLegacyAgentType } from '@/lib/agents/ai-router'
 import { buildCacheKey, getCachedResponse, setCachedResponse } from '@/lib/ai-cache'
 import { isAIAvailable } from '@/lib/ai/ai-guard'
@@ -10,22 +11,34 @@ import { AgentAccessError, assertAgentAllowed, QuotaExceededError } from '@/lib/
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
 import {
   ConciergeReplySchema,
+  ConciergeSlotsSchema,
   generateStructured,
   maxStructuredCost,
+  type ConciergeCard,
   type ConciergeReply,
+  type ConciergeSlots,
 } from '@/lib/ai/structured-output'
 import { fail, ok } from '@/lib/api/response'
 import { conciergeBodySchema } from '@/lib/api/schemas/v1'
+import { buildCards } from '@/lib/concierge/cards'
 import {
+  buildConciergeInput,
   buildConciergePrompt,
-  conciergeOutputSchema,
+  buildOutputSchema,
+  composeAnswer,
   DAILY_LIMIT_REPLY,
   FALLBACK_REPLY,
   fixedAnswer,
+  mergeSlots,
   parseConciergeOutput,
+  savedReply,
   TOO_FAST_REPLY,
   type ConciergeAnswer,
+  type ModelAnswer,
 } from '@/lib/concierge/reply'
+import { loadSession, saveSession, setSessionCookie } from '@/lib/concierge/session'
+import { parseSlot } from '@/lib/concierge/slots'
+import { getActiveCategoriesPublic } from '@/lib/dal/categories'
 import { Logger } from '@/lib/logger/logger'
 import {
   checkAIRateLimit,
@@ -44,9 +57,12 @@ const logger = new Logger('api/v1/concierge')
 // Signed-in questions count towards the daily quota of this agent.
 const QUOTA_AGENT = 'work_description'
 
-const cachedAnswerSchema = ConciergeReplySchema.pick({ reply: true, actions: true })
+const cachedAnswerSchema = ConciergeReplySchema.pick({ reply: true, actions: true }).extend({
+  topic: z.enum(['same_job', 'new_job', 'other']),
+  slots: ConciergeSlotsSchema,
+})
 
-async function readCache(key: string): Promise<ConciergeAnswer | null> {
+async function readCache(key: string): Promise<ModelAnswer | null> {
   // Redis may return the stored JSON already parsed.
   const stored: unknown = await getCachedResponse(key)
   if (!stored) return null
@@ -56,6 +72,10 @@ async function readCache(key: string): Promise<ConciergeAnswer | null> {
     return null
   }
 }
+
+/** The same text can need another answer when other details are known. */
+const slotsHash = (slots: ConciergeSlots) =>
+  createHash('sha256').update(JSON.stringify(Object.entries(slots).sort())).digest('hex').slice(0, 16)
 
 /** Counts towards the daily quota, which is read from this table. */
 async function logUsage(userId: string, tokensIn: number, tokensOut: number, costUsd: number, durationMs: number) {
@@ -80,21 +100,33 @@ export async function POST(req: NextRequest) {
     if (!body.success) {
       return fail('VALIDATION_ERROR', body.error.issues[0]?.message ?? 'Neveljaven zahtevek')
     }
-    const { message } = body.data
-    const language = detectLanguage(message, body.data.language)
-    const { intent } = determineRouting(message, false)
+    const { message, slot } = body.data
+    if (Boolean(message) === Boolean(slot)) return fail('VALIDATION_ERROR', 'Pošljite sporočilo ali izbran podatek')
 
     // The session alone says who is asking. A user id in the body is ignored.
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
     const model = user ? CLAUDE_SONNET : CLAUDE_HAIKU
 
+    const [session, activeCategories] = await Promise.all([loadSession(req, user?.id ?? null), getActiveCategoriesPublic()])
+    const categories = activeCategories.map(({ slug, name }) => ({ slug, name }))
+    const { state } = session
+
+    // The widget is in Slovenian or English; another language is recognised from the text and kept.
+    const previous = state.language
+    const usual = previous && !['sl', 'en'].includes(previous) ? previous : body.data.language ?? previous
+    const language = message ? detectLanguage(message, usual) : usual ?? 'sl'
+    const intent = message ? determineRouting(message, false).intent : 'fill_slot'
+
     const usage = { tokens_in: 0, tokens_out: 0, cost_usd: 0 }
-    const toReply = (answer: ConciergeAnswer, outcome: { cached?: boolean; fallback?: boolean; limit?: string } = {}): ConciergeReply => {
+    const toReply = (
+      answer: ConciergeAnswer,
+      outcome: { cached?: boolean; fallback?: boolean; limit?: string; cards?: ConciergeCard[] } = {}
+    ): ConciergeReply => {
       const cached = outcome.cached ?? false
       logger.info('concierge_reply', {
         request_id: requestId,
-        model,
+        model: message ? model : null, // a chip does not use a model
         intent,
         language,
         ...usage,
@@ -102,17 +134,26 @@ export async function POST(req: NextRequest) {
         fallback_used: outcome.fallback ?? false,
         ...(outcome.limit ? { limit: outcome.limit } : {}),
         signed_in: Boolean(user),
+        turn: state.turn_count,
+        slots: Object.keys(state.slots), // names only, values are personal
         duration_ms: Date.now() - startedAt,
       })
-      return { ...answer, canSubmitInquiry: true, meta: { cached, request_id: requestId } }
+      return {
+        reply: answer.reply,
+        actions: answer.actions,
+        cards: outcome.cards ?? [],
+        canSubmitInquiry: answer.actions.some(({ type }) => type === 'submit_inquiry'),
+        meta: { cached, request_id: requestId },
+      }
     }
-    const fallback = () => ok(toReply(fixedAnswer(FALLBACK_REPLY, language), { fallback: true }))
+    const fixed = (texts: typeof FALLBACK_REPLY) => fixedAnswer(texts, language, state.slots, categories)
+    const fallback = () => ok(toReply(fixed(FALLBACK_REPLY), { fallback: true }))
     const limited = (texts: typeof DAILY_LIMIT_REPLY, limit: string, retryAfter: number | string) =>
       NextResponse.json(
         {
           ok: false as const,
           error: { code: 'RATE_LIMITED', message: texts[language] },
-          data: toReply(fixedAnswer(texts, language), { limit }),
+          data: toReply(fixed(texts), { limit }),
         },
         { status: 429, headers: { 'Retry-After': String(retryAfter) } }
       )
@@ -120,10 +161,42 @@ export async function POST(req: NextRequest) {
     const tooFast = await checkAIRateLimit(req, user?.id)
     if (tooFast) return limited(TOO_FAST_REPLY, 'minute', tooFast.headers.get('Retry-After') ?? 60)
 
-    // Guests share answers: the reply depends only on the text and the language.
-    const cacheKey = buildCacheKey(`concierge-v1:${user?.id ?? 'guest'}:${language}:${message}`)
+    /** Saves the new details and answers with the next question and the cards. */
+    const respond = async (answer: Pick<ModelAnswer, 'reply' | 'topic' | 'actions'>, slots: ConciergeSlots, cached = false) => {
+      const { cards, warning } =
+        answer.topic === 'other' ? { cards: [], warning: '' } : await buildCards(slots, categories, language)
+      // The question stays last.
+      const reply = warning ? `${answer.reply}\n\n${warning}` : answer.reply
+      const composed = composeAnswer({ ...answer, reply }, slots, categories, language)
+      Object.assign(state, {
+        slots,
+        asked: composed.asked ?? (answer.topic === 'other' ? state.asked : null),
+        language,
+        last_intent: intent,
+        turn_count: state.turn_count + 1,
+        last_reply_id: requestId,
+      })
+      const saved = await saveSession(session)
+      // Without the session the next tap would start from nothing.
+      if (!saved && !message) return fallback()
+
+      const res = ok(toReply(composed, { cached, cards }))
+      if (saved && session.isNew) setSessionCookie(res, session)
+      return res
+    }
+
+    // A tapped chip: no model, so it does not count towards the daily limits.
+    if (slot) {
+      const value = parseSlot(slot.name, slot.value, categories)
+      if (!value) return fail('VALIDATION_ERROR', 'Neveljavna vrednost')
+      const slots = { ...state.slots, ...value }
+      return await respond({ reply: savedReply(slots, categories, language), topic: 'same_job', actions: [] }, slots)
+    }
+    if (!message) return fail('VALIDATION_ERROR', 'Sporočilo je obvezno')
+
+    const cacheKey = buildCacheKey(`concierge-v2:${session.id}:${slotsHash(state.slots)}:${language}:${message}`)
     const cached = await readCache(cacheKey)
-    if (cached) return ok(toReply(cached, { cached: true }))
+    if (cached) return await respond(cached, mergeSlots(state.slots, cached), true)
 
     if (user) {
       try {
@@ -141,10 +214,10 @@ export async function POST(req: NextRequest) {
 
     const request = {
       model,
-      system: buildConciergePrompt(language),
-      message,
-      schema: conciergeOutputSchema,
-      parse: (output: unknown) => parseConciergeOutput(output, language),
+      system: buildConciergePrompt(language, categories),
+      message: buildConciergeInput(message, state.slots, state.asked),
+      schema: buildOutputSchema(categories),
+      parse: (output: unknown) => parseConciergeOutput(output, language, categories),
       replyTokens: 1000,
     } as const
 
@@ -156,7 +229,7 @@ export async function POST(req: NextRequest) {
     }
 
     let costUsd = maxCostUsd
-    let answer: ConciergeAnswer | null = null
+    let answer: ModelAnswer | null = null
     try {
       const result = await generateStructured(getAnthropicClient(), request)
       costUsd = result.costUsd
@@ -170,8 +243,10 @@ export async function POST(req: NextRequest) {
     }
 
     if (!answer) return fallback()
-    await setCachedResponse(cacheKey, JSON.stringify(answer))
-    return ok(toReply(answer))
+    const slots = mergeSlots(state.slots, answer)
+    // An answer that waits for a detail belongs to this moment of the conversation only.
+    if (!composeAnswer(answer, slots, categories, language).asked) await setCachedResponse(cacheKey, JSON.stringify(answer))
+    return await respond(answer, slots)
   } catch (error) {
     console.error('[api/v1/concierge] Failed:', requestId, error instanceof Error ? error.message : error)
     return fail('INTERNAL_ERROR', 'Prišlo je do napake. Poskusite znova.', 500)

@@ -35,6 +35,13 @@ export function zodToOpenApiSchema(schema: ZodTypeAny): OpenApiSchema {
         type: 'string',
         enum: Object.values((unwrapped as z.ZodNativeEnum<Record<string, string>>)._def.values),
       }
+    case ZodFirstPartyTypeKind.ZodLiteral: {
+      const { value } = (unwrapped as z.ZodLiteral<unknown>)._def
+      return { type: typeof value, enum: [value] }
+    }
+    case ZodFirstPartyTypeKind.ZodUnion:
+    case ZodFirstPartyTypeKind.ZodDiscriminatedUnion:
+      return { anyOf: (unwrapped as z.ZodUnion<[ZodTypeAny, ZodTypeAny]>)._def.options.map(zodToOpenApiSchema) }
     case ZodFirstPartyTypeKind.ZodArray:
       return {
         type: 'array',

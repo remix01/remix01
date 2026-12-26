@@ -98,17 +98,70 @@ export const ParseInquirySchema = z.object({
 export const CONCIERGE_ACTION_TYPES = ['submit_inquiry', 'browse_providers', 'open_form', 'ask_more', 'contact_human'] as const
 export type ConciergeActionType = (typeof CONCIERGE_ACTION_TYPES)[number]
 
+const actionLabel = z.string().min(1).max(80)
+
+/** Details the concierge collects about a job (state.slots of a session). */
+export const CONCIERGE_SLOTS = ['category', 'description', 'location', 'urgency', 'budget'] as const
+export type ConciergeSlot = (typeof CONCIERGE_SLOTS)[number]
+
+export const ConciergeSlotsSchema = z.object({
+  /** Slug from the `categories` table */
+  category: z.string().min(1).max(120).optional(),
+  description: z.string().min(1).max(400).optional(),
+  location: z.string().min(2).max(100).optional(),
+  urgency: z.enum(['today', 'this_week', 'not_urgent']).optional(),
+  budget: z.enum(['under_100', '100_300', 'over_300', 'no_limit']).optional(),
+})
+export type ConciergeSlots = z.infer<typeof ConciergeSlotsSchema>
+
 export const ConciergeActionSchema = z.object({
   type: z.enum(CONCIERGE_ACTION_TYPES),
-  label: z.string().min(1).max(80),
+  label: actionLabel,
   payload: z.record(z.unknown()).optional(),
 })
-export type ConciergeAction = z.infer<typeof ConciergeActionSchema>
+
+/** A chip: one tap saves the value, without a call of the model. */
+export const FillSlotActionSchema = z.object({
+  type: z.literal('fill_slot'),
+  slot: z.enum(CONCIERGE_SLOTS),
+  label: actionLabel,
+  value: z.string().min(1).max(400),
+})
+export type ConciergeAction = z.infer<typeof ConciergeActionSchema> | z.infer<typeof FillSlotActionSchema>
+
+export const ConciergeCardSchema = z.discriminatedUnion('type', [
+  // Values are texts to show, not codes.
+  z.object({ type: z.literal('summary'), title: z.string(), slots: z.record(z.enum(CONCIERGE_SLOTS), z.string()) }),
+  // Never a price: an indicative rate per hour.
+  z.object({
+    type: z.literal('price'),
+    label: z.string(),
+    range_min: z.number(),
+    range_max: z.number(),
+    currency: z.literal('EUR'),
+    unit: z.literal('hour'),
+    note: z.string(),
+  }),
+  z.object({
+    type: z.literal('providers'),
+    title: z.string(),
+    providers: z.array(z.object({
+      id: z.string(),
+      name: z.string(),
+      category: z.string(),
+      city: z.string().nullable(),
+      /** Null until the first review */
+      rating: z.number().nullable(),
+    })).min(1).max(3),
+  }),
+])
+export type ConciergeCard = z.infer<typeof ConciergeCardSchema>
 
 /** `data` of /api/v1/concierge. Model, cost and intent are only logged. */
 export const ConciergeReplySchema = z.object({
-  reply: z.string().min(1).max(2000),
-  actions: z.array(ConciergeActionSchema),
+  reply: z.string().min(1).max(2500),
+  actions: z.array(z.union([ConciergeActionSchema, FillSlotActionSchema])),
+  cards: z.array(ConciergeCardSchema),
   canSubmitInquiry: z.boolean(),
   meta: z.object({ cached: z.boolean(), request_id: z.string() }),
 })

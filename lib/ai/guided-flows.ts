@@ -6,22 +6,29 @@
  * of steps with questions, input types, and validation rules.
  */
 
+import type { ConciergeLanguage } from '@/lib/ai/concierge-types'
+
 // ═══════════════════════════════════════════════════════════════════════════
 // Types
 // ═══════════════════════════════════════════════════════════════════════════
 
 export type FlowInputType = 'text' | 'select' | 'multiselect' | 'image' | 'number'
 
+/** Texts in the languages that only the concierge offers. */
+type OtherLanguages = Partial<Record<Exclude<ConciergeLanguage, 'sl' | 'en'>, string>>
+
 export interface FlowOption {
   value: string
   label: string
   labelEn?: string
+  labelOther?: OtherLanguages
 }
 
 export interface FlowStep {
   id: string
   question: string
   questionEn?: string
+  questionOther?: OtherLanguages
   inputType: FlowInputType
   options?: FlowOption[]
   placeholder?: string
@@ -239,6 +246,78 @@ export const GUIDED_FLOWS: GuidedFlow[] = [
     }),
   },
 ]
+
+/**
+ * Details that /api/v1/concierge collects, in the order in which it asks for them.
+ * Not in GUIDED_FLOWS: the widget does not offer it as a separate flow.
+ * Category values are slugs from the `categories` table.
+ */
+export const CONCIERGE_SLOT_STEPS = [
+  {
+    id: 'category',
+    question: 'Katera vrsta dela najbolje ustreza?',
+    questionEn: 'Which type of work fits best?',
+    questionOther: { hr: 'Koja vrsta posla najbolje odgovara?', de: 'Welche Art von Arbeit passt am besten?', it: 'Quale tipo di lavoro è più adatto?' },
+    inputType: 'select',
+    options: [
+      { value: 'vodovodna-dela', label: 'Vodovodna dela', labelEn: 'Plumbing', labelOther: { hr: 'Vodoinstalacije', de: 'Sanitär', it: 'Idraulica' } },
+      { value: 'elektrika', label: 'Elektrika', labelEn: 'Electrical', labelOther: { hr: 'Struja', de: 'Elektrik', it: 'Elettricità' } },
+      { value: 'ogrevanje-klima', label: 'Ogrevanje in klima', labelEn: 'Heating and AC', labelOther: { hr: 'Grijanje i klima', de: 'Heizung und Klima', it: 'Riscaldamento e clima' } },
+      { value: 'stresna-dela', label: 'Strešna dela', labelEn: 'Roofing', labelOther: { hr: 'Krovni radovi', de: 'Dacharbeiten', it: 'Tetto' } },
+      { value: 'slikopleskarstvo', label: 'Slikopleskarstvo', labelEn: 'Painting', labelOther: { hr: 'Soboslikarstvo', de: 'Malerarbeiten', it: 'Tinteggiatura' } },
+      { value: 'vzdrzevanje-popravila', label: 'Drugo popravilo', labelEn: 'Other repair', labelOther: { hr: 'Drugi popravak', de: 'Andere Reparatur', it: 'Altra riparazione' } },
+    ],
+  },
+  {
+    id: 'description',
+    question: 'Kaj natančno je treba narediti?',
+    questionEn: 'What exactly needs to be done?',
+    questionOther: { hr: 'Što točno treba napraviti?', de: 'Was genau ist zu tun?', it: 'Che cosa bisogna fare esattamente?' },
+    inputType: 'text',
+    validation: { minLength: 3, maxLength: 400 },
+  },
+  {
+    id: 'location',
+    question: 'Kje se nahaja objekt?',
+    questionEn: 'Where is the property located?',
+    questionOther: { hr: 'Gdje se nalazi objekt?', de: 'Wo befindet sich das Objekt?', it: 'Dove si trova l\'immobile?' },
+    inputType: 'text',
+    validation: { minLength: 2, maxLength: 100 },
+  },
+  {
+    id: 'urgency',
+    question: 'Kako nujno je?',
+    questionEn: 'How urgent is it?',
+    questionOther: { hr: 'Koliko je hitno?', de: 'Wie dringend ist es?', it: 'Quanto è urgente?' },
+    inputType: 'select',
+    options: [
+      { value: 'today', label: 'Danes', labelEn: 'Today', labelOther: { hr: 'Danas', de: 'Heute', it: 'Oggi' } },
+      { value: 'this_week', label: 'Ta teden', labelEn: 'This week', labelOther: { hr: 'Ovaj tjedan', de: 'Diese Woche', it: 'Questa settimana' } },
+      { value: 'not_urgent', label: 'Ni nujno', labelEn: 'Not urgent', labelOther: { hr: 'Nije hitno', de: 'Nicht dringend', it: 'Non urgente' } },
+    ],
+  },
+  {
+    id: 'budget',
+    question: 'Kakšen je vaš okvirni proračun?',
+    questionEn: 'What is your approximate budget?',
+    questionOther: { hr: 'Koliki je vaš okvirni proračun?', de: 'Wie hoch ist Ihr ungefähres Budget?', it: 'Qual è il tuo budget indicativo?' },
+    inputType: 'select',
+    options: [
+      { value: 'under_100', label: 'Do 100 €', labelEn: 'Up to €100', labelOther: { hr: 'Do 100 €', de: 'Bis 100 €', it: 'Fino a 100 €' } },
+      { value: '100_300', label: '100–300 €', labelEn: '€100–300' },
+      { value: 'over_300', label: 'Nad 300 €', labelEn: 'Over €300', labelOther: { hr: 'Više od 300 €', de: 'Über 300 €', it: 'Oltre 300 €' } },
+      { value: 'no_limit', label: 'Brez omejitve', labelEn: 'No limit', labelOther: { hr: 'Bez ograničenja', de: 'Keine Grenze', it: 'Nessun limite' } },
+    ],
+  },
+] as const satisfies readonly FlowStep[]
+
+/** Question or label in the language of the visitor; Slovenian when there is no translation. */
+export function flowText(item: FlowStep | FlowOption, language: ConciergeLanguage): string {
+  const [sl, en, other] = 'question' in item
+    ? [item.question, item.questionEn, item.questionOther]
+    : [item.label, item.labelEn, item.labelOther]
+  return (language === 'sl' ? sl : language === 'en' ? en : other?.[language]) ?? sl
+}
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Flow Engine

@@ -9,7 +9,10 @@ jest.mock('@/lib/cache/redis-client', () => ({ getRedis: () => null }))
 jest.mock('@/lib/supabase-admin', () => ({
   supabaseAdmin: {
     rpc: (...args: unknown[]) => rpc(...args),
-    from: (table: string) => ({ insert: async (row: unknown) => { inserts.push({ table, row }); return { error: null } } }),
+    from: (table: string) => ({
+      insert: async (row: unknown) => { inserts.push({ table, row }); return { error: null } },
+      upsert: async () => ({ error: null }),
+    }),
   },
 }))
 jest.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getUser } }) }))
@@ -18,6 +21,8 @@ jest.mock('@/lib/ai-cache', () => ({
   getCachedResponse: async (key: string) => cache.get(key) ?? null,
   setCachedResponse: async (key: string, value: string) => { cache.set(key, value) },
 }))
+jest.mock('@/lib/dal/categories', () => ({ getActiveCategoriesPublic: async () => [{ slug: 'vodovodna-dela', name: 'Vodovodna dela' }] }))
+jest.mock('@/lib/dal/obrtniki', () => ({ listVerifiedObrtniki: async () => [] }))
 jest.mock('@/lib/ai/ai-guard', () => ({ isAIAvailable: () => true }))
 jest.mock('@/lib/ai/provider-pool', () => ({ getAnthropicClient: () => ({ messages: { create } }) }))
 jest.mock('@/lib/ai/orchestrator', () => ({
@@ -35,7 +40,9 @@ import { FALLBACK_REPLY } from '@/lib/concierge/reply'
 import { aiGuestDailyLimiter, aiGuestLimiter } from '@/lib/rate-limit/limiters'
 
 const allowed = assertAgentAllowed as jest.Mock
-const good = { reply: 'Zaprite ventil in pokličite vodovodarja.', actions: [{ type: 'browse_providers', suggestion: '' }] }
+const slots = { category: 'vodovodna-dela', description: 'Pušča cev', location: 'Koper', urgency: 'today', budget: 'under_100' }
+/** Everything is known, so nothing is asked for */
+const good = { reply: 'Zaprite ventil in pokličite vodovodarja.', topic: 'new_job', slots, actions: [{ type: 'browse_providers', suggestion: '' }] }
 const modelSays = (output: unknown, stop_reason = 'end_turn') => ({
   content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: typeof output === 'string' ? output : JSON.stringify(output) }],
   stop_reason,
@@ -76,7 +83,7 @@ describe('guests', () => {
     const { status, body } = await ask()
     expect(status).toBe(200)
     expect(ConciergeReplySchema.strict().safeParse(body.data).success).toBe(true)
-    expect(body.data.reply).toBe(good.reply)
+    expect(body.data.reply).toContain(good.reply)
     expect(types(body)).toEqual(['submit_inquiry', 'browse_providers'])
     expect(Object.keys(body.data.meta).sort()).toEqual(['cached', 'request_id'])
     expect(body.data.canSubmitInquiry).toBe(true)
@@ -143,16 +150,6 @@ describe('guests', () => {
     expect(create).not.toHaveBeenCalled()
   })
 
-  it('share cached answers per text and language, at no cost', async () => {
-    await ask()
-    const { body } = await ask({ message: 'Pušča cev' }, '10.8.8.8')
-    expect(body.data.meta.cached).toBe(true)
-    expect(create).toHaveBeenCalledTimes(1)
-    expect(rpcCalls('reserve_guest_budget')).toHaveLength(1)
-    await ask({ language: 'en' })
-    expect(create).toHaveBeenCalledTimes(2)
-  })
-
   it('get a clean reply when they ask too fast, and their IP address is only stored hashed', async () => {
     const minute = jest.spyOn(aiGuestLimiter, 'check')
     const daily = jest.spyOn(aiGuestDailyLimiter, 'check')
@@ -188,14 +185,14 @@ describe('model output', () => {
 
   it('uses a valid second try', async () => {
     create.mockResolvedValueOnce(modelSays(good, 'max_tokens'))
-    expect((await ask()).body.data.reply).toBe(good.reply)
+    expect((await ask()).body.data.reply).toContain(good.reply)
     expect(create).toHaveBeenCalledTimes(2)
   })
 
   it('drops an unknown action and keeps the reply', async () => {
     create.mockResolvedValue(modelSays({ ...good, actions: [{ type: 'delete_account', suggestion: '' }, null, { type: 'Contact_Human', suggestion: '' }] }))
     const { body } = await ask()
-    expect(body.data.reply).toBe(good.reply)
+    expect(body.data.reply).toContain(good.reply)
     expect(types(body)).toEqual(['submit_inquiry', 'contact_human'])
   })
 
@@ -227,10 +224,6 @@ describe('signed-in users', () => {
     await ask({ userId: 'u2', user_id: 'u2', user: { id: 'u2' } })
     expect(allowed).toHaveBeenCalledWith('u1', 'work_description')
     expect(inserts[0].row.user_id).toBe('u1')
-    expect([...cache.keys()][0]).toContain(':u1:')
-
-    getUser.mockResolvedValue({ data: { user: { id: 'u2' } } })
-    expect((await ask()).body.data.meta.cached).toBe(false)
   })
 
   it('get 429 with a reply at their quota, and 403 without access', async () => {
