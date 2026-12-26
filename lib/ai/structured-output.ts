@@ -6,7 +6,10 @@
  * then validated server-side before storage.
  */
 
+import Anthropic from '@anthropic-ai/sdk'
 import { z } from 'zod'
+import { CLAUDE_COSTS, claudeParams } from '@/lib/ai/models'
+import { zodToOpenApiSchema } from '@/lib/openapi/zodToOpenApi'
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Agent Output Schemas
@@ -91,6 +94,79 @@ export const ParseInquirySchema = z.object({
   followUpQuestions: z.array(z.string()).max(3),
 })
 
+/** What a concierge button does. The server and the widget know no other action. */
+export const CONCIERGE_ACTION_TYPES = ['submit_inquiry', 'browse_providers', 'open_form', 'ask_more', 'contact_human'] as const
+export type ConciergeActionType = (typeof CONCIERGE_ACTION_TYPES)[number]
+
+const actionLabel = z.string().min(1).max(80)
+
+/** Details the concierge collects about a job (state.slots of a session). */
+export const CONCIERGE_SLOTS = ['category', 'description', 'location', 'urgency', 'budget'] as const
+export type ConciergeSlot = (typeof CONCIERGE_SLOTS)[number]
+
+export const ConciergeSlotsSchema = z.object({
+  /** Slug from the `categories` table */
+  category: z.string().min(1).max(120).optional(),
+  description: z.string().min(1).max(400).optional(),
+  location: z.string().min(2).max(100).optional(),
+  urgency: z.enum(['today', 'this_week', 'not_urgent']).optional(),
+  budget: z.enum(['under_100', '100_300', 'over_300', 'no_limit']).optional(),
+})
+export type ConciergeSlots = z.infer<typeof ConciergeSlotsSchema>
+
+export const ConciergeActionSchema = z.object({
+  type: z.enum(CONCIERGE_ACTION_TYPES),
+  label: actionLabel,
+  payload: z.record(z.unknown()).optional(),
+})
+
+/** A chip: one tap saves the value, without a call of the model. */
+export const FillSlotActionSchema = z.object({
+  type: z.literal('fill_slot'),
+  slot: z.enum(CONCIERGE_SLOTS),
+  label: actionLabel,
+  value: z.string().min(1).max(400),
+})
+export type ConciergeAction = z.infer<typeof ConciergeActionSchema> | z.infer<typeof FillSlotActionSchema>
+
+export const ConciergeCardSchema = z.discriminatedUnion('type', [
+  // Values are texts to show, not codes.
+  z.object({ type: z.literal('summary'), title: z.string(), slots: z.record(z.enum(CONCIERGE_SLOTS), z.string()) }),
+  // Never a price: an indicative rate per hour.
+  z.object({
+    type: z.literal('price'),
+    label: z.string(),
+    range_min: z.number(),
+    range_max: z.number(),
+    currency: z.literal('EUR'),
+    unit: z.literal('hour'),
+    note: z.string(),
+  }),
+  z.object({
+    type: z.literal('providers'),
+    title: z.string(),
+    providers: z.array(z.object({
+      id: z.string(),
+      name: z.string(),
+      category: z.string(),
+      city: z.string().nullable(),
+      /** Null until the first review */
+      rating: z.number().nullable(),
+    })).min(1).max(3),
+  }),
+])
+export type ConciergeCard = z.infer<typeof ConciergeCardSchema>
+
+/** `data` of /api/v1/concierge. Model, cost and intent are only logged. */
+export const ConciergeReplySchema = z.object({
+  reply: z.string().min(1).max(2500),
+  actions: z.array(z.union([ConciergeActionSchema, FillSlotActionSchema])),
+  cards: z.array(ConciergeCardSchema),
+  canSubmitInquiry: z.boolean(),
+  meta: z.object({ cached: z.boolean(), request_id: z.string() }),
+})
+export type ConciergeReply = z.infer<typeof ConciergeReplySchema>
+
 // ═══════════════════════════════════════════════════════════════════════════
 // Schema Registry
 // ═══════════════════════════════════════════════════════════════════════════
@@ -146,4 +222,99 @@ export function buildStructuredOutputInstruction(agentType: string): string {
   if (!schema) return ''
 
   return '\n\nOdgovori SAMO v veljavnem JSON formatu brez markdown blokov. Struktura mora vsebovati vsa zahtevana polja.'
+}
+
+/** JSON Schema for output_config.format, which requires closed objects. */
+function toOutputSchema(schema: z.ZodTypeAny): Record<string, unknown> {
+  const close = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(close)
+    if (!node || typeof node !== 'object') return node
+    const copy = Object.fromEntries(Object.entries(node).map(([key, value]) => [key, close(value)]))
+    return copy.type === 'object' ? { ...copy, additionalProperties: false } : copy
+  }
+  return close(zodToOpenApiSchema(schema)) as Record<string, unknown>
+}
+
+interface StructuredRequest<T> {
+  model: keyof typeof CLAUDE_COSTS
+  system: string
+  message: string
+  /** Shape the model is asked for */
+  schema: z.ZodTypeAny
+  /** Own check of the output: the API does not guarantee the schema. Null means invalid. */
+  parse: (output: unknown) => T | null
+  /** Room for the visible reply, in tokens */
+  replyTokens: number
+}
+
+const STRUCTURED_ATTEMPTS = 2 // one retry after invalid output
+const STRUCTURED_TIMEOUT_MS = 20_000
+
+function structuredParams(request: StructuredRequest<unknown>) {
+  const params = claudeParams(request.model, request.replyTokens)
+  return {
+    ...params,
+    system: request.system,
+    messages: [{ role: 'user' as const, content: request.message }],
+    output_config: {
+      ...('output_config' in params ? params.output_config : {}),
+      format: { type: 'json_schema' as const, schema: toOutputSchema(request.schema) },
+    },
+  }
+}
+
+const costOf = (model: keyof typeof CLAUDE_COSTS, input: number, output: number) =>
+  (input * CLAUDE_COSTS[model].input + output * CLAUDE_COSTS[model].output) / 1_000_000
+
+/** Cost of one attempt that uses everything it may. A token is at least one byte. */
+function maxAttemptCost(request: StructuredRequest<unknown>): number {
+  const params = structuredParams(request)
+  const FORMAT_OVERHEAD_TOKENS = 1000
+  return costOf(request.model, Buffer.byteLength(JSON.stringify(params)) + FORMAT_OVERHEAD_TOKENS, params.max_tokens)
+}
+
+/** The most that generateStructured can cost for this request, in USD. */
+export const maxStructuredCost = <T>(request: StructuredRequest<T>) => maxAttemptCost(request) * STRUCTURED_ATTEMPTS
+
+/**
+ * Asks the model for output in a schema (output_config.format, which Haiku and
+ * Sonnet both support; Sonnet rejects a forced tool_choice). Never throws, so
+ * the caller always learns the cost. `data` is null when there is no valid output.
+ */
+export async function generateStructured<T>(client: Anthropic, request: StructuredRequest<T>) {
+  const result = { data: null as T | null, tokensIn: 0, tokensOut: 0, costUsd: 0 }
+
+  for (let attempt = 1; attempt <= STRUCTURED_ATTEMPTS && result.data === null; attempt++) {
+    try {
+      // The SDK's own retries would add calls that nobody counts.
+      const response = await client.messages.create(structuredParams(request), {
+        maxRetries: 0,
+        timeout: STRUCTURED_TIMEOUT_MS,
+      })
+      result.tokensIn += response.usage.input_tokens
+      result.tokensOut += response.usage.output_tokens
+      result.costUsd += costOf(request.model, response.usage.input_tokens, response.usage.output_tokens)
+
+      const text = response.content.map((block) => (block.type === 'text' ? block.text : '')).join('')
+      // With any other stop reason (max_tokens, refusal) the output may not match the schema.
+      if (response.stop_reason === 'end_turn') result.data = request.parse(parseJson(text))
+      if (result.data === null) console.warn(`[structured-output] Invalid output, attempt ${attempt}, stop: ${response.stop_reason}`)
+    } catch (error) {
+      // An error response is not billed. After a timeout or a dropped connection
+      // the call may still have run, so its full cost is counted.
+      const answered = error instanceof Anthropic.APIError && error.status !== undefined
+      if (!answered) result.costUsd += maxAttemptCost(request)
+      console.error('[structured-output] Model call failed:', error instanceof Error ? error.message : error)
+      break
+    }
+  }
+  return result
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
 }

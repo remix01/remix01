@@ -12,7 +12,11 @@ Sentry.init({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
 
   // Add optional integrations for additional features
-  integrations: [Sentry.replayIntegration(), Sentry.feedbackIntegration()],
+  integrations: [
+    Sentry.replayIntegration(),
+    // No floating button: it covered the submit button of the AI concierge on phones.
+    Sentry.feedbackIntegration({ autoInject: false }),
+  ],
 
   // Define how likely traces are sampled. In production we keep this low to control cost.
   tracesSampleRate,

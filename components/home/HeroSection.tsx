@@ -5,6 +5,7 @@ import { CheckCircle2, Mic, ScanSearch, Search, ShieldCheck, Sparkles, Star, Zap
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { HeroFormDialog } from '@/components/hero-form-dialog'
+import { onInquiryFormRequest, type InquiryValues } from '@/lib/inquiry-form'
 import type { HomeStats } from './types'
 
 type DemoScene = 'analyze' | 'match' | 'done'
@@ -93,6 +94,13 @@ export function HeroSection({ stats, categories = [] }: HeroSectionProps) {
   const [query, setQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('')
   const [showForm, setShowForm] = useState(false)
+  // Values handed over by another component; the search field applies when there is no description
+  const [handedOver, setHandedOver] = useState<InquiryValues>({})
+
+  useEffect(() => onInquiryFormRequest((values) => {
+    setHandedOver(values)
+    setShowForm(true)
+  }), [])
 
   const filtered = useMemo(() => {
     if (!query.trim()) return categories
@@ -101,6 +109,7 @@ export function HeroSection({ stats, categories = [] }: HeroSectionProps) {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    setHandedOver({})
     setShowForm(true)
   }
 
@@ -189,7 +198,7 @@ export function HeroSection({ stats, categories = [] }: HeroSectionProps) {
         <HeroDemoPanel stats={stats} />
       </div>
 
-      <HeroFormDialog open={showForm} onOpenChange={setShowForm} initialQuery={query} initialStoritev={selectedCategory || query} />
+      <HeroFormDialog open={showForm} onOpenChange={setShowForm} initialQuery={handedOver.description || query} initialStoritev={handedOver.description || selectedCategory || query} initialValues={handedOver} />
     </section>
   )
 }

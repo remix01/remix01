@@ -1,14 +1,27 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
 import { Bot, Globe, Mic, MicOff, Paperclip, Square, Volume2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { ConciergeCards } from '@/components/home/ConciergeCards'
+import { missingDetails } from '@/lib/concierge/slot-names'
 import { cn } from '@/lib/utils'
+import { openInquiryForm, type InquiryValues } from '@/lib/inquiry-form'
 import { useSpeechToText } from '@/hooks/useSpeechToText'
 import { useTextToSpeech } from '@/hooks/useTextToSpeech'
 import { useLanguage } from '@/hooks/useLanguage'
 import { generateFilePath, uploadFile, validateFile } from '@/lib/storage'
 import type { ConciergeLanguage } from '@/lib/ai/concierge-types'
+import type { ConciergeAction, ConciergeCard, ConciergeReply } from '@/lib/ai/structured-output'
+
+// Set NEXT_PUBLIC_CONCIERGE_V1=false and redeploy to return to /api/ai/concierge.
+const USE_V1 = process.env.NEXT_PUBLIC_CONCIERGE_V1 !== 'false'
+// Hidden for everyone: /api/v1/concierge silently ignores pictures.
+// Bring the button back in Phase 4 (multimodality), when the assistant reads them.
+const SHOW_ATTACH_BUTTON = false
+/** Same limit as in the request schema of /api/v1/concierge */
+const MAX_QUESTION = 2000
 
 type WidgetLanguage = 'sl' | 'en'
 
@@ -25,8 +38,12 @@ const I18N: Record<WidgetLanguage, Record<string, string>> = {
     uploadError: 'Nalaganje datoteke ni uspelo. Poskusite znova.',
     uploadValidationError: 'Nepodprt tip ali prevelika datoteka.',
     genericError: 'Prišlo je do napake. Poskusite znova.',
+    rateLimited: 'Preveč vprašanj naenkrat. Poskusite znova čez minuto.',
+    submitRequest: 'Oddaj povpraševanje',
+    browse: 'Poglej mojstre',
     uploading: 'Nalagam datoteko...',
     thinking: 'Pripravljam odgovor...',
+    missing: 'Manjka:',
     tipsLabel: 'Namig:',
     tipsText: 'Dodajte lokacijo, okvirni proračun in nujnost za bolj natančen odgovor.',
     aiReplyTitle: 'AI odgovor',
@@ -52,8 +69,12 @@ const I18N: Record<WidgetLanguage, Record<string, string>> = {
     uploadError: 'File upload failed. Please try again.',
     uploadValidationError: 'Unsupported file type or file too large.',
     genericError: 'Something went wrong. Please try again.',
+    rateLimited: 'Too many questions at once. Try again in a minute.',
+    submitRequest: 'Submit a request',
+    browse: 'Browse professionals',
     uploading: 'Uploading file...',
     thinking: 'Preparing response...',
+    missing: 'Missing:',
     tipsLabel: 'Tip:',
     tipsText: 'Include location, rough budget, and urgency for a more accurate answer.',
     aiReplyTitle: 'AI response',
@@ -69,6 +90,8 @@ const I18N: Record<WidgetLanguage, Record<string, string>> = {
   },
 }
 
+type ShownReply = Pick<ConciergeReply, 'reply' | 'actions'> & Partial<Pick<ConciergeReply, 'cards'>>
+
 export function AIConciergePopup() {
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
@@ -76,6 +99,9 @@ export function AIConciergePopup() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [assistantReply, setAssistantReply] = useState<string | null>(null)
+  const [replyActions, setReplyActions] = useState<ConciergeAction[]>([])
+  const [replyCards, setReplyCards] = useState<ConciergeCard[]>([])
+  const [askedQuestion, setAskedQuestion] = useState('')
   const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null)
   const [attachmentPreview, setAttachmentPreview] = useState<string | null>(null)
   const [attachmentName, setAttachmentName] = useState<string | null>(null)
@@ -89,6 +115,8 @@ export function AIConciergePopup() {
   const audioStreamRef = useRef<MediaStream | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const replyRef = useRef<HTMLDivElement | null>(null)
+  const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const { language, setLanguage } = useLanguage('sl')
   const activeLanguage: WidgetLanguage = language === 'en' ? 'en' : 'sl'
   const t = I18N[activeLanguage]
@@ -124,6 +152,11 @@ export function AIConciergePopup() {
     return () => window.removeEventListener('liftgo:open-concierge', handler as EventListener)
   }, [])
 
+  // On phones the reply and its buttons start below the visible part of the panel
+  useEffect(() => {
+    if (assistantReply) replyRef.current?.scrollIntoView({ block: 'start' })
+  }, [assistantReply])
+
   // Stop audio recording stream on unmount/close
   useEffect(() => {
     return () => {
@@ -146,7 +179,9 @@ export function AIConciergePopup() {
     }
 
     try {
-      await navigator.mediaDevices.getUserMedia({ audio: true })
+      // Only asks for permission; speech recognition opens the microphone itself.
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream.getTracks().forEach((track) => track.stop())
       start()
     } catch {
       setErrorMessage(t.micDenied)
@@ -256,6 +291,12 @@ export function AIConciergePopup() {
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
+  const showReply = (answer: ShownReply) => {
+    setAssistantReply(answer.reply || null)
+    setReplyActions(answer.actions)
+    setReplyCards(answer.cards ?? [])
+  }
+
   const submitInquiry = async () => {
     const query = input.trim()
     if (!query || isSubmitting) return
@@ -275,17 +316,34 @@ export function AIConciergePopup() {
         source: 'ai_concierge_widget',
       }
 
-      const response = await fetch('/api/ai/concierge', {
+      const response = await fetch(USE_V1 ? '/api/v1/concierge' : '/api/ai/concierge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
 
-      if (!response.ok) throw new Error('Submit failed')
-
       const data = await response.json().catch(() => ({}))
-      const reply = typeof data.message === 'string' ? data.message : ''
-      setAssistantReply(reply || null)
+      // A reached limit also comes with a reply and its buttons.
+      const answer: ShownReply | undefined = USE_V1
+        ? data.data
+        : response.ok
+          ? {
+              reply: typeof data.message === 'string' ? data.message : '',
+              actions: [
+                { type: 'submit_inquiry', label: t.submitRequest },
+                { type: 'browse_providers', label: t.browse },
+              ],
+            }
+          : undefined
+
+      if (!answer) {
+        if (response.status !== 429) throw new Error('Submit failed')
+        setErrorMessage(t.rateLimited)
+        return
+      }
+
+      showReply(answer)
+      setAskedQuestion(query)
       setStatusMessage(null)
       setInput('')
       removeAttachment()
@@ -294,6 +352,85 @@ export function AIConciergePopup() {
     } finally {
       setIsSubmitting(false)
     }
+  }
+
+  // Only /api/v1/concierge offers chips. The current reply stays until the new one arrives.
+  const fillSlot = async (name: string, value: string) => {
+    if (isSubmitting) return
+    setErrorMessage(null)
+    setIsSubmitting(true)
+    try {
+      const response = await fetch('/api/v1/concierge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slot: { name, value }, language }),
+      })
+      const { data } = await response.json()
+      if (!data) throw new Error('Slot failed')
+      showReply(data)
+    } catch {
+      setErrorMessage(t.genericError)
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  // The session remembers details of a job. Other additions have to repeat the question.
+  const addToQuestion = (text: string, isDetail: boolean) => {
+    const start = isDetail ? input.trim() : input.trim() || askedQuestion
+    setInput(`${start} ${text} `.trimStart().slice(0, MAX_QUESTION))
+    inputRef.current?.focus()
+  }
+
+  const missing = missingDetails(replyActions, activeLanguage)
+
+  const renderAction = (action: ConciergeAction, index: number) => {
+    const href = action.type === 'browse_providers' ? '/mojstri' : action.type === 'contact_human' ? '/contact' : null
+    const props = {
+      variant: index === 0 ? ('default' as const) : ('outline' as const),
+      className: cn('h-auto min-h-11 max-w-full whitespace-normal text-left', index > 0 && 'bg-white'),
+    }
+    const key = `${action.type}:${action.label}`
+
+    if (action.type === 'fill_slot') {
+      return (
+        <button
+          key={key}
+          type="button"
+          disabled={isSubmitting}
+          className="min-h-11 max-w-full rounded-full border border-emerald-300 bg-white px-4 text-left text-sm font-medium text-emerald-700 disabled:opacity-50"
+          onClick={() => void fillSlot(action.slot, action.value)}
+        >
+          {action.label}
+        </button>
+      )
+    }
+
+    if (href) {
+      return (
+        <Button key={key} {...props} asChild>
+          <Link href={href}>{action.label}</Link>
+        </Button>
+      )
+    }
+    return (
+      <Button
+        key={key}
+        type="button"
+        {...props}
+        onClick={() => {
+          if (action.type === 'ask_more') {
+            addToQuestion(String(action.payload?.text ?? action.label), Boolean(action.payload?.slot))
+            return
+          }
+          setOpen(false)
+          const { description, category, location } = (action.payload ?? {}) as InquiryValues
+          openInquiryForm(action.type === 'submit_inquiry' ? { category, location, description: description || askedQuestion } : {})
+        }}
+      >
+        {action.label}
+      </Button>
+    )
   }
 
   return (
@@ -341,6 +478,8 @@ export function AIConciergePopup() {
 
           {/* Text input */}
           <textarea
+            ref={inputRef}
+            maxLength={MAX_QUESTION}
             aria-label="LiftGO concierge input"
             className="mt-3 min-h-28 w-full rounded-xl border border-slate-200 p-3 text-sm outline-none transition focus:border-emerald-500"
             placeholder={interimTranscript || t.placeholder}
@@ -373,16 +512,18 @@ export function AIConciergePopup() {
               </Button>
 
               {/* File attach */}
-              <Button
-                type="button"
-                variant="outline"
-                className="h-12 min-w-12"
-                title={t.attachFile}
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isUploading || isRecordingAudio}
-              >
-                <Paperclip className="h-5 w-5" />
-              </Button>
+              {SHOW_ATTACH_BUTTON && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-12 min-w-12"
+                  title={t.attachFile}
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isUploading || isRecordingAudio}
+                >
+                  <Paperclip className="h-5 w-5" />
+                </Button>
+              )}
               <input
                 ref={fileInputRef}
                 type="file"
@@ -464,7 +605,7 @@ export function AIConciergePopup() {
 
           {/* AI reply */}
           {assistantReply && (
-            <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+            <div ref={replyRef} className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-emerald-800">{t.aiReplyTitle}</p>
                 {ttsSupported && (
@@ -481,6 +622,15 @@ export function AIConciergePopup() {
                 )}
               </div>
               <p className="whitespace-pre-wrap text-sm text-emerald-900">{assistantReply}</p>
+              <ConciergeCards cards={replyCards} language={activeLanguage} />
+              {missing.length > 0 && (
+                <p className="mt-3 text-xs text-emerald-800">
+                  <span className="font-medium">{t.missing}</span> {missing.join(', ')}
+                </p>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                {replyActions.map(renderAction)}
+              </div>
             </div>
           )}
 

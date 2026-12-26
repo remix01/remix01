@@ -8,17 +8,12 @@ import { NotificationBellClient } from "@/components/liftgo/NotificationBellClie
 import { BrandLogo } from "@/components/layout/BrandLogo"
 import { useDashboardPath } from "@/hooks/useDashboardPath"
 import { NAV_LINKS } from "@/components/navigation/config"
+import { INQUIRY_FORM_HREF } from "@/lib/inquiry-form"
 
 export function Navbar() {
   const [isOpen, setIsOpen] = useState(false)
   const mobileMenuRef = useRef<HTMLDivElement>(null)
   const { userId, dashboardPath } = useDashboardPath()
-
-  const scrollToForm = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    e.preventDefault()
-    setIsOpen(false)
-    document.getElementById("oddaj-povprasevanje")?.scrollIntoView({ behavior: "smooth" })
-  }
 
   useEffect(() => {
     if (!isOpen) return
@@ -73,8 +68,8 @@ export function Navbar() {
               </Link>
             </Button>
             <Button asChild className="min-h-[48px]">
-              <a href="#oddaj-povprasevanje" onClick={scrollToForm}>
-                Oddajte povprasevanje
+              <a href={INQUIRY_FORM_HREF} onClick={() => setIsOpen(false)}>
+                Oddajte povpraševanje
               </a>
             </Button>
           </div>
@@ -118,7 +113,7 @@ export function Navbar() {
                 </Link>
               </Button>
               <Button size="lg" asChild className="w-full min-h-[48px]">
-                <a href="#oddaj-povprasevanje" onClick={scrollToForm}>
+                <a href={INQUIRY_FORM_HREF} onClick={() => setIsOpen(false)}>
                   Oddajte povpraševanje
                 </a>
               </Button>

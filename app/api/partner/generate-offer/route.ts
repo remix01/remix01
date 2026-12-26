@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { ok, fail } from "@/lib/api/response";
 import { canAccessFeature } from "@/lib/access-policy";
+import { checkAIRateLimit, withinDailyAILimit } from "@/lib/rate-limit/limiters";
 
 export async function POST(req: Request) {
   try {
@@ -89,6 +90,16 @@ export async function POST(req: Request) {
         "DESCRIPTION_TOO_SHORT",
         "Opis mora imeti najmanj 50 znakov",
         400,
+      );
+    }
+
+    const tooFast = await checkAIRateLimit(req, user.id);
+    if (tooFast) return tooFast;
+    if (!(await withinDailyAILimit(user.id, "generate-offer"))) {
+      return fail(
+        "LIMIT_REACHED",
+        "Dnevna omejitev AI ponudb je dosežena. Poskusite jutri.",
+        429,
       );
     }
 
