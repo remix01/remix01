@@ -33,6 +33,7 @@ export interface CreateOfferPayload {
   price_estimate: number
   price_type?: OfferPriceType
   available_date?: string | null
+  estimated_duration?: string
 }
 
 export interface UpdateOfferPayload {

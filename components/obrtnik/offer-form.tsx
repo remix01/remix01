@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
+import { createPonudbaAction } from '@/app/actions/ponudbe'
 import { Button } from '@/components/ui/button'
 import { AlertCircle, CheckCircle } from 'lucide-react'
 import { AgentDialog } from '@/components/agents/AgentDialog'
@@ -30,7 +30,6 @@ export function ObrtnikiOfferForm({ povprasevanje_id, onSuccess, povprasevanjeCo
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
-  const supabase = createClient()
 
   const charCount = message.length
 
@@ -47,60 +46,16 @@ export function ObrtnikiOfferForm({ povprasevanje_id, onSuccess, povprasevanjeCo
 
     setLoading(true)
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) throw new Error('Niste prijavljeni')
-
-      const { data: obrtnik } = await supabase
-        .from('obrtnik_profiles')
-        .select('id')
-        .eq('id', user.id)
-        .single()
-
-      if (!obrtnik) throw new Error('Profil ni najden')
-
-      // INSERT ponudba
-      const { error: insertError } = await supabase
-        .from('ponudbe')
-        .insert({
-          povprasevanje_id,
-          obrtnik_id: obrtnik.id,
-          price_estimate: parseFloat(price),
-          price_type: priceType,
-          estimated_duration: duration,
-          available_date: availableDate,
-          message,
-          status: 'poslana',
-        })
-
-      if (insertError) throw insertError
-
-      // Fetch obrtnik business name for notification
-      const { data: obrtnikProfile } = await supabase
-        .from('obrtnik_profiles')
-        .select('business_name')
-        .eq('id', obrtnik.id)
-        .maybeSingle()
-
-      const businessName = obrtnikProfile?.business_name || 'Obrtnik'
-
-      // INSERT notifikacija s prikazu imena mojstra
-      const { data: povprasevanje } = await supabase
-        .from('povprasevanja')
-        .select('narocnik_id')
-        .eq('id', povprasevanje_id)
-        .maybeSingle()
-
-      if (povprasevanje) {
-        await supabase
-          .from('notifications')
-          .insert({
-            user_id: povprasevanje.narocnik_id,
-            type: 'nova_ponudba',
-            title: 'Prejeli ste novo ponudbo! 🎉',
-            message: `${businessName} je poslal ponudbo za vaše povpraševanje.`,
-            read: false,
-          })
-      }
+      // The server saves the offer and tells the customer, with or without an account
+      const result = await createPonudbaAction({
+        povprasevanje_id,
+        price_estimate: parseFloat(price),
+        price_type: priceType,
+        estimated_duration: duration,
+        available_date: availableDate,
+        message,
+      })
+      if (!result.success) throw new Error(result.error || 'Napaka pri oddaji ponudbe')
 
       setSuccess(true)
       setPrice('')
@@ -156,7 +111,7 @@ export function ObrtnikiOfferForm({ povprasevanje_id, onSuccess, povprasevanjeCo
           >
             <option value="fiksna">Fiksna cena</option>
             <option value="ocena">Ocena</option>
-            <option value="po-ogledu">Po ogledu</option>
+            <option value="po_ogledu">Po ogledu</option>
           </select>
         </div>
       </div>

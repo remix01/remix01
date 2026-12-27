@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'fs'
+import { join } from 'path'
+
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key'
 process.env.APP_BASE_URL = 'https://liftgo.net'
 
@@ -78,6 +81,12 @@ describe('email to the guest', () => {
     mockOffer.mockResolvedValue({ data: null, error: { message: 'down' } })
     await expect(run()).rejects.toThrow('Offer not read')
   })
+})
+
+it('no page saves an offer from the browser, where the guest would not be told', () => {
+  const files = ['app', 'components', 'hooks'].flatMap((dir) =>
+    (readdirSync(join(process.cwd(), dir), { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f)).map((f) => join(dir, f)))
+  expect(files.filter((f) => /from\(['"]ponudbe['"]\)\s*\.(insert|upsert)\(/.test(readFileSync(join(process.cwd(), f), 'utf8')))).toEqual([])
 })
 
 describe('new offer', () => {
