@@ -152,20 +152,6 @@ export function PovprasevanjeDetailClient({
 
         {/* Section 3: Ponudbe */}
         <div className="mb-8">
-          <h2 className="mb-4 text-2xl font-bold text-foreground">
-            Prejete ponudbe ({ponudbe.length})
-          </h2>
-
-          {/* Offer comparison — visible when 2+ pending offers */}
-          {ponudbe.filter((p: any) => p.status === 'poslana').length >= 2 && (
-            <div className="mb-4">
-              <OfferComparisonAgent
-                povprasevanjeId={id}
-                ponudbeCount={ponudbe.filter((p: any) => p.status === 'poslana').length}
-              />
-            </div>
-          )}
-
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-2xl font-bold text-foreground">
               Prejete ponudbe ({ponudbe.length})
@@ -197,10 +183,22 @@ export function PovprasevanjeDetailClient({
               />
             )}
           </div>
+
+          {/* Offer comparison — visible when 2+ pending offers */}
+          {ponudbe.filter((p: any) => p.status === 'poslana').length >= 2 && (
+            <div className="mb-4">
+              <OfferComparisonAgent
+                povprasevanjeId={id}
+                ponudbeCount={ponudbe.filter((p: any) => p.status === 'poslana').length}
+              />
+            </div>
+          )}
+
           <PonudbeList
             ponudbe={ponudbe}
             povprasevanjeId={id}
             povprasevanjeStatus={povprasevanje.status}
+            assignedObrtnikId={povprasevanje.obrtnik_id}
           />
         </div>
 
