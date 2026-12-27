@@ -15,6 +15,24 @@ const buttons = (offers: any[], status: string, assigned: string | null = null) 
     <PonudbeList ponudbe={offers} povprasevanjeId="p1" povprasevanjeStatus={status as any} assignedObrtnikId={assigned} />
   ).split('Sprejmi ponudbo').length - 1
 
+describe('craftsman contact', () => {
+  const profile = { email: 'mojster@example.com', phone: '041 123 456' }
+  const html = (status: string) =>
+    renderToStaticMarkup(
+      <PonudbeList ponudbe={[{ ...offer('a', status), obrtnik: { business_name: 'Mojster', profile } }]} povprasevanjeId="p1" povprasevanjeStatus="v_teku" />
+    )
+
+  it('is shown on the accepted offer', () => {
+    expect(html('sprejeta')).toContain('href="mailto:mojster@example.com"')
+    expect(html('sprejeta')).toContain('href="tel:041123456"')
+  })
+
+  it('is not shown on other offers', () => {
+    expect(html('poslana')).not.toMatch(/mojster@|041/)
+    expect(html('zavrnjena')).not.toMatch(/mojster@|041/)
+  })
+})
+
 describe('customer accept button', () => {
   it('shows for every sent offer on an open inquiry', () => {
     expect(buttons([offer('a', 'poslana'), offer('b', 'poslana', 'm2')], 'odprto')).toBe(2)

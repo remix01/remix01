@@ -22,6 +22,11 @@ describe('redirects', () => {
     expect(await visit(`/${from}/ljubljana`)).toEqual({ status: 301, to: `/${to}/ljubljana` })
   })
 
+  it('the inquiry address from craftsman emails leads to the partner portal', async () => {
+    expect(await visit('/obrtnik/povprasevanja/pov-1')).toEqual({ status: 307, to: '/partner-dashboard/povprasevanja/pov-1' })
+    expect((await visit('/obrtnik/povprasevanja')).status).toBe(200)
+  })
+
   it.each([...new Set(Object.values(RETIRED_CATEGORIES))])('/%s is not redirected again', async (kept) => {
     expect((await visit(`/${kept}`)).status).toBe(200)
     expect((await visit(`/${kept}/ljubljana`)).status).toBe(200)

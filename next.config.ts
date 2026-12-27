@@ -190,6 +190,12 @@ const nextConfig: NextConfig = {
         destination: '/dela/:id',
         permanent: true,
       },
+      // Craftsmen get this address in emails about new inquiries; the page is in the partner portal.
+      {
+        source: '/obrtnik/povprasevanja/:id',
+        destination: '/partner-dashboard/povprasevanja/:id',
+        permanent: false,
+      },
       // TODO(route-consolidation): Keep legacy detail/profile routes until
       // canonical parity is confirmed:
       // - /dashboard/stranka/povprasevanja/:id
