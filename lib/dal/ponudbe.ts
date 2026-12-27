@@ -1,6 +1,7 @@
 // Data Access Layer - Ponudbe & Ocene
 import { createClient } from '@/lib/supabase/server'
 import { CRAFTSMAN_PUBLIC_COLUMNS, CRAFTSMAN_CONTACT_PROFILE_COLUMNS } from '@/lib/dal/craftsman-columns'
+import { INQUIRY_COLUMNS } from '@/lib/dal/inquiry-columns'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { sendNotification } from '@/lib/notifications'
 import { enqueue } from '@/lib/jobs/queue'
@@ -34,7 +35,7 @@ export async function getPonudba(id: string): Promise<Ponudba | null> {
     .from('ponudbe')
     .select(`
       *,
-      povprasevanje:povprasevanja(*),
+      povprasevanje:povprasevanja(${INQUIRY_COLUMNS}),
       obrtnik:obrtnik_profiles(
         ${CRAFTSMAN_PUBLIC_COLUMNS},
         profile:profiles(${CRAFTSMAN_CONTACT_PROFILE_COLUMNS})
@@ -90,7 +91,7 @@ export async function getObrtnikPonudbe(obrtnikId: string, limit?: number): Prom
     .select(`
       *,
       povprasevanje:povprasevanja(
-        *,
+        ${INQUIRY_COLUMNS},
         narocnik:profiles!povprasevanja_narocnik_id_fkey(*)
       ),
       ocena:ocene(*)
@@ -123,7 +124,7 @@ export async function createPonudba(ponudba: PonudbaInsert): Promise<Ponudba | n
     .insert(ponudba)
     .select(`
       *,
-      povprasevanje:povprasevanja(*),
+      povprasevanje:povprasevanja(${INQUIRY_COLUMNS}),
       obrtnik:obrtnik_profiles(
         ${CRAFTSMAN_PUBLIC_COLUMNS},
         profile:profiles(${CRAFTSMAN_CONTACT_PROFILE_COLUMNS})
@@ -152,7 +153,13 @@ export async function createPonudba(ponudba: PonudbaInsert): Promise<Ponudba | n
       // Don't fail the whole operation if notification fails
     })
 
-    let customerEmail = (result.povprasevanje as any)?.stranka_email as string | undefined
+    // The craftsman's session may not read the contact, so the server looks it up
+    const { data: contact } = await supabaseAdmin
+      .from('povprasevanja')
+      .select('stranka_email')
+      .eq('id', result.povprasevanje.id)
+      .maybeSingle()
+    let customerEmail = contact?.stranka_email || undefined
     if (!customerEmail && result.povprasevanje?.narocnik_id) {
       const { data: narocnikProfile } = await supabaseAdmin
         .from('profiles')
@@ -220,7 +227,7 @@ export async function updatePonudba(id: string, updates: PonudbaUpdate & { lock_
   const { data, error } = await query
     .select(`
       *,
-      povprasevanje:povprasevanja(*),
+      povprasevanje:povprasevanja(${INQUIRY_COLUMNS}),
       obrtnik:obrtnik_profiles(
         ${CRAFTSMAN_PUBLIC_COLUMNS},
         profile:profiles(${CRAFTSMAN_CONTACT_PROFILE_COLUMNS})
@@ -490,7 +497,7 @@ export async function getObrtnikOcene(obrtnikId: string, limit?: number): Promis
       *,
       narocnik:profiles!ocene_narocnik_id_fkey(*),
       ponudba:ponudbe(
-        povprasevanje:povprasevanja(*)
+        povprasevanje:povprasevanja(${INQUIRY_COLUMNS})
       )
     `)
     .eq('obrtnik_id', obrtnikId)

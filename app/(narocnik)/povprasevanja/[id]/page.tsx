@@ -1,6 +1,6 @@
 import { notFound, redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
-import { getPovprasevanje } from '@/lib/dal/povprasevanja'
+import { getOwnLocationNotes, getPovprasevanje } from '@/lib/dal/povprasevanja'
 import { getPonudbeForPovprasevanje } from '@/lib/dal/ponudbe'
 import { PovprasevanjeDetailClient } from './client'
 
@@ -26,7 +26,10 @@ export default async function PovprasevanjeDetailPage({ params }: Props) {
     redirect('/povprasevanja')
   }
 
-  const ponudbe = await getPonudbeForPovprasevanje(id)
+  const [ponudbe, locationNotes] = await Promise.all([
+    getPonudbeForPovprasevanje(id),
+    getOwnLocationNotes(id, user.id),
+  ])
 
   const createdDate = new Date(povprasevanje.created_at).toLocaleDateString('sl-SI', {
     weekday: 'long',
@@ -65,7 +68,7 @@ export default async function PovprasevanjeDetailPage({ params }: Props) {
 
   return (
     <PovprasevanjeDetailClient
-      povprasevanje={povprasevanje}
+      povprasevanje={{ ...povprasevanje, location_notes: locationNotes ?? undefined }}
       ponudbe={ponudbe}
       id={id}
       createdDate={createdDate}
