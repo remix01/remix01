@@ -1,3 +1,4 @@
+import { withContactAfterAcceptance } from '@/lib/dal/inquiry-contact'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
@@ -102,7 +103,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Get all inquiries for this contractor
-    const { data, error } = await supabaseAdmin
+    const { data: assigned, error } = await supabaseAdmin
       .from('povprasevanja')
       .select(
         `
@@ -112,8 +113,6 @@ export async function GET(request: NextRequest) {
         description,
         preferred_date_from,
         status,
-        stranka_email,
-        stranka_telefon,
         lead_status,
         created_at
       `
@@ -125,6 +124,8 @@ export async function GET(request: NextRequest) {
       console.error('[v0] Query error:', error)
       return errorResponse(500, 'QUERY_FAILED', error.message)
     }
+
+    const data = await withContactAfterAcceptance(resolvedObrtnikId, assigned ?? [])
 
     // Best-effort lead flow tracking: contractor opened lead list
     if (data?.length) {

@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import { INQUIRY_COLUMNS } from '@/lib/dal/inquiry-columns'
 import { transitionOnboardingState } from '@/lib/onboarding/state-machine'
 
 // Maps legacy partners field names (used in PATCH body) to obrtnik_profiles columns
@@ -130,7 +131,7 @@ export const canonicalPartnerService = {
 
     let query = supabaseAdmin
       .from('povprasevanja')
-      .select('*', { count: 'exact' })
+      .select(INQUIRY_COLUMNS, { count: 'exact' })
       .eq('obrtnik_id', partnerId)
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1)

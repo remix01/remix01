@@ -4,6 +4,7 @@
  */
 
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import { INQUIRY_COLUMNS } from '@/lib/dal/inquiry-columns'
 import { ServiceError } from './serviceError'
 
 const isSchemaCompatibilityError = (error: any) => {
@@ -40,7 +41,7 @@ export const partnerService = {
     // Canonical column is obrtnik_id; fall back to partner_id for legacy rows
     let query = supabaseAdmin
       .from('povprasevanja')
-      .select('*', { count: 'exact' })
+      .select(INQUIRY_COLUMNS, { count: 'exact' })
       .eq('obrtnik_id', partnerId)
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1)

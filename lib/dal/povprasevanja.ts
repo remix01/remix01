@@ -1,5 +1,7 @@
 // Data Access Layer - Povprasevanja
 import { createClient } from '@/lib/supabase/server'
+import { supabaseAdmin } from '@/lib/supabase-admin'
+import { INQUIRY_COLUMNS } from '@/lib/dal/inquiry-columns'
 import { sendPushToObrtnikiByCategory } from '@/lib/push-notifications'
 import { enqueue } from '@/lib/jobs/queue'
 import { resolveCategory, unsortedFields, type ResolvedCategory } from '@/lib/categories/resolve'
@@ -38,7 +40,7 @@ export async function getPovprasevanje(id: string): Promise<Povprasevanje | null
   const { data, error } = await supabase
     .from('povprasevanja')
     .select(`
-      *,
+      ${INQUIRY_COLUMNS},
       narocnik:profiles!povprasevanja_narocnik_id_fkey(*),
       category:categories(*),
       ponudbe(
@@ -65,6 +67,22 @@ export async function getPovprasevanje(id: string): Promise<Povprasevanje | null
 }
 
 /**
+ * The customer's own note about the location. Craftsmen read the same table, so the column
+ * is closed to user sessions; the server returns it to the owner only.
+ */
+export async function getOwnLocationNotes(id: string, narocnikId: string): Promise<string | null> {
+  const { data, error } = await supabaseAdmin
+    .from('povprasevanja')
+    .select('location_notes')
+    .eq('id', id)
+    .eq('narocnik_id', narocnikId)
+    .maybeSingle()
+
+  if (error) console.error('[v0] Error fetching location notes:', error)
+  return data?.location_notes ?? null
+}
+
+/**
  * List povprasevanja with filters
  */
 export async function listPovprasevanja(filters?: PovprasevanjeFilters & {
@@ -76,7 +94,7 @@ export async function listPovprasevanja(filters?: PovprasevanjeFilters & {
   let query = supabase
     .from('povprasevanja')
     .select(`
-      *,
+      ${INQUIRY_COLUMNS},
       narocnik:profiles!povprasevanja_narocnik_id_fkey(*),
       category:categories(*),
       ponudbe(id, status)
@@ -143,7 +161,7 @@ export async function getNarocnikPovprasevanja(narocnikId: string, filters?: {
   let query = supabase
     .from('povprasevanja')
     .select(`
-      *,
+      ${INQUIRY_COLUMNS},
       category:categories(*),
       ponudbe(id, status)
     `)
@@ -201,7 +219,7 @@ export async function getOpenPovprasevanjaForObrtnik(
   let query = supabase
     .from('povprasevanja')
     .select(`
-      *,
+      ${INQUIRY_COLUMNS},
       narocnik:profiles!povprasevanja_narocnik_id_fkey(*),
       category:categories(*),
       ponudbe(id, status, obrtnik_id)
@@ -299,7 +317,7 @@ export async function createPovprasevanje(
     .from('povprasevanja')
     .insert(insertData as any)
     .select(`
-      *,
+      ${INQUIRY_COLUMNS},
       narocnik:profiles!povprasevanja_narocnik_id_fkey(*),
       category:categories(*)
     `)
@@ -374,7 +392,7 @@ export async function updatePovprasevanje(id: string, updates: PovprasevanjeUpda
 
   const { data, error } = await query
     .select(`
-      *,
+      ${INQUIRY_COLUMNS},
       narocnik:profiles!povprasevanja_narocnik_id_fkey(*),
       category:categories(*)
     `)

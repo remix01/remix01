@@ -3,6 +3,8 @@ import type { Database } from "@/types/supabase";
 
 type PovprasevanjaUpdate = Database["public"]["Tables"]["povprasevanja"]["Update"];
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { INQUIRY_COLUMNS } from "@/lib/dal/inquiry-columns";
+import { withContactAfterAcceptance } from "@/lib/dal/inquiry-contact";
 import { ok, fail } from "@/lib/api/response";
 import {
   getDefaultFrom,
@@ -62,7 +64,7 @@ export async function PATCH(
     .from("povprasevanja")
     .update(updates)
     .eq("id", id)
-    .select()
+    .select(INQUIRY_COLUMNS)
     .single();
 
   if (error) return fail("INQUIRY_UPDATE_FAILED", error.message, 500);
@@ -300,11 +302,12 @@ export async function GET(
   // Verify this inquiry belongs to this partner
   const { data, error } = await supabaseAdmin
     .from("povprasevanja")
-    .select("*")
+    .select(INQUIRY_COLUMNS)
     .eq("id", id)
     .eq("obrtnik_id", partner.id)
     .single();
 
   if (error || !data) return fail("INQUIRY_NOT_FOUND", "Not found", 404);
-  return ok(data);
+  const [inquiry] = await withContactAfterAcceptance(partner.id, [data]);
+  return ok(inquiry);
 }

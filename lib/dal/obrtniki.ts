@@ -1,4 +1,5 @@
 // Data Access Layer - Obrtnik Profiles
+import { INQUIRY_COLUMNS } from '@/lib/dal/inquiry-columns'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 
@@ -233,7 +234,7 @@ export async function getObrtnikiPovprasevanja(obrtnikiId: string) {
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('povprasevanja')
-    .select('*')
+    .select(INQUIRY_COLUMNS)
     .eq('obrtnik_id', obrtnikiId)
     .order('created_at', { ascending: false })
   if (error) return []

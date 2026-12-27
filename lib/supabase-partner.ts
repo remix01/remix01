@@ -4,6 +4,7 @@ import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { env } from './env'
 import { supabaseAdmin } from './supabase-admin'
+import { INQUIRY_COLUMNS } from '@/lib/dal/inquiry-columns'
 
 /**
  * Get current logged-in partner from session.
@@ -126,7 +127,7 @@ export async function getPartnerInquiries(partnerId: string, status?: string, pa
 
   let query = supabaseAdmin
     .from('povprasevanja')
-    .select('*', { count: 'exact' })
+    .select(INQUIRY_COLUMNS, { count: 'exact' })
     .eq('obrtnik_id', partnerId)
     .order('created_at', { ascending: false })
     .range(offset, offset + limit - 1)

@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { INQUIRY_COLUMNS } from '@/lib/dal/inquiry-columns'
 import { RiskAlertCard } from '@/components/admin/RiskAlertCard'
 
 async function getHighRiskJobs() {
@@ -7,7 +8,7 @@ async function getHighRiskJobs() {
   const { data: jobs } = await supabase
     .from('povprasevanja')
     .select(`
-      *,
+      ${INQUIRY_COLUMNS},
       profiles:narocnik_id(full_name, location_city),
       categories:category_id(name)
     `)

@@ -1,5 +1,6 @@
 // Data Access Layer - Jobs (Povprasevanja)
 import { createClient } from '@/lib/supabase/server'
+import { INQUIRY_COLUMNS } from '@/lib/dal/inquiry-columns'
 import { CRAFTSMAN_PUBLIC_COLUMNS, CRAFTSMAN_CONTACT_PROFILE_COLUMNS } from '@/lib/dal/craftsman-columns'
 import type { 
   Povprasevanje,
@@ -16,7 +17,7 @@ export async function getPublicPovprasevanjeDetail(id: string): Promise<Povprase
   const { data, error } = await supabase
     .from('povprasevanja')
     .select(`
-      *,
+      ${INQUIRY_COLUMNS},
       narocnik:profiles!povprasevanja_narocnik_id_fkey(*),
       category:categories(*),
       ponudbe(
@@ -56,7 +57,7 @@ export async function getJobOffers(povprasevanjeId: string): Promise<Ponudba[]> 
         ${CRAFTSMAN_PUBLIC_COLUMNS},
         profile:profiles(${CRAFTSMAN_CONTACT_PROFILE_COLUMNS})
       ),
-      povprasevanje:povprasevanja(*),
+      povprasevanje:povprasevanja(${INQUIRY_COLUMNS}),
       ocena:ocene(*)
     `)
     .eq('povprasevanje_id', povprasevanjeId)
@@ -152,7 +153,7 @@ export async function getRecentJobsByCategory(
   const { data, error } = await supabase
     .from('povprasevanja')
     .select(`
-      *,
+      ${INQUIRY_COLUMNS},
       category:categories(*),
       narocnik:profiles!povprasevanja_narocnik_id_fkey(*)
     `)

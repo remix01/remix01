@@ -1,3 +1,4 @@
+import { INQUIRY_COLUMNS } from '@/lib/dal/inquiry-columns'
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
@@ -38,7 +39,7 @@ export default async function InquiryDetailPage({
   // Fetch inquiry details
   const { data: povprasevanje } = await supabase
     .from('povprasevanja')
-    .select('*')
+    .select(INQUIRY_COLUMNS)
     .eq('id', id)
     .eq('narocnik_id', user.id)
     .single() as { data: any }
