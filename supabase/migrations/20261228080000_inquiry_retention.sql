@@ -34,7 +34,9 @@ BEGIN
         SELECT 1 FROM public.ponudbe o
         WHERE o.povprasevanje_id = p.id
           AND (EXISTS (SELECT 1 FROM public.ocene r WHERE r.ponudba_id = o.id)
-            OR EXISTS (SELECT 1 FROM public.escrow_transactions e WHERE e.ponudba_id = o.id)))
+            OR EXISTS (SELECT 1 FROM public.escrow_transactions e WHERE e.ponudba_id = o.id)
+            OR EXISTS (SELECT 1 FROM public.job_reports j WHERE j.ponudba_id = o.id)
+            OR EXISTS (SELECT 1 FROM public.agent_job_reports j WHERE j.ponudba_id = o.id)))
     ORDER BY p.cancelled_at
     LIMIT LEAST(GREATEST(p_limit, 0), 50)
     FOR UPDATE SKIP LOCKED
