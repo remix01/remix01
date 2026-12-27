@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import Link from "next/link"
 import type { Metadata } from "next"
 import { Navbar } from "@/components/navbar"
@@ -8,6 +9,50 @@ export const metadata: Metadata = {
   description: "Politika zasebnosti storitve LiftGO.",
 }
 
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="space-y-4">
+      <h2 className="font-display text-2xl font-bold text-foreground">{title}</h2>
+      {children}
+    </div>
+  )
+}
+
+function List({ title, items }: { title?: string; items: string[] }) {
+  return (
+    <div>
+      {title && <p className="font-medium text-foreground">{title}</p>}
+      <ul className="mt-2 list-outside list-disc space-y-1 pl-5">
+        {items.map((item) => <li key={item}>{item}</li>)}
+      </ul>
+    </div>
+  )
+}
+
+function Table({ head, rows }: { head: string[]; rows: string[][] }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-left text-sm">
+        <thead>
+          <tr className="border-b">
+            {head.map((cell) => <th key={cell} scope="col" className="py-2 pr-4 font-semibold text-foreground">{cell}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row[0]} className="border-b align-top">
+              {row.map((cell) => <td key={cell} className="py-2 pr-4">{cell}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+const MAIL = <Link href="mailto:info@liftgo.net" className="text-primary underline">info@liftgo.net</Link>
+
+/** New text needs a new version and hash in lib/privacy-policy.ts. */
 export default function PrivacyPage() {
   return (
     <div className="flex min-h-screen flex-col">
@@ -19,138 +64,160 @@ export default function PrivacyPage() {
               Politika zasebnosti
             </h1>
             <p className="mt-4 text-muted-foreground">
-              Zadnja posodobitev: 15. februar 2026
+              Zadnja posodobitev: 27. december 2026
             </p>
 
-            <div className="prose prose-sm mt-12 max-w-none space-y-8 text-muted-foreground dark:prose-invert">
-              <div>
-                <h2 className="font-display text-2xl font-bold text-foreground">1. Upravljavec osebnih podatkov</h2>
-                <p>Upravljavec vaših osebnih podatkov je:</p>
-                <div className="mt-4 rounded-lg bg-muted p-4 text-sm">
+            <div className="mt-12 space-y-10 text-muted-foreground">
+              <Section title="1. Upravljavec osebnih podatkov">
+                <div className="rounded-lg bg-muted p-4 text-sm">
                   <p className="font-semibold text-foreground">Liftgo d.o.o.</p>
                   <p>Kuraltova ulica 12, 4208 Šenčur, Slovenija</p>
                   <p>Matična številka: 9724346000</p>
                   <p>ID za DDV: SI24728381</p>
                   <p>E-pošta: info@liftgo.net</p>
                 </div>
-              </div>
+              </Section>
 
-              <div>
-                <h2 className="font-display text-2xl font-bold text-foreground">2. Katere osebne podatke zbiramo</h2>
-                <p className="font-medium text-foreground">Podatki strank:</p>
-                <ul className="mt-2 list-inside list-disc space-y-1">
-                  <li>Ime in priimek, e-poštni naslov, telefonska številka</li>
-                  <li>Lokacija storitve, opis povpraševanja</li>
-                  <li>Fotografije ali video posnetki (če jih stranke posredujejo)</li>
-                </ul>
-                <p className="mt-4 font-medium text-foreground">Podatki obrtnikov:</p>
-                <ul className="mt-2 list-inside list-disc space-y-1">
-                  <li>Ime in priimek ali naziv podjetja</li>
-                  <li>Davčna in matična številka</li>
-                  <li>E-poštni naslov, telefonska številka, naslov sedeža</li>
-                  <li>Identifikacijski dokumenti, certifikati, bančni račun</li>
-                </ul>
-              </div>
-
-              <div>
-                <h2 className="font-display text-2xl font-bold text-foreground">3. Namen obdelave podatkov</h2>
-                <p>Osebne podatke obdelujemo za:</p>
-                <ul className="mt-2 list-inside list-disc space-y-1">
-                  <li>Povezovanje strank z obrtniki</li>
-                  <li>Komunikacijo (obvestila, ponudbe, potrditve)</li>
-                  <li>Verifikacijo obrtnikov</li>
-                  <li>Obdelavo plačil in provizij</li>
-                  <li>Izboljšanje storitev in varnost</li>
-                </ul>
-              </div>
-
-              <div>
-                <h2 className="font-display text-2xl font-bold text-foreground">4. Pravna podlaga</h2>
-                <p>Podatke obdelujemo na podlagi:</p>
-                <ul className="mt-2 list-inside list-disc space-y-1">
-                  <li>Privolitve (člen 6(1)(a) GDPR)</li>
-                  <li>Izvajanja pogodbe (člen 6(1)(b) GDPR)</li>
-                  <li>Zakonskih obveznosti (člen 6(1)(c) GDPR)</li>
-                  <li>Legitimnih interesov (člen 6(1)(f) GDPR)</li>
-                </ul>
-              </div>
-
-              <div>
-                <h2 className="font-display text-2xl font-bold text-foreground">5. Posredovanje tretjim osebam</h2>
-                <p>Vaše osebne podatke lahko posredujemo:</p>
-                <ul className="mt-2 list-inside list-disc space-y-1">
-                  <li>Obrtinikom (ko oddate povpraševanje)</li>
-                  <li>Plačilnim ponudnikom (Stripe)</li>
-                  <li>Email ponudnikom (Resend)</li>
-                  <li>Oblačnim storitvam (Supabase, Vercel)</li>
-                </ul>
-              </div>
-
-              <div>
-                <h2 className="font-display text-2xl font-bold text-foreground">6. Hranjenje podatkov</h2>
-                <ul className="mt-2 list-inside list-disc space-y-1">
-                  <li>Podatke strank: do 3 leta po zaključku storitve</li>
-                  <li>Podatke obrtnikov: do prenehanja + 5 let</li>
-                  <li>Finančne podatke: 10 let (davčni zakon)</li>
-                </ul>
-              </div>
-
-              <div>
-                <h2 className="font-display text-2xl font-bold text-foreground">7. Vaše pravice po GDPR</h2>
-                <p>Imate pravico do:</p>
-                <ul className="mt-2 list-inside list-disc space-y-1">
-                  <li>Dostopa do vaših osebnih podatkov</li>
-                  <li>Popravka netočnih podatkov</li>
-                  <li>Izbrisa podatkov (&quot;pravica do pozabe&quot;)</li>
-                  <li>Omejitve obdelave</li>
-                  <li>Prenosljivosti podatkov</li>
-                  <li>Ugovora obdelavi za neposredno trženje</li>
-                  <li>Preklica privolitve</li>
-                </ul>
-                <p className="mt-4">
-                  Za uveljavljanje pravic nas kontaktirajte na{" "}
-                  <Link href="mailto:info@liftgo.net" className="text-primary underline">info@liftgo.net</Link>.
-                  Odgovorili vam bomo v 30 dneh.
-                </p>
-              </div>
-
-              <div>
-                <h2 className="font-display text-2xl font-bold text-foreground">8. Piškotki (Cookies)</h2>
-                <p>Uporabljamo:</p>
-                <ul className="mt-2 list-inside list-disc space-y-1">
-                  <li>Nujne piškotke (potrebni za delovanje)</li>
-                  <li>Funkcijske piškotke (shranjevanje nastavitev)</li>
-                  <li>Analitične piškotke (merjenje obiska)</li>
-                  <li>Trženjske piškotke (prilagojeni oglasi)</li>
-                </ul>
-              </div>
-
-              <div>
-                <h2 className="font-display text-2xl font-bold text-foreground">9. Varnost podatkov</h2>
-                <p>Za zaščito podatkov uporabljamo:</p>
-                <ul className="mt-2 list-inside list-disc space-y-1">
-                  <li>SSL/TLS šifriranje podatkov v prenosu</li>
-                  <li>Šifriranje občutljivih podatkov v bazi</li>
-                  <li>Dvofaktorsko avtentikacijo</li>
-                  <li>Omejitev dostopa le pooblaščenim osebam</li>
-                </ul>
-              </div>
-
-              <div>
-                <h2 className="font-display text-2xl font-bold text-foreground">10. Kontakt in pritožbe</h2>
+              <Section title="2. Katere podatke obdelujemo">
+                <List title="Gost, ki odda povpraševanje brez računa" items={[
+                  "e-poštni naslov in telefonska številka,",
+                  "vrsta storitve, opis dela, kraj in morebitna opomba o lokaciji,",
+                  "želeni termin, nujnost in proračun, če jih navede,",
+                  "fotografije ali druge priloge, če jih doda,",
+                  "čas oddaje in različica politike zasebnosti, ki je takrat veljala.",
+                ]} />
                 <p>
-                  Za vprašanja ali pritožbe nas kontaktirajte na{" "}
-                  <Link href="mailto:info@liftgo.net" className="font-semibold text-primary hover:underline">
-                    info@liftgo.net
-                  </Link>
+                  Prosimo, da v opis ne vpisujete telefonske številke, naslova ali drugih osebnih podatkov, ker opis
+                  vidijo mojstri.
                 </p>
-                <p className="mt-4">
-                  Pritožbo lahko vložite pri Informacijskem pooblaščencu RS:{" "}
+                <List title="Registriran naročnik" items={[
+                  "ime in priimek, e-poštni naslov, telefonska številka, kraj,",
+                  "povpraševanja, ponudbe, sporočila, ocene in podatki o plačilih.",
+                ]} />
+                <List title="Mojster" items={[
+                  "ime in priimek ali naziv podjetja, davčna in matična številka,",
+                  "e-poštni naslov, telefonska številka, naslov sedeža,",
+                  "dokazila o usposobljenosti, podatki za izplačila, ponudbe in ocene.",
+                ]} />
+                <List title="AI-pomočnik (Concierge)" items={["besedilo vprašanj in podatki, ki jih vanj vpišete."]} />
+                <List title="Vsi obiskovalci" items={[
+                  "tehnični podatki o napravi, brskalniku, obiskanih straneh in napakah ter IP-naslov v obsegu, potrebnem za delovanje in zaščito pred zlorabami.",
+                ]} />
+              </Section>
+
+              <Section title="3. Zakaj jih obdelujemo in na kakšni podlagi">
+                <Table head={["Namen", "Pravna podlaga"]} rows={[
+                  ["Sprejem povpraševanja, iskanje mojstra, posredovanje ponudb", "ukrepi pred sklenitvijo pogodbe na vašo zahtevo in izvajanje pogodbe, člen 6(1)(b) GDPR"],
+                  ["Uporabniški račun, sporočila, plačila", "izvajanje pogodbe, člen 6(1)(b) GDPR"],
+                  ["Računi in davčne evidence", "zakonska obveznost, člen 6(1)(c) GDPR"],
+                  ["Varnost, preprečevanje zlorab, odprava napak", "zakoniti interes, člen 6(1)(f) GDPR"],
+                  ["Analitika in snemanje uporabe strani", "privolitev, člen 6(1)(a) GDPR"],
+                  ["Trženjska sporočila", "privolitev, člen 6(1)(a) GDPR"],
+                ]} />
+                <p>Za oddajo povpraševanja privolitve ne potrebujemo. Ta politika je dostopna v nogi domače strani.</p>
+              </Section>
+
+              <Section title="4. Kdo vidi vaše podatke">
+                <List title="Mojstri" items={[
+                  "Pred sprejemom ponudbe vidijo naslov in opis dela, kraj, kategorijo, nujnost, termin, proračun ter čas in stanje povpraševanja.",
+                  "Vaše e-pošte, telefonske številke, opombe o lokaciji in prilog pred tem ne vidijo.",
+                  "Kontakt lahko dobi samo mojster, čigar ponudbo ste sprejeli.",
+                ]} />
+                <p>
+                  <span className="font-medium text-foreground">Skrbniki LiftGO</span> vidijo celotno povpraševanje,
+                  kadar je to potrebno za obdelavo, pomoč uporabnikom ali preprečevanje zlorab.
+                </p>
+                <p>
+                  <span className="font-medium text-foreground">Priloge</span> so shranjene na naslovu, ki je dostopen
+                  vsakomur, ki ima neposredno povezavo. Povezave ne objavljamo. Prosimo, ne nalagajte osebnih
+                  dokumentov.
+                </p>
+              </Section>
+
+              <Section title="5. Ponudniki, ki obdelujejo podatke za nas">
+                <Table head={["Ponudnik", "Namen", "Podatki"]} rows={[
+                  ["Supabase", "baza podatkov, prijava, datoteke", "vsi podatki iz točke 2"],
+                  ["Vercel", "gostovanje, statistika obiska in hitrosti", "tehnični podatki, podatki v prenosu"],
+                  ["Resend", "pošiljanje e-pošte", "e-poštni naslov, vsebina sporočila"],
+                  ["Anthropic", "AI-pomočnik in druge funkcije AI", "besedilo, ki ga vpišete, in podatki povpraševanja"],
+                  ["OpenAI", "iskanje podobnih vsebin in rezervni ponudnik za funkcije AI", "besedilo, ki ga vpišete, besedilo povpraševanj, ponudb in sporočil"],
+                  ["Upstash", "čakalna vrsta opravil, omejevanje zlorab", "podatki, potrebni za opravilo, tudi e-poštni naslov"],
+                  ["Stripe", "plačila in naročnine", "podatki o plačilu"],
+                  ["Sentry", "odkrivanje napak, snemanje dela sej", "tehnični podatki, potek uporabe strani"],
+                  ["PostHog", "analitika uporabe", "obiskane strani, dejanja na strani"],
+                  ["Google", "Analytics, prijava z Google računom, zemljevidi", "podatki o obisku, podatki računa ob prijavi, vpisani kraj"],
+                ]} />
+                <p>
+                  Nekateri ponudniki podatke obdelujejo zunaj Evropskega gospodarskega prostora. V tem primeru
+                  uporabljamo ustrezne zaščitne ukrepe, na primer sklep o ustreznosti ali standardne pogodbene
+                  klavzule.
+                </p>
+                <p>Podatkov ne prodajamo.</p>
+              </Section>
+
+              <Section title="6. Kako dolgo jih hranimo">
+                <Table head={["Podatki", "Rok"]} rows={[
+                  ["Povpraševanje gosta brez ponudbe", "90 dni po preklicu"],
+                  ["Povpraševanje gosta s ponudbo, ki ni bila izvedena", "180 dni po preklicu"],
+                  ["Povpraševanje s plačano storitvijo", "3 leta po zaključku storitve"],
+                  ["Računi in davčne evidence", "10 let"],
+                  ["Seja AI-pomočnika", "poteče po 24 urah, nato jo izbriše dnevno opravilo"],
+                  ["Podatki računa", "do izbrisa računa, nato v skladu z zgornjimi roki"],
+                  ["Podatki mojstra", "do prenehanja sodelovanja in še 5 let"],
+                ]} />
+                <p>
+                  Odprto povpraševanje hranimo, dokler ni preklicano ali zaključeno. Skupaj s povpraševanjem izbrišemo
+                  tudi njegove priloge in zapise o poslani e-pošti.
+                </p>
+              </Section>
+
+              <Section title="7. Vaše pravice">
+                <p>
+                  Imate pravico do dostopa, popravka, izbrisa, omejitve obdelave, prenosljivosti in ugovora. Privolitev
+                  lahko kadar koli prekličete, kar ne vpliva na obdelavo pred preklicem.
+                </p>
+                <p>
+                  <span className="font-medium text-foreground">Izbris za goste.</span> Pišite na {MAIL} z naslova, s
+                  katerega ste oddali povpraševanje, in navedite storitev in približen datum. Če pišete z drugega
+                  naslova, vas bomo prosili za dodatno potrditev. Odgovorimo najpozneje v enem mesecu. Podatke, ki jih
+                  moramo hraniti po zakonu, obdržimo do izteka roka.
+                </p>
+                <p>
+                  Pritožbo lahko vložite pri Informacijskem pooblaščencu RS,{" "}
                   <a href="https://www.ip-rs.si" target="_blank" rel="noopener noreferrer" className="text-primary underline">
                     www.ip-rs.si
-                  </a>
+                  </a>.
                 </p>
-              </div>
+              </Section>
+
+              <Section title="8. Piškotki in podobne tehnologije">
+                <List items={[
+                  "Nujni: prijava, varnost in delovanje strani, tudi seja AI-pomočnika.",
+                  "Analitični: Google Analytics, PostHog, statistika obiska in hitrosti pri Vercelu ter snemanje sej v Sentryju. Uporabljamo jih samo z vašo privolitvijo.",
+                ]} />
+                <p>
+                  Izbiro lahko kadar koli spremenite prek povezave »Nastavitve piškotkov« v nogi domače strani. Če privolitev
+                  prekličete, analitiko takoj ustavimo in njene identifikatorje izbrišemo iz vašega brskalnika. Vaš
+                  odgovor na vprašanje o piškotkih hranimo eno leto.
+                </p>
+              </Section>
+
+              <Section title="9. Umetna inteligenca">
+                <p>
+                  AI-pomočnik odgovarja samodejno in se lahko zmoti. Povpraševanja ne odda sam: oddate ga vi. O izbiri
+                  mojstra odločate vi.
+                </p>
+              </Section>
+
+              <Section title="10. Varnost">
+                <p>Prenos podatkov je šifriran. Dostop do podatkov je omejen glede na vlogo uporabnika.</p>
+              </Section>
+
+              <Section title="11. Spremembe">
+                <p>
+                  Vsaka različica ima datum in oznako. O bistvenih spremembah vas obvestimo na strani ali po e-pošti.
+                </p>
+              </Section>
             </div>
           </div>
         </section>

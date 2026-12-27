@@ -123,4 +123,11 @@ describe('analytics consent', () => {
     expect(source.split('replayIntegration(').length).toBe(2)
     expect(source).toMatch(/else if \(!replay\) Sentry\.addIntegration\(Sentry\.replayIntegration\(\)\)/)
   })
+
+  it('loads Vercel statistics only through the component that waits for consent', () => {
+    expect(read('app/layout.tsx')).not.toMatch(/@vercel\/(analytics|speed-insights)/)
+    const source = read('components/vercel-insights.tsx')
+    expect(source).toContain('if (!allowed) return null')
+    expect(source.match(/beforeSend=\{onlyWithConsent\}/g)).toHaveLength(2)
+  })
 })
