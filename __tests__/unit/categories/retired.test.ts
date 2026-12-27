@@ -172,7 +172,7 @@ describe('migrations', () => {
 
   it('switches off the same categories as the code, and deletes none', () => {
     const merge = readFileSync(join(folder, files.find((file) => file.endsWith('_merge_duplicate_categories.sql'))!), 'utf8')
-    expect([...merge.matchAll(/^ {2}\('([a-z-]+)', '([a-z-]+)'\)/gm)].map(([, from, to]) => [from, to])).toEqual(pairs)
+    expect([...merge.matchAll(/^ {6}\('([a-z-]+)', '([a-z-]+)'\)/gm)].map(([, from, to]) => [from, to])).toEqual(pairs)
     expect(merge).not.toMatch(/\b(delete|truncate|drop table)\b/i)
   })
 
