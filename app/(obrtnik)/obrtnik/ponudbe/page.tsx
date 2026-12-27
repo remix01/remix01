@@ -13,7 +13,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { MapPin, Clock, AlertCircle, Edit2, Trash2, RefreshCw } from 'lucide-react'
 import { ObrtnikiOfferForm } from '@/components/obrtnik/offer-form'
-import { updatePonudbaAction, withdrawPonudbaAction } from '@/app/actions/ponudbe'
+import { ContactLinks } from '@/components/shared/contact-links'
+import { getAcceptedContactsAction, updatePonudbaAction, withdrawPonudbaAction } from '@/app/actions/ponudbe'
 
 const PAGE_SIZE = 20
 
@@ -22,6 +23,7 @@ export default function PonudbesPage() {
   const [novaPovprasevanja, setNovaPovprasevanja] = useState<any[]>([])
   const [poslane, setPoslane] = useState<any[]>([])
   const [arhiv, setArhiv] = useState<any[]>([])
+  const [contacts, setContacts] = useState<Record<string, { email: string | null; phone: string | null }>>({})
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [expandedForm, setExpandedForm] = useState<string | null>(null)
@@ -45,8 +47,18 @@ export default function PonudbesPage() {
   const supabase = createClient()
 
   useEffect(() => {
+    // The notification about an accepted offer opens the tab with the contact
+    if (new URLSearchParams(window.location.search).get('tab') === 'poslane') setActiveTab('poslane')
     loadData()
   }, [])
+
+  useEffect(() => {
+    const ids = poslane.filter((p) => p.status === 'sprejeta' && p.povprasevanja?.id).map((p) => p.povprasevanja.id)
+    if (!ids.length) return
+    getAcceptedContactsAction(ids)
+      .then(setContacts)
+      .catch((error) => console.error('[ponudbe] Contacts not loaded:', error))
+  }, [poslane])
 
   const loadData = async () => {
     setLoading(true)
@@ -490,11 +502,16 @@ export default function PonudbesPage() {
                       </div>
                     </div>
                   ) : (
+                    <>
                     <div className="flex items-center justify-between gap-4">
                       <div className="flex-1">
-                        <Link href={`/obrtnik/povprasevanja/${ponudba.povprasevanja?.id}`}>
-                          <p className="font-semibold hover:text-blue-600">{ponudba.povprasevanja?.title}</p>
-                        </Link>
+                        {ponudba.status === 'poslana' ? (
+                          <Link href={`/partner-dashboard/povprasevanja/${ponudba.povprasevanja?.id}`}>
+                            <p className="font-semibold hover:text-blue-600">{ponudba.povprasevanja?.title}</p>
+                          </Link>
+                        ) : (
+                          <p className="font-semibold">{ponudba.povprasevanja?.title}</p>
+                        )}
                         <p className="text-sm text-gray-600">{ponudba.povprasevanja?.location_city}</p>
                       </div>
                       <div className="text-right">
@@ -529,6 +546,10 @@ export default function PonudbesPage() {
                         </div>
                       )}
                     </div>
+                    {ponudba.status === 'sprejeta' && (
+                      <ContactLinks title="Kontakt stranke" {...contacts[ponudba.povprasevanja?.id]} />
+                    )}
+                    </>
                   )}
                 </Card>
               ))}

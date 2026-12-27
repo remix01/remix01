@@ -38,6 +38,7 @@ jest.mock('@/lib/push-notifications', () => ({ sendPushToObrtnikiByCategory: jes
 import { NextRequest } from 'next/server'
 import { INQUIRY_COLUMNS } from '@/lib/dal/inquiry-columns'
 import { getOwnLocationNotes } from '@/lib/dal/povprasevanja'
+import { getAcceptedContactsAction } from '@/app/actions/ponudbe'
 import { createPonudba } from '@/lib/dal/ponudbe'
 import { GET as listAssigned } from '@/app/api/obrtnik/povprasevanja/route'
 import { GET as getAssigned } from '@/app/api/partner/povprasevanja/[id]/route'
@@ -119,6 +120,28 @@ describe('craftsman routes', () => {
     tables.ponudbe[0] = { ...tables.ponudbe[0], obrtnik_id: 'mojster-2', status: 'sprejeta' }
     expect((await list()).stranka_email).toBeNull()
     expect((await detail()).stranka_email).toBeNull()
+  })
+})
+
+describe('contacts on the craftsman offers page', () => {
+  it('are empty until the offer is accepted, and for offers of others', async () => {
+    expect(await getAcceptedContactsAction(['pov-1'])).toEqual({})
+    tables.ponudbe[0] = { ...tables.ponudbe[0], obrtnik_id: 'mojster-2', status: 'sprejeta' }
+    expect(await getAcceptedContactsAction(['pov-1'])).toEqual({})
+  })
+
+  it('come from the inquiry, or from the profile of a signed-in customer', async () => {
+    tables.ponudbe[0].status = 'sprejeta'
+    tables.profiles = [{ id: 'narocnik-1', email: 'racun@example.com', phone: '+38631000000' }]
+    expect(await getAcceptedContactsAction(['pov-1'])).toEqual({ 'pov-1': { email: 'gost@example.com', phone: '+38641000000' } })
+    tables.povprasevanja = [{ ...inquiry, stranka_email: null, stranka_telefon: null }]
+    expect(await getAcceptedContactsAction(['pov-1'])).toEqual({ 'pov-1': { email: 'racun@example.com', phone: '+38631000000' } })
+  })
+
+  it('are empty without a session', async () => {
+    tables.ponudbe[0].status = 'sprejeta'
+    getUser.mockResolvedValueOnce({ data: { user: null }, error: null } as any)
+    expect(await getAcceptedContactsAction(['pov-1'])).toEqual({})
   })
 })
 

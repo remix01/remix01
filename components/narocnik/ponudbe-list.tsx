@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { acceptPonudbaAction } from '@/app/actions/ponudbe'
+import { ContactLinks } from '@/components/shared/contact-links'
 import { canAcceptPonudba } from '@/lib/state/ponudbe-status'
 import { AIOfferAnalysisCard } from '@/components/customer/AIOfferAnalysisCard'
 
@@ -151,6 +152,10 @@ export default function PonudbeList({
                 Na voljo od:{' '}
                 {new Date(ponudba.available_date).toLocaleDateString('sl-SI')}
               </div>
+            )}
+
+            {isAccepted && (
+              <ContactLinks title="Kontakt mojstra" email={profile?.email} phone={profile?.phone} />
             )}
 
             {/* Accept Button */}

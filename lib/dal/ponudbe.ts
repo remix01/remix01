@@ -266,7 +266,7 @@ export async function acceptPonudba(id: string): Promise<boolean> {
         type: 'ponudba_sprejeta',
         title: 'Ponudba sprejeta! 🎉',
         message: `Vaša ponudba je bila sprejeta. Dogovorite se za termin z naročnikom.`,
-        link: '/obrtnik/ponudbe',
+        link: '/obrtnik/ponudbe?tab=poslane',
         metadata: { ponudbaId: id, povprasevanjeId: ponudba.povprasevanje.id }
       }).catch((err: any) => {
         console.error('[v0] Error sending notification:', err)
@@ -313,7 +313,7 @@ export async function acceptPonudbaFull(
         type: 'ponudba_sprejeta',
         title: 'Vaša ponudba je bila sprejeta! 🎉',
         message: 'Stranka je sprejela vašo ponudbo. Dogovorite se za termin z naročnikom.',
-        link: '/obrtnik/ponudbe',
+        link: '/obrtnik/ponudbe?tab=poslane',
         metadata: { ponudbaId, povprasevanjeId },
       }).catch((err: any) => console.error('[v0] Notification error:', err))
     }
@@ -407,7 +407,7 @@ export async function acceptPonudbaFull(
       type: 'ponudba_sprejeta',
       title: 'Vaša ponudba je bila sprejeta! 🎉',
       message: 'Stranka je sprejela vašo ponudbo. Dogovorite se za termin z naročnikom.',
-      link: '/obrtnik/ponudbe',
+      link: '/obrtnik/ponudbe?tab=poslane',
       metadata: { ponudbaId, povprasevanjeId },
     }).catch((err: any) => console.error('[v0] Notification error:', err))
   }

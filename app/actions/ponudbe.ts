@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { acceptPonudbaFull, updatePonudba } from '@/lib/dal/ponudbe'
 import { createAppointmentEvent } from '@/lib/mcp/calendar'
 import { trackFunnelEvent, FUNNEL_EVENTS } from '@/lib/analytics/funnel'
+import { withContactAfterAcceptance } from '@/lib/dal/inquiry-contact'
 import { offerService } from '@/lib/services/offerService'
 import { sendNotification } from '@/lib/notifications'
 import { assertPonudbaTransition } from '@/lib/state/ponudbe-status'
@@ -209,6 +210,27 @@ export async function updatePonudbaAction(
     console.error('[v0] updatePonudbaAction error:', error)
     return { success: false, error: 'Napaka pri urejanju ponudbe' }
   }
+}
+
+/**
+ * Customer contacts for the signed-in craftsman, by inquiry id. Inquiries where the craftsman's
+ * offer is not accepted are left out, whatever ids are asked for.
+ */
+export async function getAcceptedContactsAction(
+  inquiryIds: string[]
+): Promise<Record<string, { email: string | null; phone: string | null }>> {
+  if (!Array.isArray(inquiryIds) || !inquiryIds.length) return {}
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return {}
+
+  const ids = inquiryIds.filter((id) => typeof id === 'string').slice(0, 200)
+  const rows = await withContactAfterAcceptance(user.id, ids.map((id) => ({ id })))
+  return Object.fromEntries(
+    rows
+      .filter((row) => row.stranka_email || row.stranka_telefon)
+      .map((row) => [row.id, { email: row.stranka_email, phone: row.stranka_telefon }])
+  )
 }
 
 /**
