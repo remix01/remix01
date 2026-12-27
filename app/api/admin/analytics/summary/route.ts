@@ -249,6 +249,21 @@ export async function GET(request: NextRequest) {
       })
     }
 
+    if (useAnalyticsEvents && !trendRes.error && trendRes.data) {
+      const { data: paid, error: paidError } = await supabaseAdmin
+        .from('escrow_transactions')
+        .select('paid_at')
+        .in('status', ['paid','released','refunded','disputed'])
+        .not('stripe_charge_id', 'is', null)
+        .not('stripe_payment_intent_id', 'is', null)
+        .gte('paid_at', sevenDaysAgo.toISOString())
+      if (paidError) throw paidError
+      for (const row of paid ?? []) {
+        const key = row.paid_at?.split('T')[0]
+        if (key && dailyStats[key]) dailyStats[key].conversions++
+      }
+    }
+
     const last7Days = Object.entries(dailyStats).map(([date, stats]) => ({ date, ...stats }))
 
     const categoryCount: Record<string, number> = {}
@@ -262,7 +277,7 @@ export async function GET(request: NextRequest) {
       const {data:inquiries,error:inquiryError} = await applyInquiryFilters(supabaseAdmin
         .from('povprasevanja')
         .select('kategorija'))
-        .gte('paid_at', sevenDaysAgo.toISOString())
+        .gte('created_at', sevenDaysAgo.toISOString())
 
       if(inquiryError)throw inquiryError
       inquiries?.forEach((row) => {
@@ -271,11 +286,6 @@ export async function GET(request: NextRequest) {
       })
     }
 
-    if(useAnalyticsEvents) {
-      const {data:paid,error:paidError}=await supabaseAdmin.from('escrow_transactions').select('paid_at').in('status',['paid','released','refunded','disputed']).not('stripe_charge_id','is',null).not('stripe_payment_intent_id','is',null).gte('paid_at',sevenDaysAgo.toISOString())
-      if(paidError)throw paidError
-      for(const row of paid??[]){const key=row.paid_at?.split('T')[0];if(key&&dailyStats[key])dailyStats[key].conversions++}
-    }
     const topCategories = Object.entries(categoryCount)
       .map(([category, count]) => ({ category, count }))
       .sort((a, b) => b.count - a.count)
