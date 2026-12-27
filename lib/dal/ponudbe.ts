@@ -185,6 +185,10 @@ export async function createPonudba(ponudba: PonudbaInsert): Promise<Ponudba | n
       enqueue('sendEmail', { ...emailPayload, customData: { reminder: '24h' } }, { delay: 24 * 60 * 60 }).catch((err: any) => console.error('[EMAIL] offer reminder 24h enqueue failed', err))
       enqueue('sendEmail', { ...emailPayload, customData: { reminder: '48h' } }, { delay: 48 * 60 * 60 }).catch((err: any) => console.error('[EMAIL] offer reminder 48h enqueue failed', err))
     }
+  } else if (!result.povprasevanje?.narocnik_id) {
+    // A guest has no account yet; the worker looks up the address and builds the link
+    await enqueue('sendEmail', { template: 'guest_offer_received', ponudbaId: result.id })
+      .catch((err: any) => console.error('[EMAIL] guest offer notify enqueue failed', err))
   }
 
   return result

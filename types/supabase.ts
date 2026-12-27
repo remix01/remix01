@@ -4159,6 +4159,9 @@ export type Database = {
           admin_opomba: string | null
           assigned_to: string | null
           preferred_date_to: string | null
+          privacy_policy_at: string | null
+          privacy_policy_hash: string | null
+          privacy_policy_version: string | null
           status: string
           stranka_email: string | null
           stranka_telefon: string | null
@@ -4191,6 +4194,9 @@ export type Database = {
           obrtnik_id?: string | null
           preferred_date_from?: string | null
           preferred_date_to?: string | null
+          privacy_policy_at?: string | null
+          privacy_policy_hash?: string | null
+          privacy_policy_version?: string | null
           status?: string
           stranka_email?: string | null
           stranka_telefon?: string | null
@@ -4223,6 +4229,9 @@ export type Database = {
           obrtnik_id?: string | null
           preferred_date_from?: string | null
           preferred_date_to?: string | null
+          privacy_policy_at?: string | null
+          privacy_policy_hash?: string | null
+          privacy_policy_version?: string | null
           status?: string
           stranka_email?: string | null
           stranka_telefon?: string | null

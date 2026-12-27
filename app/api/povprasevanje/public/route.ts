@@ -22,6 +22,7 @@ import { sendPushToObrtnikiByCategory } from '@/lib/push-notifications'
 import { afterResponse } from '@/lib/utils/after-response'
 import { newRequestMatchedEmail } from '@/lib/email/notification-templates'
 import { createHash } from 'crypto'
+import { PRIVACY_POLICY } from '@/lib/privacy-policy'
 
 type PublicInquiryBody = {
   storitev?: unknown
@@ -391,6 +392,9 @@ export async function POST(request: NextRequest) {
       stranka_telefon: normalizedPhone ?? null,
       lead_status: 'new',
       lead_fingerprint: leadFingerprint ?? null,
+      privacy_policy_at: new Date().toISOString(),
+      privacy_policy_version: PRIVACY_POLICY.version,
+      privacy_policy_hash: PRIVACY_POLICY.hash,
     }
 
     let { data, error } = await supabaseAdmin

@@ -14,6 +14,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { canonicalWriteGateway } from '@/lib/services/canonicalWriteGateway'
 import { resolveEmailRecipients } from '@/lib/resend'
 import { getEmailProvider } from '@/lib/email/provider'
+import { buildGuestOfferEmail } from '@/lib/guest-inquiry/offer-email'
 
 interface EmailJobPayload {
   to?: string | string[]
@@ -127,6 +128,19 @@ export async function handleEmailJob(job: Job<EmailJobPayload> & { type?: string
 
   if (type === 'sendEmail') {
     const effectiveTemplate = template || jobType
+    if (effectiveTemplate === 'guest_offer_received') {
+      if (!ponudbaId) throw new Error('[EMAIL] guest_offer_received: missing ponudbaId')
+      const email = await buildGuestOfferEmail(ponudbaId)
+      if (!email) {
+        console.log('[EMAIL] Guest offer email skipped, no longer needed', { ponudbaId })
+        return
+      }
+      const { to: guest } = resolveEmailRecipients(email.to)
+      if (!guest.length) throw new Error('[EMAIL] No recipients after resolution')
+      const sent = await provider.send({ to: guest, subject: email.subject, html: email.html, idempotencyKey: `guest_offer_received:${ponudbaId}` })
+      console.log('[EMAIL] Sent', { type, template: effectiveTemplate, id: ponudbaId, provider: provider.name, resendMessageId: sent?.id ?? null })
+      return
+    }
     if (effectiveTemplate === 'marketplace_match_new_request' && customData?.reminder && povprasevanjeId) {
       const { data: inquiry, error } = await supabaseAdmin
         .from('povprasevanja')
