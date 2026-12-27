@@ -25,6 +25,7 @@ declare module 'posthog-js' {
     batch_events?: boolean
     batch_size?: number
     batch_timeout?: number
+    disable_persistence?: boolean
     loaded?: (posthog: PostHog) => void
   }
 
@@ -37,6 +38,11 @@ declare module 'posthog-js' {
     getFeatureFlagPayload: (flagName: string) => any
     debug: (debug?: boolean) => void
     reset: () => void
+    set_config: (config: Partial<PostHogConfig>) => void
+    opt_in_capturing: (options?: { captureEventName?: string | null | false }) => void
+    opt_out_capturing: () => void
+    has_opted_out_capturing: () => boolean
+    stopSessionRecording: () => void
   }
 
   const posthog: PostHog
