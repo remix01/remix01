@@ -1,5 +1,6 @@
 import { withSentryConfig } from '@sentry/nextjs';
 import type { NextConfig } from 'next'
+import { retiredCategoryRedirects } from './lib/categories/retired'
 
 // Build-time fallbacks for environments where secrets are not injected
 process.env.NEXT_PUBLIC_SUPABASE_URL ||= 'http://localhost:54321'
@@ -157,6 +158,8 @@ const nextConfig: NextConfig = {
   // ═══════════════════════════════════════════════════════════════════════════
   async redirects() {
     return [
+      // Duplicate categories that were merged into another one
+      ...retiredCategoryRedirects,
       {
         source: '/:path*',
         has: [{ type: 'host', value: 'www.liftgo.net' }],

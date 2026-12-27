@@ -118,6 +118,7 @@ export default function ProfilPage() {
       const { data: categories } = await supabase
         .from('categories')
         .select('*')
+        .eq('is_active', true)
         .order('name')
 
       setAllCategories(categories || [])
@@ -128,7 +129,11 @@ export default function ProfilPage() {
         .select('category_id')
         .eq('obrtnik_id', user.id)
 
-      setSelectedCategories(selected?.map((s: { category_id: string }) => s.category_id) || [])
+      // A category that is switched off is not on the page, so it must not count towards the limit of 5
+      const activeIds = new Set((categories || []).map((c: { id: string }) => c.id))
+      setSelectedCategories(
+        (selected || []).map((s: { category_id: string }) => s.category_id).filter((id: string) => activeIds.has(id))
+      )
 
       setLoading(false)
     } catch (error) {

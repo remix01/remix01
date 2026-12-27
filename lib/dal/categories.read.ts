@@ -94,6 +94,7 @@ export async function getCategoryBySlugPublic(slug: string): Promise<Category | 
     .from('categories')
     .select('*')
     .eq('slug', slug)
+    .eq('is_active', true)
     .maybeSingle()
 
   if (error) {

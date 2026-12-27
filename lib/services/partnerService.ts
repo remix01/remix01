@@ -89,16 +89,16 @@ export const partnerService = {
     }
 
     const profileSelectVariants = [
-      'id,business_name,phone,avg_rating,is_verified,specialties,profiles!inner(full_name),service_areas(city,is_active),obrtnik_categories(category:categories(name))',
-      'id,business_name,phone,avg_rating,is_verified,specialties,profiles!inner(full_name),obrtnik_categories(category:categories(name))',
+      'id,business_name,phone,avg_rating,is_verified,specialties,profiles!inner(full_name),service_areas(city,is_active),obrtnik_categories(category:categories(name,is_active))',
+      'id,business_name,phone,avg_rating,is_verified,specialties,profiles!inner(full_name),obrtnik_categories(category:categories(name,is_active))',
       'id,business_name,phone,avg_rating,is_verified,specialties,profiles!inner(full_name),service_areas(city,is_active)',
       'id,business_name,phone,avg_rating,is_verified,specialties,profiles!inner(full_name)',
-      'id,business_name,phone,avg_rating,is_verified,specialnosti,profiles!inner(full_name),service_areas(city,is_active),obrtnik_categories(category:categories(name))',
-      'id,business_name,phone,avg_rating,is_verified,specialnosti,profiles!inner(full_name),obrtnik_categories(category:categories(name))',
+      'id,business_name,phone,avg_rating,is_verified,specialnosti,profiles!inner(full_name),service_areas(city,is_active),obrtnik_categories(category:categories(name,is_active))',
+      'id,business_name,phone,avg_rating,is_verified,specialnosti,profiles!inner(full_name),obrtnik_categories(category:categories(name,is_active))',
       'id,business_name,phone,avg_rating,is_verified,specialnosti,profiles!inner(full_name),service_areas(city,is_active)',
       'id,business_name,phone,avg_rating,is_verified,specialnosti,profiles!inner(full_name)',
-      'id,business_name,phone,avg_rating,is_verified,profiles!inner(full_name),service_areas(city,is_active),obrtnik_categories(category:categories(name))',
-      'id,business_name,phone,avg_rating,is_verified,profiles!inner(full_name),obrtnik_categories(category:categories(name))',
+      'id,business_name,phone,avg_rating,is_verified,profiles!inner(full_name),service_areas(city,is_active),obrtnik_categories(category:categories(name,is_active))',
+      'id,business_name,phone,avg_rating,is_verified,profiles!inner(full_name),obrtnik_categories(category:categories(name,is_active))',
     ]
 
     let activeProfilesResult: Awaited<ReturnType<typeof runProfilesQuery>> | null = null
@@ -124,7 +124,8 @@ export const partnerService = {
         const [ime = '', ...rest] = fullName.trim().split(' ')
         const categorySpecialnosti = Array.isArray(row.obrtnik_categories)
           ? row.obrtnik_categories
-              .map((entry: any) => entry?.category?.name)
+              .filter((entry: any) => entry?.category?.is_active)
+              .map((entry: any) => entry.category.name)
               .filter((value: unknown): value is string => typeof value === 'string' && value.length > 0)
           : []
         const rawSpecialnosti = Array.isArray(row.specialties)
