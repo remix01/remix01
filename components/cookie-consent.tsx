@@ -3,7 +3,12 @@
 import { useState, useEffect } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
-import { getAnalyticsConsent, saveAnalyticsConsent } from "@/lib/analytics-consent"
+import {
+  clearAnalyticsStorage,
+  getAnalyticsConsent,
+  onOpenCookieSettings,
+  saveAnalyticsConsent,
+} from "@/lib/analytics-consent"
 
 declare global {
   interface Window {
@@ -33,6 +38,10 @@ export function CookieConsent() {
       // Vrneči obiskovalec: posodobi GA consent iz shranjenega piškotka
       updateGtagConsent(true)
     }
+    // Ostanki izpred uvedbe privolitve ali iz seje, v kateri je bila preklicana
+    if (consent !== "accepted") clearAnalyticsStorage()
+
+    return onOpenCookieSettings(() => setShowBanner(true))
   }, [])
 
   const handleAccept = () => {
@@ -44,6 +53,7 @@ export function CookieConsent() {
   const handleDecline = () => {
     saveAnalyticsConsent("declined")
     updateGtagConsent(false)
+    clearAnalyticsStorage()
     setShowBanner(false)
   }
 

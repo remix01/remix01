@@ -3,7 +3,7 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import * as Sentry from "@sentry/nextjs";
-import { onAnalyticsConsent } from "@/lib/analytics-consent";
+import { followAnalyticsConsent } from "@/lib/analytics-consent";
 
 const tracesSampleRate = process.env.NODE_ENV === "production" ? 0.05 : 1;
 const sentryRelease =
@@ -45,7 +45,12 @@ Sentry.init({
 });
 
 // Errors are reported for everyone; the screen is recorded only with consent.
-onAnalyticsConsent(() => Sentry.addIntegration(Sentry.replayIntegration()));
+followAnalyticsConsent((allowed) => {
+  const replay = Sentry.getReplay();
+  if (!allowed) void replay?.stop();
+  // After a refusal on the same page, recording resumes on the next page load.
+  else if (!replay) Sentry.addIntegration(Sentry.replayIntegration());
+});
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
 
