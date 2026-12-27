@@ -11,7 +11,7 @@ const OFFERS_ROUTE = 'app/api/offers/route.ts'
 const PONUDBE_ROUTE = 'app/api/ponudbe/route.ts'
 const NAROCNIK_REEXPORT = 'app/api/narocnik/povprasevanje/route.ts'
 const STRANKA_REEXPORT = 'app/api/stranka/povprasevanje/route.ts'
-const NEW_INQUIRY_FORM = 'app/(narocnik)/novo-povprasevanje/page.tsx'
+const NEW_INQUIRY_FORM = 'app/(public)/novo-povprasevanje/page.tsx'
 const PWA_DB = 'lib/pwa/db.ts'
 const MARKETPLACE_RLS = 'supabase/migrations_legacy/20260407_fix_marketplace_rls_and_realtime.sql'
 

@@ -100,6 +100,7 @@ export default function NovoPoVprasevanjePage() {
             setBudgetUndetermined(draft.budgetUndetermined ?? true)
             if (draft.budgetMin !== undefined) setBudgetMin(draft.budgetMin)
             if (draft.budgetMax !== undefined) setBudgetMax(draft.budgetMax)
+            if (draft.attachmentUrls) setAttachmentUrls(draft.attachmentUrls)
             setStep(4)
           }
         } catch {}
@@ -197,7 +198,7 @@ export default function NovoPoVprasevanjePage() {
         sessionStorage.setItem('novo-povprasevanje-draft', JSON.stringify({
           selectedCategory, customCategoryName, title, description, urgency,
           locationCity, locationNotes, preferredDateFrom, preferredDateTo,
-          budgetUndetermined, budgetMin, budgetMax,
+          budgetUndetermined, budgetMin, budgetMax, attachmentUrls,
         }))
       } catch {}
       router.push('/prijava?redirect=/novo-povprasevanje')
