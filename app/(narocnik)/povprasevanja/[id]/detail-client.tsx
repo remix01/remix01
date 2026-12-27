@@ -141,6 +141,7 @@ export function PovprasevanjeDetailClient({
             ponudbe={ponudbe}
             povprasevanjeId={id}
             povprasevanjeStatus={povprasevanje.status}
+            assignedObrtnikId={povprasevanje.obrtnik_id}
           />
         </div>
 

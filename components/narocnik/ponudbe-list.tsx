@@ -7,18 +7,22 @@ import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { acceptPonudbaAction } from '@/app/actions/ponudbe'
+import { canAcceptPonudba } from '@/lib/state/ponudbe-status'
 import { AIOfferAnalysisCard } from '@/components/customer/AIOfferAnalysisCard'
 
 interface PonudbeListProps {
   ponudbe: Ponudba[]
   povprasevanjeId: string
   povprasevanjeStatus: PovprasevanjeStatus
+  /** Craftsman of a direct request; only their offer can be accepted. */
+  assignedObrtnikId?: string | null
 }
 
 export default function PonudbeList({
   ponudbe,
   povprasevanjeId,
   povprasevanjeStatus,
+  assignedObrtnikId,
 }: PonudbeListProps) {
   const router = useRouter()
   const [acceptingId, setAcceptingId] = useState<string | null>(null)
@@ -58,8 +62,6 @@ export default function PonudbeList({
       setAcceptingId(null)
     }
   }
-
-  const acceptedPonudba = ponudbe.find((p) => p.status === 'sprejeta')
 
   const priceLabels: Record<string, string> = {
     'fiksna': 'Fiksna cena',
@@ -152,7 +154,7 @@ export default function PonudbeList({
             )}
 
             {/* Accept Button */}
-            {povprasevanjeStatus === 'new' && !isAccepted && !acceptedPonudba && (
+            {canAcceptPonudba(ponudba, { status: povprasevanjeStatus, obrtnik_id: assignedObrtnikId }) && (
               <Button
                 onClick={() => handleAcceptPonudba(ponudba.id)}
                 disabled={acceptingId === ponudba.id}
