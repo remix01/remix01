@@ -2,8 +2,7 @@ import React from 'react'
 import type { Metadata, Viewport } from 'next'
 // import { Inter, DM_Sans } from 'next/font/google' // Disabled in CI/network-restricted builds
 import Script from 'next/script'
-import { Analytics } from '@vercel/analytics/next'
-import { SpeedInsights } from '@vercel/speed-insights/next'
+import { VercelInsights } from '@/components/vercel-insights'
 import { env } from '@/lib/env'
 import { initEventSubscribers } from '@/lib/events'
 import { AuthProvider } from '@/lib/auth/AuthContext'
@@ -256,8 +255,8 @@ export default function RootLayout({
         {/* PWA Install Banner — prikaže se samo če je device-compat */}
         <PWAInstallBanner />
 
-        {/* Vercel Web Analytics */}
-        <Analytics />
+        {/* Vercel Web Analytics in Speed Insights, šele po privolitvi */}
+        <VercelInsights />
 
         {/* Google Analytics — Consent Mode v2 + afterInteractive */}
         {env.NEXT_PUBLIC_GA_ID && (
@@ -280,9 +279,6 @@ export default function RootLayout({
             </Script>
           </>
         )}
-
-        {/* Vercel Speed Insights */}
-        <SpeedInsights />
       </body>
     </html>
   )

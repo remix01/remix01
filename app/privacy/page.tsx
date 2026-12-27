@@ -193,7 +193,7 @@ export default function PrivacyPage() {
               <Section title="8. Piškotki in podobne tehnologije">
                 <List items={[
                   "Nujni: prijava, varnost in delovanje strani, tudi seja AI-pomočnika.",
-                  "Analitični: Google Analytics, PostHog in snemanje sej v Sentryju. Uporabljamo jih samo z vašo privolitvijo.",
+                  "Analitični: Google Analytics, PostHog, statistika obiska in hitrosti pri Vercelu ter snemanje sej v Sentryju. Uporabljamo jih samo z vašo privolitvijo.",
                 ]} />
                 <p>
                   Izbiro lahko kadar koli spremenite prek povezave »Nastavitve piškotkov« v nogi domače strani. Če privolitev

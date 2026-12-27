@@ -4,5 +4,5 @@
  */
 export const PRIVACY_POLICY = {
   version: '2026-12-27',
-  hash: '3bfb2414d44ad4fde03be0864ad002b323e8db7a15f970cc7c2b5079651cd886',
+  hash: '2116168a699cb322699f62b9888b299e2d44aa2a8310143b7e6be6514a8fc122',
 } as const
