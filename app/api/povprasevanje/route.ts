@@ -4,7 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import type { Database } from '@/types/supabase'
 
 type PovprasevanjaInsert = Database['public']['Tables']['povprasevanja']['Insert']
-import { resolveCategory } from '@/lib/categories/resolve'
+import { resolveCategory, unsortedFields, type ResolvedCategory } from '@/lib/categories/resolve'
 import { getOrCreateLocation } from '@/lib/dal/locations'
 import { geocodeLocation } from '@/lib/google/geocoding'
 import { sendPushToObrtnikiByCategory } from '@/lib/push-notifications'
@@ -176,7 +176,7 @@ async function postHandler(req: NextRequest) {
     }
 
     // A name we do not know goes to the catch-all category for an administrator to sort
-    let categoryAutoAssigned = false
+    let resolved: ResolvedCategory | null = null
     let finalCategoryId: string | null = typeof category_id === 'string' ? category_id : null
     const requestedCategoryName =
       (typeof categoryName === 'string' && categoryName.trim().length > 0
@@ -187,9 +187,8 @@ async function postHandler(req: NextRequest) {
 
     if (requestedCategoryName && !finalCategoryId) {
       try {
-        const category = await resolveCategory(requestedCategoryName)
-        finalCategoryId = category.id
-        categoryAutoAssigned = category.autoAssigned
+        resolved = await resolveCategory(requestedCategoryName)
+        finalCategoryId = resolved.id
       } catch (catError) {
         console.error('[v0] Category lookup failed:', catError)
         return errorResponse('Kategorije trenutno ni mogoče določiti. Poskusite znova pozneje.', 500, 'CATEGORY_UNAVAILABLE')
@@ -225,11 +224,7 @@ async function postHandler(req: NextRequest) {
       stranka_telefon: typeof stranka_telefon === 'string' ? stranka_telefon : null,
       obrtnik_id: typeof obrtnik_id === 'string' ? obrtnik_id : null,
       category_id: typeof finalCategoryId === 'string' ? finalCategoryId : null,
-      ...(categoryAutoAssigned ? { category_auto_assigned: true } : {}),
-      // The title does not contain a category the customer typed separately
-      ...(categoryAutoAssigned && normalizedCategoryName?.trim()
-        ? { admin_opomba: `Naročnik je vpisal kategorijo: ${sanitizeText(normalizedCategoryName, 120)}` }
-        : {}),
+      ...unsortedFields(resolved, normalizedCategoryName),
       urgency: typeof urgency === 'string' ? urgency : 'normalno',
       budget_min: typeof budget_min === 'number' ? budget_min : null,
       budget_max: typeof budget_max === 'number' ? budget_max : null,

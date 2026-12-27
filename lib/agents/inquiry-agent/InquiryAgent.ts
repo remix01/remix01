@@ -9,7 +9,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { tracer } from '@/lib/observability/tracing'
 import { v4 as uuidv4 } from 'uuid'
 import { geocodeLocation } from '@/lib/google/geocoding'
-import { resolveCategory } from '@/lib/categories/resolve'
+import { resolveCategory, unsortedFields } from '@/lib/categories/resolve'
 
 export class InquiryAgent extends BaseAgent {
   type: AgentType = 'inquiry'
@@ -121,7 +121,7 @@ export class InquiryAgent extends BaseAgent {
           description: payload.description,
           location_city: locationCity ?? '',
           category_id: category?.id ?? null,
-          ...(category?.autoAssigned ? { category_auto_assigned: true } : {}),
+          ...unsortedFields(category, payload.categoryName),
           budget_min: payload.budget ? payload.budget : null,
           status: 'odprto',
           created_at: new Date().toISOString(),

@@ -1,3 +1,4 @@
+import { sanitizeText } from '@/lib/email/security'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { replacementCategorySlug } from './retired'
 
@@ -27,4 +28,17 @@ export async function resolveCategory(name: string): Promise<ResolvedCategory> {
   const catchAll = (data ?? []).find((c) => c.slug === CATCH_ALL_CATEGORY_SLUG)
   if (!catchAll) throw new Error(`Manjka aktivna kategorija "${CATCH_ALL_CATEGORY_SLUG}"`)
   return { id: catchAll.id, autoAssigned: true }
+}
+
+/**
+ * Marks an inquiry that waits in the catch-all category. Pass the category name when the
+ * customer gave it apart from the title, or the administrator would never see it.
+ */
+export function unsortedFields(category: ResolvedCategory | null, typedName?: string | null) {
+  if (!category?.autoAssigned) return {}
+  const name = typedName ? sanitizeText(typedName, 120) : ''
+  return {
+    category_auto_assigned: true,
+    ...(name ? { admin_opomba: `Naročnik je vpisal kategorijo: ${name}` } : {}),
+  }
 }

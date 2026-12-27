@@ -91,6 +91,7 @@ import { POST as publicApi } from '@/app/api/povprasevanje/public/route'
 import { dodeliKategorijo, getAdminPovprasevanja, getAktivneKategorije } from '@/app/admin/actions'
 import DetailPage from '@/app/admin/povprasevanja/[id]/page'
 import ListPage from '@/app/admin/povprasevanja/page'
+import { createPovprasevanje } from '@/lib/dal/povprasevanja'
 import { InquiryAgent } from '@/lib/agents/inquiry-agent/InquiryAgent'
 
 const post = async (handler: any, body: Row) => {
@@ -143,8 +144,12 @@ describe.each(ways)('%s', (_way, submit) => {
   })
 })
 
-it('keeps a category the signed-in customer typed next to the title', async () => {
-  await post(signedIn, { title: 'Popravilo ograje', categoryName: 'Kovaška dela', location_city: 'Kranj' })
+it.each<[string, () => Promise<unknown>]>([
+  ['signed-in form', () => post(signedIn, { title: 'Popravilo ograje', categoryName: 'Kovaška dela', location_city: 'Kranj' })],
+  ['inquiry agent', () => (new InquiryAgent() as any).createInquiry({ title: 'Popravilo ograje', description: 'x', categoryName: 'Kovaška dela' }, 'u1', 's1', 'k1')],
+  ['data layer', () => createPovprasevanje({ title: 'Popravilo ograje', location_city: 'Kranj' } as any, { categoryName: 'Kovaška dela' })],
+])('%s keeps a category typed apart from the title', async (_way, submit) => {
+  await submit()
   expect(saved()).toMatchObject({ category_id: 'c-vse', category_auto_assigned: true, admin_opomba: 'Naročnik je vpisal kategorijo: Kovaška dela' })
 })
 

@@ -2,7 +2,7 @@ import { matchPartnersForRequest } from '@/lib/agents/matching/smartMatchingAgen
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { slugify } from '@/lib/utils/slugify'
-import { resolveCategory } from '@/lib/categories/resolve'
+import { resolveCategory, unsortedFields } from '@/lib/categories/resolve'
 import { publicInquirySchema } from '@/lib/validators/public-inquiry'
 import { geocodeLocation } from '@/lib/google/geocoding'
 import type { Database } from '@/types/supabase'
@@ -385,7 +385,7 @@ export async function POST(request: NextRequest) {
       status: 'odprto',
       narocnik_id: null,
       category_id,
-      ...(category.autoAssigned ? { category_auto_assigned: true } : {}),
+      ...unsortedFields(category),
       stranka_email: stranka_email ?? null,
       stranka_telefon: normalizedPhone ?? null,
       lead_status: 'new',

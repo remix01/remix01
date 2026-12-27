@@ -2,7 +2,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { sendPushToObrtnikiByCategory } from '@/lib/push-notifications'
 import { enqueue } from '@/lib/jobs/queue'
-import { resolveCategory } from '@/lib/categories/resolve'
+import { resolveCategory, unsortedFields, type ResolvedCategory } from '@/lib/categories/resolve'
 import type { 
   Povprasevanje, 
   PovprasevanjeInsert, 
@@ -255,12 +255,11 @@ export async function createPovprasevanje(
 ): Promise<Povprasevanje | null> {
   let categoryId = povprasevanje.category_id
 
-  let categoryAutoAssigned = false
+  let resolved: ResolvedCategory | null = null
   if (options?.categoryName && !categoryId) {
     try {
-      const category = await resolveCategory(options.categoryName)
-      categoryId = category.id
-      categoryAutoAssigned = category.autoAssigned
+      resolved = await resolveCategory(options.categoryName)
+      categoryId = resolved.id
     } catch (error) {
       console.error('[v0] Error finding category:', error)
       throw error
@@ -284,7 +283,7 @@ export async function createPovprasevanje(
     description: povprasevanje.description,
     location_city: povprasevanje.location_city,
     category_id: categoryId || null,
-    ...(categoryAutoAssigned ? { category_auto_assigned: true } : {}),
+    ...unsortedFields(resolved, options?.categoryName),
     location_region: povprasevanje.location_region || null,
     location_notes: povprasevanje.location_notes || null,
     urgency: povprasevanje.urgency || null,
