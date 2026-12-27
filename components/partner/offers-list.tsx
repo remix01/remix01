@@ -10,6 +10,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { Trash2, Edit2 } from 'lucide-react'
 import type { Offer } from '@/lib/types/offer'
 import { updatePonudbaAction, withdrawPonudbaAction } from '@/app/actions/ponudbe'
+import { ContactLinks } from '@/components/shared/contact-links'
+import { useAcceptedContacts } from '@/hooks/useAcceptedContacts'
 import { toast } from 'sonner'
 
 const STATUS_MAP: Record<string, { label: string; variant: 'default' | 'secondary' | 'destructive' }> = {
@@ -36,6 +38,7 @@ export function OffersList({
   onUpdate: () => void
   currentUserId?: string
 }) {
+  const contacts = useAcceptedContacts(offers.map((o) => ({ status: o.status, inquiryId: o.povprasevanje_id })))
   const [deleting, setDeleting] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [saving, setSaving] = useState<string | null>(null)
@@ -218,6 +221,9 @@ export function OffersList({
                       </p>
                     </div>
                   </div>
+                  {offer.status === 'sprejeta' && (
+                    <ContactLinks title="Kontakt stranke" {...contacts[offer.povprasevanje_id ?? '']} />
+                  )}
                 </>
               )}
             </div>

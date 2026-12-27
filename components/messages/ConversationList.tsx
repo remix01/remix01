@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { subscribeToConversations } from '@/lib/messages/subscribe'
 import { Badge } from '@/components/ui/badge'
 import { MessageCircle } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
@@ -125,41 +126,14 @@ export function ConversationList({
       }, 250)
     }
 
-    // Subscribe to new messages and changes
-    const channel = supabaseRef.current
-      .channel(`sporocila_${currentUserId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'sporocila',
-          filter: `or(sender_id.eq.${currentUserId},receiver_id.eq.${currentUserId})`,
-        },
-        () => {
-          scheduleReload()
-        }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'sporocila',
-          filter: `receiver_id.eq.${currentUserId}`,
-        },
-        () => {
-          scheduleReload()
-        }
-      )
-      .subscribe()
+    const unsubscribe = subscribeToConversations(supabaseRef.current, currentUserId, scheduleReload)
 
     return () => {
       if (reloadTimeoutRef.current) {
         clearTimeout(reloadTimeoutRef.current)
         reloadTimeoutRef.current = null
       }
-      supabaseRef.current.removeChannel(channel)
+      unsubscribe()
     }
   }, [currentUserId])
 
