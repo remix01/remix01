@@ -1,60 +1,15 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useState, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { ConversationList } from '@/components/messages/ConversationList'
+import { ConversationList, useConversations } from '@/components/messages/ConversationList'
 import { ChatPanel } from '@/components/messages/ChatPanel'
-import { useRealtimeSporocila } from '@/hooks/useRealtimeSporocila'
+import { useMessagingUser, useRealtimeSporocila } from '@/hooks/useRealtimeSporocila'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 export default function StankaSporocila() {
-  const router = useRouter()
-  const [currentUser, setCurrentUser] = useState<any>(null)
-  const [selectedPovprasevanje, setSelectedPovprasevanje] = useState<string | null>(null)
-  const [selectedReceiver, setSelectedReceiver] = useState<string | null>(null)
-  const [receiverName, setReceiverName] = useState<string | null>(null)
-  const [povprasevanjeInfo, setPovprasevanjeInfo] = useState<any>(null)
-  const [showMobileChat, setShowMobileChat] = useState(false)
-  const supabase = createClient()
-
-  useEffect(() => {
-    const checkAuth = async () => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (!user) {
-        router.replace('/prijava')
-        return
-      }
-      setCurrentUser(user)
-    }
-    checkAuth()
-  }, [supabase, router])
-
-  const { sporocila, sendMessage, isLoading } = useRealtimeSporocila(
-    selectedPovprasevanje || '',
-    currentUser?.id || ''
-  )
-
-  const handleSelectConversation = async (povprasevanjeId: string, receiverId: string) => {
-    setSelectedPovprasevanje(povprasevanjeId)
-    setSelectedReceiver(receiverId)
-    setShowMobileChat(true)
-
-    const [povData, profData] = await Promise.all([
-      supabase.from('povprasevanja').select('title').eq('id', povprasevanjeId).single(),
-      supabase.from('profiles').select('full_name').eq('id', receiverId).single(),
-    ])
-
-    if (povData.data) {
-      setPovprasevanjeInfo(povData.data)
-    }
-
-    const prof = profData.data as { full_name?: string | null } | null
-    setReceiverName(prof?.full_name ?? receiverId)
-  }
+  const currentUser = useMessagingUser('/prijava')
 
   if (!currentUser) {
     return (
@@ -64,8 +19,50 @@ export default function StankaSporocila() {
     )
   }
 
+  return <Inbox key={currentUser.id} currentUser={currentUser} />
+}
+
+function Inbox({ currentUser }: { currentUser: { id: string } }) {
+  const list = useConversations(currentUser.id)
+  const selection = useRef(0)
+  const [selectedPovprasevanje, setSelectedPovprasevanje] = useState<string | null>(null)
+  const [selectedReceiver, setSelectedReceiver] = useState<string | null>(null)
+  const [receiverName, setReceiverName] = useState<string | null>(null)
+  const [povprasevanjeInfo, setPovprasevanjeInfo] = useState<any>(null)
+  const [showMobileChat, setShowMobileChat] = useState(false)
+  const supabase = createClient()
+
+  const { sporocila, sendMessage, isLoading, error } = useRealtimeSporocila(
+    selectedPovprasevanje || '',
+    currentUser.id,
+    selectedReceiver || ''
+  )
+
+  const handleSelectConversation = async (povprasevanjeId: string, receiverId: string) => {
+    const request = ++selection.current
+    setReceiverName(null)
+    setPovprasevanjeInfo(null)
+    setSelectedPovprasevanje(povprasevanjeId)
+    setSelectedReceiver(receiverId)
+    setShowMobileChat(true)
+
+    const [povData, profData] = await Promise.all([
+      supabase.from('povprasevanja').select('title').eq('id', povprasevanjeId).single(),
+      supabase.from('profiles').select('full_name').eq('id', receiverId).single(),
+    ])
+    if (selection.current !== request) return
+
+    if (povData.data) {
+      setPovprasevanjeInfo(povData.data)
+    }
+
+    const prof = profData.data as { full_name?: string | null } | null
+    setReceiverName(prof?.full_name ?? receiverId)
+  }
+
   return (
     <div className="space-y-6">
+      {error && <p role="alert">{error}</p>}
       <div>
         <h1 className="text-3xl font-bold text-slate-900">Sporočila</h1>
         <p className="text-slate-600 mt-1">Komunicirajte z mojstri</p>
@@ -78,13 +75,13 @@ export default function StankaSporocila() {
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setShowMobileChat(false)}
+              onClick={() => { setShowMobileChat(false); setSelectedReceiver(null) }}
               className="flex items-center gap-2"
             >
               <ArrowLeft className="w-4 h-4" />
               Nazaj na pogovore
             </Button>
-            <ChatPanel
+            <ChatPanel key={`${selectedPovprasevanje}:${selectedReceiver}`}
               messages={sporocila}
               currentUserId={currentUser.id}
               otherUserName={receiverName || selectedReceiver}
@@ -96,7 +93,8 @@ export default function StankaSporocila() {
           </div>
         ) : (
           <ConversationList
-            currentUserId={currentUser.id}
+            list={list}
+            selectedReceiver={selectedReceiver}
             selectedConversation={selectedPovprasevanje}
             onSelectConversation={handleSelectConversation}
           />
@@ -107,7 +105,8 @@ export default function StankaSporocila() {
       <div className="hidden md:flex gap-4 h-[calc(100vh-200px)]">
         <div className="w-1/3">
           <ConversationList
-            currentUserId={currentUser.id}
+            list={list}
+            selectedReceiver={selectedReceiver}
             selectedConversation={selectedPovprasevanje}
             onSelectConversation={handleSelectConversation}
           />
@@ -115,7 +114,7 @@ export default function StankaSporocila() {
 
         <div className="w-2/3">
           {selectedPovprasevanje && selectedReceiver ? (
-            <ChatPanel
+            <ChatPanel key={`${selectedPovprasevanje}:${selectedReceiver}`}
               messages={sporocila}
               currentUserId={currentUser.id}
               otherUserName={receiverName || selectedReceiver}

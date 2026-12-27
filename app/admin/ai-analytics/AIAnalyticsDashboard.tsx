@@ -95,7 +95,7 @@ export function AIAnalyticsDashboard({ data }: Props) {
 
       {/* Summary cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="Strošek danes" value={`$${totalCost24h.toFixed(4)}`} />
+        <StatCard label="Strošek zadnjih 24 ur (USD)" value={`$${totalCost24h.toFixed(4)}`} />
         <StatCard label="Sporočil danes" value={String(totalMessages24h)} />
         <StatCard label="Cache hit rate" value={`${cacheRate}%`} target="≥70%" ok={cacheRate >= 70} />
         <StatCard label="Haiku routing" value={`${haikuRate}%`} target="≥80%" ok={haikuRate >= 80} />
