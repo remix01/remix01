@@ -3,6 +3,7 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import * as Sentry from "@sentry/nextjs";
+import { onAnalyticsConsent } from "@/lib/analytics-consent";
 
 const tracesSampleRate = process.env.NODE_ENV === "production" ? 0.05 : 1;
 const sentryRelease =
@@ -13,7 +14,6 @@ Sentry.init({
 
   // Add optional integrations for additional features
   integrations: [
-    Sentry.replayIntegration(),
     // No floating button: it covered the submit button of the AI concierge on phones.
     Sentry.feedbackIntegration({ autoInject: false }),
   ],
@@ -23,6 +23,7 @@ Sentry.init({
   // Enable logs to be sent to Sentry
   enableLogs: true,
 
+  // Replay itself is added below, after the visitor accepts analytics.
   // Define how likely Replay events are sampled.
   // This sets the sample rate to be 10%. You may want this to be 100% while
   // in development and sample at a lower rate in production
@@ -42,6 +43,9 @@ Sentry.init({
     },
   },
 });
+
+// Errors are reported for everyone; the screen is recorded only with consent.
+onAnalyticsConsent(() => Sentry.addIntegration(Sentry.replayIntegration()));
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
 
