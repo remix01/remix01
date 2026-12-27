@@ -22,7 +22,7 @@ ohlapnejše pravice od sedanjih.
 | `migrations/20261227080000_merge_duplicate_categories` | ob objavi v `main` | Izklopi podvojene kategorije `streha`, `selitve`, `ogrevanje` in `klimatizacija` (`is_active = false`) ter njihove povezave prenese na ohranjene. Nič ne izbriše. |
 | `migrations/20261227120000_category_auto_assigned` | ob objavi v `main` | Stolpec `povprasevanja.category_auto_assigned` (privzeto `false`): povpraševanje čaka, da mu skrbnik dodeli kategorijo. Dokler ni uveden, oddaja z neznano storitvijo in seznam `/admin/povprasevanja` ne delujeta. |
 | `migrations/20261227170000_inquiry_broadcast_columns` | ob objavi v `main` | Sprotno obvestilo o spremembi povpraševanja nosi samo stolpce, ki so odprti uporabnikom. |
-| `migrations_after_release/20261227180000_restrict_inquiry_columns` | ko nova različica teče na 100 % prometa | Uporabniške seje berejo samo naštete stolpce `povprasevanja` (`lib/dal/inquiry-columns.ts`). Prejšnja različica bere `select('*')` in bi prenehala delovati. |
+| `migrations/20261227180000_restrict_inquiry_columns` | ob objavi v `main` | Uporabniške seje berejo samo naštete stolpce `povprasevanja` (`lib/dal/inquiry-columns.ts`). Prejšnja različica bere `select('*')` in bi prenehala delovati. |
 | `migrations_after_release/20261225100000_exploration_events` | pred vklopom `CONCIERGE_TRACE_ENABLED` | Tabela za sled AI Concierge. |
 | `migrations_after_release/20261225100100_povprasevanja_approval_state` | pred vklopom `CONCIERGE_APPROVAL_ENABLED` (samo demo) | Stolpec `povprasevanja.approval_state`. |
 
