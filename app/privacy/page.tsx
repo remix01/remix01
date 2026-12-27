@@ -114,7 +114,7 @@ export default function PrivacyPage() {
                   ["Analitika in snemanje uporabe strani", "privolitev, člen 6(1)(a) GDPR"],
                   ["Trženjska sporočila", "privolitev, člen 6(1)(a) GDPR"],
                 ]} />
-                <p>Za oddajo povpraševanja privolitve ne potrebujemo. Ta politika je dostopna v nogi vsake strani.</p>
+                <p>Za oddajo povpraševanja privolitve ne potrebujemo. Ta politika je dostopna v nogi domače strani.</p>
               </Section>
 
               <Section title="4. Kdo vidi vaše podatke">
@@ -196,7 +196,7 @@ export default function PrivacyPage() {
                   "Analitični: Google Analytics, PostHog in snemanje sej v Sentryju. Uporabljamo jih samo z vašo privolitvijo.",
                 ]} />
                 <p>
-                  Izbiro lahko kadar koli spremenite prek povezave »Nastavitve piškotkov« v nogi strani. Če privolitev
+                  Izbiro lahko kadar koli spremenite prek povezave »Nastavitve piškotkov« v nogi domače strani. Če privolitev
                   prekličete, analitiko takoj ustavimo in njene identifikatorje izbrišemo iz vašega brskalnika. Vaš
                   odgovor na vprašanje o piškotkih hranimo eno leto.
                 </p>
