@@ -36,7 +36,9 @@ export function getSafeNextPath(value: string | null): string | null {
 
   let pathname = value
   try {
-    pathname = new URL(value, 'https://liftgo.net').pathname
+    const url = new URL(value, 'https://liftgo.net')
+    if (url.origin !== 'https://liftgo.net') return null
+    pathname = url.pathname
   } catch {
     return null
   }

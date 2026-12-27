@@ -10,11 +10,12 @@ import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 import { Search, Wrench } from 'lucide-react'
 import type { UserRole } from '@/types'
-import { buildOAuthCallbackUrl } from '@/lib/auth/oauth'
+import { buildOAuthCallbackUrl, getSafeNextPath } from '@/lib/auth/oauth'
 
 export function RegistracijaForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
+  const redirectTarget = getSafeNextPath(searchParams?.get('redirect') ?? null)
   const supabase = createClient()
 
   const [selectedRole, setSelectedRole] = useState<UserRole>('narocnik')
@@ -113,8 +114,7 @@ export function RegistracijaForm() {
       if (selectedRole === 'obrtnik') {
         router.push('/partner-dashboard')
       } else {
-        const redirect = searchParams?.get('redirect')
-        router.push(redirect || '/dashboard')
+        router.push(redirectTarget ?? '/dashboard')
       }
     } catch (err) {
       setError('Napaka pri registraciji. Poskusite znova.')
@@ -141,7 +141,7 @@ export function RegistracijaForm() {
       const { error: googleError } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: buildOAuthCallbackUrl({ intendedRole: selectedRole, next: '/dashboard' }),
+          redirectTo: buildOAuthCallbackUrl({ intendedRole: selectedRole, next: (selectedRole === 'narocnik' && redirectTarget) || '/dashboard' }),
         },
       })
 
@@ -326,7 +326,7 @@ export function RegistracijaForm() {
       <div className="space-y-2 text-sm text-center">
         <div>
           <span className="text-muted-foreground">Že imaš račun? </span>
-          <Link href="/prijava" className="text-primary hover:underline font-medium">
+          <Link href={redirectTarget ? `/prijava?redirect=${encodeURIComponent(redirectTarget)}` : '/prijava'} className="text-primary hover:underline font-medium">
             Prijava →
           </Link>
         </div>

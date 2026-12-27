@@ -51,7 +51,7 @@ Stripe:      START=prod_U7z9Ymkbh2zRAW (0€,10%) | PRO=prod_SpS7ixowByASns (29�
 /prijava              → Login
 /registracija         → Register
 /narocnik/dashboard   → Main dashboard
-/narocnik/novo-povprasevanje → Create task
+/novo-povprasevanje   → Create task (public; sign-in only on submit)
 /narocnik/povprasevanja      → My tasks
 /narocnik/sporocila          → Messages
 /narocnik/profil             → Profile
@@ -170,7 +170,6 @@ vercel.json            → Vercel deployment config (1.2 KB)
 app/                   → Next.js App Router
 ├── (narocnik)/         → Customer routes
 │   ├── dashboard/
-│   ├── novo-povprasevanje/
 │   ├── povprasevanja/
 │   ├── sporocila/
 │   ├── profil/

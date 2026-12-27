@@ -9,11 +9,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Search, Wrench } from 'lucide-react'
-import { buildOAuthCallbackUrl } from '@/lib/auth/oauth'
+import { buildOAuthCallbackUrl, getSafeNextPath } from '@/lib/auth/oauth'
 
 function PrijavaContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
+  const redirectTarget = getSafeNextPath(searchParams.get('redirect') ?? searchParams.get('redirectTo'))
 
   // --- Stranka state ---
   const [strankaEmail, setStrankaEmail] = useState('')
@@ -31,8 +32,7 @@ function PrijavaContent() {
   const routeAuthenticatedUser = async (userId: string) => {
     const supabase = createClient()
 
-    const redirectTarget = searchParams.get('redirect') ?? searchParams.get('redirectTo')
-    if (redirectTarget?.startsWith('/') && !redirectTarget.startsWith('/prijava')) {
+    if (redirectTarget) {
       router.push(redirectTarget)
       return
     }
@@ -74,7 +74,7 @@ function PrijavaContent() {
         provider: 'google',
         options: {
           redirectTo: buildOAuthCallbackUrl({
-            next: searchParams.get('redirect') ?? searchParams.get('redirectTo') ?? '/dashboard',
+            next: redirectTarget ?? '/dashboard',
             intendedRole: 'narocnik',
           }),
         },
@@ -175,8 +175,7 @@ function PrijavaContent() {
         return
       }
 
-      const redirectTarget = searchParams.get('redirect') ?? searchParams.get('redirectTo')
-      if (redirectTarget?.startsWith('/') && !redirectTarget.startsWith('//') && !redirectTarget.startsWith('/prijava')) {
+      if (redirectTarget) {
         router.push(redirectTarget)
         return
       }
@@ -253,7 +252,7 @@ function PrijavaContent() {
           <div className="mt-4 text-sm text-center space-y-1">
             <div>
               <span className="text-muted-foreground">Nimaš računa? </span>
-              <Link href="/registracija" className="text-primary hover:underline font-medium">Registriraj se →</Link>
+              <Link href={redirectTarget ? `/registracija?redirect=${encodeURIComponent(redirectTarget)}` : '/registracija'} className="text-primary hover:underline font-medium">Registriraj se →</Link>
             </div>
           </div>
         </TabsContent>
