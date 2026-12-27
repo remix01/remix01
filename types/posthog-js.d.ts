@@ -26,6 +26,7 @@ declare module 'posthog-js' {
     batch_size?: number
     batch_timeout?: number
     disable_persistence?: boolean
+    before_send?: <T>(event: T) => T | null
     loaded?: (posthog: PostHog) => void
   }
 

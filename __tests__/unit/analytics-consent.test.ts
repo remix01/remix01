@@ -104,7 +104,7 @@ describe('analytics consent', () => {
     })
     const written: string[] = []
     g.document = Object.defineProperty({} as { cookie: string }, 'cookie', {
-      get: () => '_ga=1; _ga_T0=2; _gallery=3; liftgo-cookie-consent=declined',
+      get: () => '_ga=1; _ga_T0=2; ph_abc_posthog=3; _gallery=4; liftgo-cookie-consent=declined',
       set: (value: string) => { written.push(value) },
     })
 
@@ -112,7 +112,7 @@ describe('analytics consent', () => {
 
     expect(Object.keys(local)).toEqual(['concierge'])
     expect(Object.keys(session)).toEqual(['draft'])
-    expect(new Set(written.map((row) => row.split('=')[0]))).toEqual(new Set(['_ga', '_ga_T0']))
+    expect(new Set(written.map((row) => row.split('=')[0]))).toEqual(new Set(['_ga', '_ga_T0', 'ph_abc_posthog']))
     expect(written).toContain('_ga=; path=/; max-age=0; domain=liftgo.net')
   })
 

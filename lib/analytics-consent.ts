@@ -83,13 +83,13 @@ export function clearAnalyticsStorage(): void {
     }
   }
 
-  // Google Analytics sets its cookies on the parent domain, not on this host.
+  // Cookies may sit on the parent domain. PostHog uses one when localStorage is blocked.
   const host = window.location.hostname
   const domains = ['', `; domain=${host}`, `; domain=${host.split('.').slice(-2).join('.')}`]
   document.cookie
     .split('; ')
     .map((row) => row.split('=')[0])
-    .filter((name) => /^_ga(_|$)/.test(name))
+    .filter((name) => /^(_ga(_|$)|ph_)/.test(name))
     .forEach((name) => {
       domains.forEach((domain) => {
         document.cookie = `${name}=; path=/; max-age=0${domain}`

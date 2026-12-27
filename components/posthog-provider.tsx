@@ -4,7 +4,11 @@ import { useEffect } from 'react'
 import { usePathname, useSearchParams } from 'next/navigation'
 import posthog from 'posthog-js'
 import { PostHogProvider as PHProvider } from 'posthog-js/react'
-import { followAnalyticsConsent, onAnalyticsConsent } from '@/lib/analytics-consent'
+import {
+  followAnalyticsConsent,
+  getAnalyticsConsent,
+  onAnalyticsConsent,
+} from '@/lib/analytics-consent'
 import { POSTHOG_CONFIG } from '@/lib/posthog/config'
 
 const POSTHOG_KEY = POSTHOG_CONFIG.apiKey
@@ -16,16 +20,20 @@ type PostHogFlaggedWindow = Window & {
 
 type EventProperties = Record<string, unknown>
 
+let stopped = false
+
 /** Starts PostHog, or resumes it after a refusal. Call only once analytics are accepted. */
 function startPostHog() {
   initPostHog()
-  if (!POSTHOG_KEY || !posthog.has_opted_out_capturing()) return
+  if (!POSTHOG_KEY || !(stopped || posthog.has_opted_out_capturing())) return
+  stopped = false
   posthog.set_config({ disable_persistence: false })
   posthog.opt_in_capturing({ captureEventName: false })
 }
 
 function stopPostHog() {
   if (!(window as PostHogFlaggedWindow).__POSTHOG_INITIALIZED__) return
+  stopped = true
   posthog.opt_out_capturing()
   posthog.stopSessionRecording()
   posthog.set_config({ disable_persistence: true })
@@ -42,6 +50,8 @@ function initPostHog() {
   posthog.init(POSTHOG_KEY, {
     ...POSTHOG_CONFIG.initialization,
     api_host: POSTHOG_HOST,
+    // PostHog keeps the refusal in localStorage and forgets it where that is blocked.
+    before_send: (event) => (getAnalyticsConsent() === 'accepted' ? event : null),
     loaded: (ph) => {
       if (process.env.NODE_ENV === 'development') {
         ph.debug()
