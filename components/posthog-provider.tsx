@@ -4,7 +4,7 @@ import { useEffect } from 'react'
 import { usePathname, useSearchParams } from 'next/navigation'
 import posthog from 'posthog-js'
 import { PostHogProvider as PHProvider } from 'posthog-js/react'
-import { onAnalyticsConsent } from '@/lib/analytics-consent'
+import { followAnalyticsConsent, onAnalyticsConsent } from '@/lib/analytics-consent'
 import { POSTHOG_CONFIG } from '@/lib/posthog/config'
 
 const POSTHOG_KEY = POSTHOG_CONFIG.apiKey
@@ -16,7 +16,21 @@ type PostHogFlaggedWindow = Window & {
 
 type EventProperties = Record<string, unknown>
 
-/** Starts PostHog once. Call only after the visitor has accepted analytics. */
+/** Starts PostHog, or resumes it after a refusal. Call only once analytics are accepted. */
+function startPostHog() {
+  initPostHog()
+  if (!POSTHOG_KEY || !posthog.has_opted_out_capturing()) return
+  posthog.set_config({ disable_persistence: false })
+  posthog.opt_in_capturing({ captureEventName: false })
+}
+
+function stopPostHog() {
+  if (!(window as PostHogFlaggedWindow).__POSTHOG_INITIALIZED__) return
+  posthog.opt_out_capturing()
+  posthog.stopSessionRecording()
+  posthog.set_config({ disable_persistence: true })
+}
+
 function initPostHog() {
   if (!POSTHOG_KEY) return
   const flaggedWindow = window as PostHogFlaggedWindow
@@ -38,7 +52,10 @@ function initPostHog() {
 }
 
 export function PostHogProvider({ children }: { children: React.ReactNode }) {
-  useEffect(() => onAnalyticsConsent(initPostHog), [])
+  useEffect(
+    () => followAnalyticsConsent((allowed) => (allowed ? startPostHog() : stopPostHog())),
+    []
+  )
 
   if (!POSTHOG_KEY) {
     return <>{children}</>
@@ -59,7 +76,7 @@ export function PostHogPageView() {
 
     return onAnalyticsConsent(() => {
       // This effect runs before the provider's, so PostHog may not be started yet.
-      initPostHog()
+      startPostHog()
       posthog.capture(POSTHOG_CONFIG.events.PAGE_VIEWED, {
         $current_url: url,
         $host: window.location.host,

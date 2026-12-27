@@ -5,6 +5,7 @@ import { Mail, MapPin, Globe } from "lucide-react"
 import { BrandLogo } from "@/components/layout/BrandLogo"
 import { ProtectedNavLink } from "@/components/navigation/ProtectedNavLink"
 import { FOOTER_SECTIONS } from "@/components/navigation/config"
+import { openCookieSettings } from "@/lib/analytics-consent"
 
 export function Footer() {
   return (
@@ -47,6 +48,13 @@ export function Footer() {
             <p className="mt-6 text-xs text-muted-foreground">
               &copy; {new Date().getFullYear()} Liftgo d.o.o. Vse pravice pridržane.
             </p>
+            <button
+              type="button"
+              onClick={openCookieSettings}
+              className="mt-2 py-1 text-xs text-muted-foreground underline transition-colors hover:text-foreground"
+            >
+              Nastavitve piškotkov
+            </button>
           </div>
 
           {/* Link columns */}
