@@ -9,8 +9,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { tracer } from '@/lib/observability/tracing'
 import { v4 as uuidv4 } from 'uuid'
 import { geocodeLocation } from '@/lib/google/geocoding'
-import { slugify } from '@/lib/utils/slugify'
-import { replacementCategorySlug } from '@/lib/categories/retired'
+import { resolveCategory, unsortedFields } from '@/lib/categories/resolve'
 
 export class InquiryAgent extends BaseAgent {
   type: AgentType = 'inquiry'
@@ -108,9 +107,7 @@ export class InquiryAgent extends BaseAgent {
     const startTime = Date.now()
 
     try {
-      const categoryId = payload.categoryName
-        ? await this.getOrCreateCategoryFromName(payload.categoryName)
-        : null
+      const category = payload.categoryName?.trim() ? await resolveCategory(payload.categoryName) : null
 
       const geocoded = payload.location ? await geocodeLocation(payload.location) : null
       const locationCity = geocoded?.city || payload.location || null
@@ -123,7 +120,8 @@ export class InquiryAgent extends BaseAgent {
           title: payload.title,
           description: payload.description,
           location_city: locationCity ?? '',
-          category_id: categoryId,
+          category_id: category?.id ?? null,
+          ...unsortedFields(category, payload.categoryName),
           budget_min: payload.budget ? payload.budget : null,
           status: 'odprto',
           created_at: new Date().toISOString(),
@@ -200,58 +198,6 @@ export class InquiryAgent extends BaseAgent {
         durationMs: Date.now() - startTime,
       }
     }
-  }
-
-  private async getOrCreateCategoryFromName(name: string): Promise<string | null> {
-    const normalized = name.trim()
-    if (!normalized) return null
-
-    const replacement = replacementCategorySlug(normalized)
-    const activeCategories = supabaseAdmin.from('categories').select('id').eq('is_active', true)
-    const { data: existing, error: existingError } = await (replacement
-      ? activeCategories.eq('slug', replacement)
-      : activeCategories.ilike('name', normalized)
-    ).maybeSingle()
-
-    if (!existingError && existing?.id) return existing.id
-    if (replacement) {
-      this.log('replacement_category_missing', { slug: replacement })
-      return null
-    }
-
-    if (existingError && existingError.code !== 'PGRST116') {
-      return null
-    }
-
-    const baseSlug = slugify(normalized)
-    let slug = baseSlug
-    let counter = 1
-
-    while (true) {
-      const { data: slugMatch, error: slugError } = await supabaseAdmin
-        .from('categories')
-        .select('id')
-        .eq('slug', slug)
-        .maybeSingle()
-
-      if (slugError && slugError.code !== 'PGRST116') break
-      if (!slugMatch) break
-      slug = `${baseSlug}-${counter}`
-      counter++
-    }
-
-    const { data: inserted } = await supabaseAdmin
-      .from('categories')
-      .insert({
-        name: normalized,
-        slug,
-        is_active: true,
-        sort_order: 999,
-      })
-      .select('id')
-      .maybeSingle()
-
-    return inserted?.id ?? null
   }
 
   private async listInquiries(userId: string): Promise<AgentResponse> {

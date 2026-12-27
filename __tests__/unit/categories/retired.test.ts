@@ -40,11 +40,6 @@ const mockClient = { from: (table: string) => mockFrom(table), auth: { getUser: 
 
 jest.mock('@/lib/supabase-admin', () => ({ supabaseAdmin: { from: (t: string) => mockFrom(t) } }))
 jest.mock('@/lib/supabase/server', () => ({ createClient: async () => mockClient, createPublicClient: () => mockClient }))
-jest.mock('@/lib/utils/rateLimiter', () => ({
-  checkUserRateLimit: async () => ({ allowed: true }),
-  checkIpRateLimit: async () => ({ allowed: true }),
-}))
-jest.mock('@/lib/analytics/segmentInternal', () => ({ trackInternalMetric: () => {} }))
 jest.mock('@/lib/google/geocoding', () => ({ geocodeLocation: async () => null }))
 jest.mock('@/lib/agents/matching/smartMatchingAgent', () => ({ matchPartnersForRequest: async () => ({ matches: [] }) }))
 jest.mock('@/lib/push-notifications', () => ({ sendPushToObrtnikiByCategory: async () => ({ sent: 0 }) }))
@@ -59,20 +54,15 @@ jest.mock('@/lib/email/security', () => ({
   ...jest.requireActual('@/lib/email/security'),
   checkEmailRateLimit: async () => ({ allowed: true }),
 }))
-// These two modules have timers that keep jest running
-jest.mock('@/lib/agent/guardrails', () => ({ runGuardrails: async () => {} }))
-jest.mock('@/lib/observability/agentLogger', () => ({ agentLogger: { log: () => {} } }))
-jest.mock('uuid', () => ({ v4: () => 'id' })) // ESM only, jest does not parse it
-jest.mock('@/lib/agents/base/MessageBus', () => ({ messageBus: {}, MessageBus: class {} }))
 jest.mock('@/lib/blog', () => ({ getAllPosts: async () => [] }))
 
 import { NextRequest } from 'next/server'
 import { POST as submitForm } from '@/app/api/povprasevanje/public/route'
 import sitemap from '@/app/sitemap'
-import { InquiryAgent } from '@/lib/agents/inquiry-agent/InquiryAgent'
 import { GUIDED_FLOWS } from '@/lib/ai/guided-flows'
+import { resolveCategory } from '@/lib/categories/resolve'
 import { RETIRED_CATEGORIES, replacementCategorySlug } from '@/lib/categories/retired'
-import { getActiveCategoriesPublic, getCategoryBySlugPublic, getOrCreateCategory } from '@/lib/dal/categories'
+import { getActiveCategoriesPublic, getCategoryBySlugPublic } from '@/lib/dal/categories'
 import { getActiveSpecialnosti, getObrtnikiById, listVerifiedObrtniki } from '@/lib/dal/obrtniki'
 import { getPublicObrtnikProfile, listVerifiedObrtnikiWithFilters } from '@/lib/dal/partners'
 import { partnerService } from '@/lib/services/partnerService'
@@ -102,9 +92,8 @@ describe('names of retired categories', () => {
     expect(res.status).toBeLessThan(300)
     return inserts.find(({ table }) => table === 'povprasevanja')!.row.category_id
   }
-  const viaAgent = (name: string) => (new InquiryAgent() as any).getOrCreateCategoryFromName(name)
   const ways: Array<[string, (name: string) => Promise<string | null>]> = [
-    ['public form', viaForm], ['signed-in form', (name) => getOrCreateCategory(name, 'u1')], ['inquiry agent', viaAgent],
+    ['public form', viaForm], ['signed-in form and inquiry agent', async (name) => (await resolveCategory(name)).id],
   ]
 
   describe.each(ways)('%s', (_way, resolve) => {

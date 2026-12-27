@@ -31,7 +31,10 @@ jest.mock('@/lib/supabase/server', () => ({
 jest.mock('@/lib/csrf/with-csrf', () => ({ withCsrf: (h: unknown) => h }))
 jest.mock('@/lib/rate-limit/with-rate-limit', () => ({ withRateLimit: (_l: unknown, h: unknown) => h }))
 jest.mock('@/lib/rate-limit/limiters', () => ({ inquiryLimiter: {} }))
-jest.mock('@/lib/dal/categories', () => ({ getOrCreateCategory: async () => 'c1' }))
+jest.mock('@/lib/categories/resolve', () => ({
+  ...jest.requireActual('@/lib/categories/resolve'),
+  resolveCategory: async () => ({ id: 'c1', autoAssigned: false }),
+}))
 jest.mock('@/lib/dal/locations', () => ({ getOrCreateLocation: async (c: string) => c }))
 jest.mock('@/lib/google/geocoding', () => ({ geocodeLocation: async () => null }))
 jest.mock('@/lib/agents/matching/smartMatchingAgent', () => ({

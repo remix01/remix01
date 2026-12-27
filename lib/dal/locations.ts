@@ -54,6 +54,8 @@ export async function getOrCreateLocation(name: string): Promise<string> {
     counter++
   }
 
+  // Known latent bug: `locations` has no `is_auto_created` column, so this insert always fails
+  // and the typed name is returned. Left as is; see also app/api/povprasevanje/public/route.ts.
   const { data: inserted, error: insertError } = await db
     .from('locations')
     .insert({

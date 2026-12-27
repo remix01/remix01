@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { type NextRequest, NextResponse } from 'next/server'
+import { getSafeNextPath } from '@/lib/auth/oauth'
 import { validateCsrfOrigin, isCsrfExempt, csrfForbidden } from '@/lib/csrf'
 import type { User } from '@supabase/supabase-js'
 
@@ -195,9 +196,9 @@ export async function proxy(request: NextRequest) {
     // to avoid a redirect loop: /prijava?error=... → /dashboard → /prijava?error=...
     if (request.nextUrl.searchParams.get('error')) return NextResponse.next()
 
-    const redirectTo =
-      request.nextUrl.searchParams.get('redirectTo') ||
-      request.nextUrl.searchParams.get('redirect')
+    const redirectTo = getSafeNextPath(
+      request.nextUrl.searchParams.get('redirectTo') || request.nextUrl.searchParams.get('redirect')
+    )
 
     let destination = '/dashboard'
     let isAdmin = false
@@ -242,7 +243,7 @@ export async function proxy(request: NextRequest) {
       }
     }
 
-    if (redirectTo?.startsWith('/') && !redirectTo.startsWith('//') && !redirectTo.startsWith('/prijava')) {
+    if (redirectTo) {
       const adminOnlyPath = redirectTo === '/admin' || redirectTo.startsWith('/admin/')
       const obrtnikOnlyPath = redirectTo === '/partner-dashboard' || redirectTo.startsWith('/partner-dashboard/')
 

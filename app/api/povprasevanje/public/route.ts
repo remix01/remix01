@@ -2,7 +2,7 @@ import { matchPartnersForRequest } from '@/lib/agents/matching/smartMatchingAgen
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { slugify } from '@/lib/utils/slugify'
-import { replacementCategorySlug } from '@/lib/categories/retired'
+import { resolveCategory, unsortedFields } from '@/lib/categories/resolve'
 import { publicInquirySchema } from '@/lib/validators/public-inquiry'
 import { geocodeLocation } from '@/lib/google/geocoding'
 import type { Database } from '@/types/supabase'
@@ -80,68 +80,8 @@ async function parseJsonBody(request: NextRequest): Promise<PublicInquiryBody | 
   }
 }
 
-async function resolveCategoryIdFromService(serviceName: string): Promise<string | null> {
-  const trimmedService = serviceName.trim()
-  if (!trimmedService) return null
-
-  const replacement = replacementCategorySlug(trimmedService)
-  const activeCategories = supabaseAdmin.from('categories').select('id').eq('is_active', true)
-  const { data: existingCategory, error: existingCategoryError } = await (replacement
-    ? activeCategories.eq('slug', replacement)
-    : activeCategories.ilike('name', trimmedService)
-  ).maybeSingle()
-
-  if (existingCategoryError && existingCategoryError.code !== 'PGRST116') {
-    console.error('[public] Failed to check existing category:', existingCategoryError)
-    return null
-  }
-
-  if (existingCategory) return existingCategory.id
-  if (replacement) {
-    console.error('[public] Replacement category is missing:', replacement)
-    return null
-  }
-
-  const baseSlug = slugify(trimmedService)
-  let slug = baseSlug
-  let counter = 1
-
-  while (true) {
-    const { data: slugMatch, error: slugMatchError } = await supabaseAdmin
-      .from('categories')
-      .select('id')
-      .eq('slug', slug)
-      .maybeSingle()
-
-    if (slugMatchError && slugMatchError.code !== 'PGRST116') {
-      console.error('[public] Failed to validate category slug:', slugMatchError)
-      return null
-    }
-
-    if (!slugMatch) break
-    slug = `${baseSlug}-${counter}`
-    counter++
-  }
-
-  const { data: createdCategory, error: createdCategoryError } = await supabaseAdmin
-    .from('categories')
-    .insert({
-      name: trimmedService,
-      slug,
-      is_active: true,
-      sort_order: 999,
-    })
-    .select('id')
-    .single()
-
-  if (createdCategoryError) {
-    console.error('[public] Failed to create category:', createdCategoryError)
-    return null
-  }
-
-  return createdCategory.id
-}
-
+// Known latent bug: `locations` has no `is_auto_created` column, so the insert below always
+// fails and the typed name is used. Left as is; see also lib/dal/locations.ts.
 async function resolveLocationName(locationName: string): Promise<string> {
   const geocoded = await geocodeLocation(locationName)
   const trimmedLocation = (geocoded?.city || locationName).trim()
@@ -423,7 +363,15 @@ export async function POST(request: NextRequest) {
       return errorResponse('Podobno povpraševanje je bilo pravkar oddano. Prosimo počakajte trenutek.', 409, 'DUPLICATE_INQUIRY')
     }
 
-    const category_id = await resolveCategoryIdFromService(storitev)
+    // An unknown service goes to the catch-all category; its name stays in the title
+    const category = await resolveCategory(storitev).catch((categoryError) => {
+      console.error('[public] Category lookup failed:', { requestId, error: categoryError })
+      return null
+    })
+    if (!category) {
+      return errorResponse('Kategorije trenutno ni mogoče določiti. Poskusite znova pozneje.', 500, 'CATEGORY_UNAVAILABLE')
+    }
+    const category_id = category.id
 
     // Always false while CONCIERGE_APPROVAL_ENABLED is off.
     const awaitingApproval = requiresApproval('send_inquiry_to_masters')
@@ -436,7 +384,8 @@ export async function POST(request: NextRequest) {
       location_city: normalizedLocation,
       status: 'odprto',
       narocnik_id: null,
-      category_id: category_id ?? null,
+      category_id,
+      ...unsortedFields(category),
       stranka_email: stranka_email ?? null,
       stranka_telefon: normalizedPhone ?? null,
       lead_status: 'new',
@@ -649,7 +598,7 @@ export async function POST(request: NextRequest) {
     if (awaitingApproval) await requestApproval(data.id, 'send_inquiry_to_masters')
 
     // Fire-and-forget: push + email to matching obrtniks
-    if (category_id && !awaitingApproval) {
+    if (!awaitingApproval) {
       sendPushToObrtnikiByCategory({
         categoryId: category_id,
         title: '📋 Novo povpraševanje!',

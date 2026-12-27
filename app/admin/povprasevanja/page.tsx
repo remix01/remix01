@@ -2,7 +2,9 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { DodajPovprasevanjeModal } from '@/components/admin/DodajPovprasevanjeModal'
-import { getAdminInquiryFormOptions, getAdminPovprasevanja } from '@/app/admin/actions'
+import { DodeliKategorijo } from '@/components/admin/DodeliKategorijo'
+import { getAdminInquiryFormOptions, getAdminPovprasevanja, getAktivneKategorije } from '@/app/admin/actions'
+import { CATCH_ALL_CATEGORY_SLUG } from '@/lib/categories/resolve'
 
 const statusColors: Record<string, string> = {
   odprto: 'bg-green-100 text-green-800',
@@ -42,10 +44,12 @@ export default async function PovprasevanjaPage({ searchParams }: PageProps) {
 
   if (!user) redirect('/prijava')
 
-  const [{ items, total, pageSize }, inquiryOptions] = await Promise.all([
+  const [{ items, total, pageSize }, inquiryOptions, categories] = await Promise.all([
     getAdminPovprasevanja(search, statusFilter, page),
     getAdminInquiryFormOptions(),
+    getAktivneKategorije(),
   ])
+  const assignableCategories = categories.filter((c) => c.slug !== CATCH_ALL_CATEGORY_SLUG)
   const hasPrev = page > 1
   const hasNext = page * pageSize < total
 
@@ -74,6 +78,7 @@ export default async function PovprasevanjaPage({ searchParams }: PageProps) {
             className="rounded-lg border border-border bg-card px-4 py-2 text-foreground"
           >
             <option value="vse">Vsi statusi</option>
+            <option value="za_razporediti">Za razporediti</option>
             <option value="odprto">Odprto</option>
             <option value="dodeljeno">Dodeljeno</option>
             <option value="v_teku">V teku</option>
@@ -109,7 +114,15 @@ export default async function PovprasevanjaPage({ searchParams }: PageProps) {
                 items.map((p) => (
                   <tr key={p.id} className="border-b hover:bg-muted/50">
                     <td className="px-6 py-4 font-medium text-foreground">{p.title}</td>
-                    <td className="px-6 py-4 text-muted-foreground">{p.category_name}</td>
+                    <td className="px-6 py-4 text-muted-foreground">
+                      {p.category_name}
+                      {p.needs_category && (
+                        <>
+                          {p.admin_opomba && <p className="text-xs">{p.admin_opomba}</p>}
+                          <DodeliKategorijo inquiryId={p.id} categories={assignableCategories} />
+                        </>
+                      )}
+                    </td>
                     <td className="px-6 py-4 text-muted-foreground">{p.location_city}</td>
                     <td className="px-6 py-4 text-sm">
                       <div className="text-foreground">{p.narocnik_name}</div>

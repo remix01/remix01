@@ -18,6 +18,8 @@ jest.mock('@/lib/supabase-admin', () => ({
 jest.mock('@/lib/services/canonicalWriteGateway', () => ({ canonicalWriteGateway: mockGateway }))
 jest.mock('@/lib/notifications', () => ({ sendNotification: jest.fn() }))
 jest.mock('@/lib/onboarding/state-machine', () => ({ transitionOnboardingState: jest.fn() }))
+jest.mock('@/lib/notifications/matched-craftsmen', () => ({ emailMatchedCraftsmen: jest.fn() }))
+jest.mock('@/lib/push-notifications', () => ({ sendPushToObrtnikiByCategory: jest.fn() }))
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
 
 import * as actions from '@/app/admin/actions'
