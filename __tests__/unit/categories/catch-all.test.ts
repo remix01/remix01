@@ -163,14 +163,15 @@ describe('administrator', () => {
     db.povprasevanja = [
       inquiry('flagged', { category_auto_assigned: true }), inquiry('chosen'),
       inquiry('sorted', { category_id: 'c-voda' }), inquiry('old', { category_id: null, status: 'preklicano' }),
+      inquiry('closed', { category_auto_assigned: true, status: 'preklicano' }),
     ]
   })
 
-  it('filters inquiries that need a category', async () => {
+  it('filters open inquiries that need a category', async () => {
     const ids = async (filter?: string) => (await getAdminPovprasevanja('', filter)).items.map(({ id }) => id)
     expect(await ids('za_razporediti')).toEqual(['flagged', 'chosen'])
-    expect(await ids()).toEqual(['flagged', 'chosen', 'sorted', 'old'])
-    expect(await ids('preklicano')).toEqual(['old'])
+    expect(await ids()).toEqual(['flagged', 'chosen', 'sorted', 'old', 'closed'])
+    expect(await ids('preklicano')).toEqual(['old', 'closed'])
   })
 
   it('sees the filter, and the button only where a category is needed', async () => {
