@@ -3,31 +3,12 @@
 import { useState, useEffect } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
+import { getAnalyticsConsent, saveAnalyticsConsent } from "@/lib/analytics-consent"
 
 declare global {
   interface Window {
     gtag: (...args: unknown[]) => void
   }
-}
-
-const CONSENT_COOKIE_NAME = "liftgo-cookie-consent"
-const CONSENT_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365
-
-function getConsentCookie(): string | null {
-  if (typeof document === "undefined") return null
-
-  const cookie = document.cookie
-    .split("; ")
-    .find((row) => row.startsWith(`${CONSENT_COOKIE_NAME}=`))
-
-  return cookie ? decodeURIComponent(cookie.split("=")[1] || "") : null
-}
-
-function setConsentCookie(value: "accepted" | "declined") {
-  if (typeof document === "undefined") return
-
-  // Secure atribut zagotovi, da se piškotek pošilja samo prek HTTPS
-  document.cookie = `${CONSENT_COOKIE_NAME}=${encodeURIComponent(value)}; path=/; max-age=${CONSENT_COOKIE_MAX_AGE_SECONDS}; SameSite=Lax; Secure`
 }
 
 function updateGtagConsent(granted: boolean) {
@@ -45,7 +26,7 @@ export function CookieConsent() {
   useEffect(() => {
     setIsMounted(true)
 
-    const consent = getConsentCookie()
+    const consent = getAnalyticsConsent()
     if (!consent) {
       setShowBanner(true)
     } else if (consent === "accepted") {
@@ -55,13 +36,13 @@ export function CookieConsent() {
   }, [])
 
   const handleAccept = () => {
-    setConsentCookie("accepted")
+    saveAnalyticsConsent("accepted")
     updateGtagConsent(true)
     setShowBanner(false)
   }
 
   const handleDecline = () => {
-    setConsentCookie("declined")
+    saveAnalyticsConsent("declined")
     updateGtagConsent(false)
     setShowBanner(false)
   }
