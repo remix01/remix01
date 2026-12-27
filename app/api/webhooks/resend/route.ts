@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import crypto from 'crypto'
 import { env } from '@/lib/env'
+import { inquiryIdFromTags } from '@/lib/email/inquiry-tag'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 
 type ResendWebhookEvent = {
@@ -145,6 +146,7 @@ export async function POST(request: NextRequest) {
     if (resendEmailId) {
       const recipient = normalizeEmail(event.data?.to)
       const now = new Date().toISOString()
+      const inquiryId = inquiryIdFromTags(event.data?.tags)
 
       const { error } = await supabaseAdmin
         .from('email_logs')
@@ -156,11 +158,18 @@ export async function POST(request: NextRequest) {
             resend_email_id: resendEmailId,
             metadata: event as unknown as import('@/types/supabase').Json,
             updated_at: now,
+            // Left out when unknown, so that an earlier link stays
+            ...(inquiryId && { inquiry_id: inquiryId }),
           },
           {
             onConflict: 'resend_email_id',
           }
         )
+
+      // The inquiry was deleted, and its email log with it: nothing to keep
+      if (error?.code === '23503' && inquiryId) {
+        return NextResponse.json({ ok: true, ignored: true }, { status: 200 })
+      }
 
       if (error) {
         console.error('[resend-webhook] Failed to upsert email_logs', {

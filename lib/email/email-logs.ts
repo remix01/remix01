@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import { validInquiryId } from '@/lib/email/inquiry-tag'
 
 export type EmailLogStatus =
   | 'pending'
@@ -51,6 +52,8 @@ export async function writeEmailLog(params: {
       type,
       status,
       user_id: userId ?? null,
+      // Deletes the log together with the inquiry
+      inquiry_id: validInquiryId(metadata?.inquiryId),
       resend_email_id: isValidUUID(resendEmailId) ? resendEmailId : null,
       error_message: errorMessage ?? null,
       metadata: (metadata ?? null) as import('@/types/supabase').Json | null,

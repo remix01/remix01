@@ -1,6 +1,7 @@
 import { supabaseAdmin, verifyAdmin, logAction } from '@/lib/supabase-admin'
 import { NextResponse } from 'next/server'
 import { getDefaultFrom, getResendClient, resolveEmailRecipients } from '@/lib/resend'
+import { inquiryTag } from '@/lib/email/inquiry-tag'
 import { checkEmailRateLimit, escapeHtml, sanitizeText } from '@/lib/email/security'
 import { writeEmailLog } from '@/lib/email/email-logs'
 import { assertPovprasevanjeTransition } from '@/lib/state/povprasevanja-status'
@@ -151,6 +152,7 @@ export async function PATCH(
           const response = await resend.emails.send({
             from: getDefaultFrom(),
             to: resolveEmailRecipients(obrtnikProfile.email).to,
+            ...inquiryTag(id),
             subject: 'LiftGO — Dodeljeno vam je novo povpraševanje',
             html: `
               <h2>Pozdravljeni ${safeName},</h2>

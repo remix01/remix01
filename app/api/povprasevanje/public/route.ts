@@ -17,6 +17,7 @@ import {
   sanitizeText,
 } from '@/lib/email/security'
 import { writeEmailLog } from '@/lib/email/email-logs'
+import { inquiryTag } from '@/lib/email/inquiry-tag'
 import { trackFunnelEvent, FUNNEL_EVENTS } from '@/lib/analytics/funnel'
 import { sendPushToObrtnikiByCategory } from '@/lib/push-notifications'
 import { afterResponse } from '@/lib/utils/after-response'
@@ -470,6 +471,7 @@ export async function POST(request: NextRequest) {
         const customerResponse = await resend.emails.send({
           from: getDefaultFrom(),
           to: resolveEmailRecipients(stranka_email).to,
+          ...inquiryTag(data?.id),
           subject: `✅ Povpraševanje oddano: ${safeService}`,
           html: `
             <div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;">
@@ -530,6 +532,7 @@ export async function POST(request: NextRequest) {
         const adminResponse = await resend.emails.send({
           from: getDefaultFrom(),
           to: resolveEmailRecipients(process.env.ADMIN_EMAIL).to,
+          ...inquiryTag(data?.id),
           subject: `🔔 Novo povpraševanje: ${safeService}`,
           html: `
             <h3>Novo povpraševanje prejeto</h3>
@@ -631,6 +634,7 @@ export async function POST(request: NextRequest) {
             const { error } = await resend.emails.send({
               from: getDefaultFrom(),
               to: resolveEmailRecipients(email).to,
+              ...inquiryTag(inquiryId),
               subject: template.subject,
               html: template.html,
             }).catch((error: unknown) => ({ error }))

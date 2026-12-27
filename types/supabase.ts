@@ -1574,6 +1574,7 @@ export type Database = {
           email: string
           error_message: string | null
           id: string
+          inquiry_id: string | null
           metadata: Json | null
           resend_email_id: string | null
           status: string
@@ -1586,6 +1587,7 @@ export type Database = {
           email: string
           error_message?: string | null
           id?: string
+          inquiry_id?: string | null
           metadata?: Json | null
           resend_email_id?: string | null
           status: string
@@ -1598,6 +1600,7 @@ export type Database = {
           email?: string
           error_message?: string | null
           id?: string
+          inquiry_id?: string | null
           metadata?: Json | null
           resend_email_id?: string | null
           status?: string
@@ -1605,7 +1608,15 @@ export type Database = {
           updated_at?: string
           user_id?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "email_logs_inquiry_id_fkey"
+            columns: ["inquiry_id"]
+            isOneToOne: false
+            referencedRelation: "povprasevanja"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       escrow_audit_log: {
         Row: {
@@ -4138,6 +4149,7 @@ export type Database = {
           attachments: string[] | null
           budget_max: number | null
           budget_min: number | null
+          cancelled_at: string | null
           category_auto_assigned: boolean
           category_id: string | null
           created_at: string
@@ -4177,6 +4189,7 @@ export type Database = {
           attachments?: string[] | null
           budget_max?: number | null
           budget_min?: number | null
+          cancelled_at?: string | null
           category_auto_assigned?: boolean
           category_id?: string | null
           created_at?: string
@@ -4212,6 +4225,7 @@ export type Database = {
           attachments?: string[] | null
           budget_max?: number | null
           budget_min?: number | null
+          cancelled_at?: string | null
           category_auto_assigned?: boolean
           category_id?: string | null
           created_at?: string

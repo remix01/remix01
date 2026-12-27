@@ -9,6 +9,7 @@ import { sendNotification } from '@/lib/notifications'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { canonicalWriteGateway } from '@/lib/services/canonicalWriteGateway'
 import { getDefaultFrom, getResendClient, resolveEmailRecipients } from '@/lib/resend'
+import { inquiryTag } from '@/lib/email/inquiry-tag'
 import { withCsrf } from '@/lib/csrf/with-csrf'
 import { SECURITY_MESSAGES } from '@/lib/security/access'
 import { invalidatePartnerDashboardCache } from '@/lib/partner/dashboard-summary'
@@ -138,6 +139,7 @@ async function postHandler(request: NextRequest) {
             await resend.emails.send({
               from: getDefaultFrom(),
               to: resolveEmailRecipients(narocnikEmail).to,
+              ...inquiryTag(povprasevanje_id),
               subject: `Nova ponudba za vaše povpraševanje`,
               html: `
                 <div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;">
