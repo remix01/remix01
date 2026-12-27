@@ -97,3 +97,28 @@ describe.each([['authenticated', authenticated], ['guest', guest]])('%s inquiry'
     expect(toCraftsman()).toEqual([])
   })
 })
+
+describe('administrator', () => {
+  const toAdmin = () => enqueue.mock.calls.filter(([, m]) => m?.template === 'inquiry_admin_notification')
+  afterEach(() => { delete process.env.ADMIN_EMAIL })
+
+  it('is told about an inquiry from a signed-in customer', async () => {
+    process.env.ADMIN_EMAIL = 'admin@example.com'
+    expect((await submit(authenticated)).status).toBe(201)
+    expect(toAdmin()).toHaveLength(1)
+    expect(toAdmin()[0][1]).toMatchObject({ to: 'admin@example.com', povprasevanjeId: 'p1', title: 'Popravilo' })
+  })
+
+  it('failure does not fail the inquiry or hold back the craftsman', async () => {
+    process.env.ADMIN_EMAIL = 'admin@example.com'
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    enqueue.mockRejectedValueOnce(new Error('queue down')).mockRejectedValueOnce(new Error('queue down'))
+    expect((await submit(authenticated)).status).toBe(201)
+    expect(toCraftsman().length).toBeGreaterThan(0)
+  })
+
+  it('is not written to when no address is set', async () => {
+    await submit(authenticated)
+    expect(toAdmin()).toEqual([])
+  })
+})

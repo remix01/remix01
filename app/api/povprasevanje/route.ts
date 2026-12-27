@@ -312,6 +312,23 @@ async function postHandler(req: NextRequest) {
         budget: data.budget_max,
       }).catch(err => console.error('[v0] Error enqueueing email:', err))
 
+      // Awaited: work left behind after the response may be paused or lost
+      if (process.env.ADMIN_EMAIL) {
+        const { data: category } = finalCategoryId
+          ? await supabaseAdmin.from('categories').select('name').eq('id', finalCategoryId).maybeSingle()
+          : { data: null }
+        await enqueue('sendEmail', {
+          to: process.env.ADMIN_EMAIL,
+          template: 'inquiry_admin_notification',
+          povprasevanjeId: data.id,
+          title: data.title,
+          category: category?.name ?? normalizedCategoryName,
+          location: data.location_city,
+          stranka_email: data.stranka_email ?? user.email,
+          stranka_telefon: data.stranka_telefon,
+        }).catch(err => console.error('[EMAIL] admin notify enqueue failed', err))
+      }
+
       // Notify matched craftsmen by email and schedule reminders (24h/48h)
       if (!awaitingApproval && finalCategoryId) {
         const { matches } = await matchPartnersForRequest({ requestId: data.id })
