@@ -127,6 +127,18 @@ export async function handleEmailJob(job: Job<EmailJobPayload> & { type?: string
 
   if (type === 'sendEmail') {
     const effectiveTemplate = template || jobType
+    if (effectiveTemplate === 'marketplace_match_new_request' && customData?.reminder && povprasevanjeId) {
+      const { data: inquiry, error } = await supabaseAdmin
+        .from('povprasevanja')
+        .select('status')
+        .eq('id', povprasevanjeId)
+        .maybeSingle()
+      if (error) throw new Error(`[EMAIL] Inquiry status check failed: ${error.message}`)
+      if (inquiry?.status !== 'odprto') {
+        console.log('[EMAIL] Reminder skipped, inquiry is no longer open', { povprasevanjeId, status: inquiry?.status ?? null })
+        return
+      }
+    }
     let recipient = to
     if (!recipient && narocnikEmail) recipient = narocnikEmail
     if (!recipient && narocnikId) {
@@ -343,6 +355,19 @@ function buildGenericEmailContent(template: string, data: Record<string, any>): 
           <p>Budget: ${escapeHtml(String(data.budget || 'Po dogovoru'))}</p>
           <p>Pošlji ponudbo: <a href="${escapeHtml(data.link || '#')}">${escapeHtml(data.link || 'Odpri povpraševanje')}</a></p>
         `
+      }
+    case 'inquiry_admin_notification':
+      return {
+        subject: `🔔 Novo povpraševanje: ${escapeHtml(data.title || 'Storitev')}`,
+        html: `
+          <h3>Novo povpraševanje prejeto</h3>
+          <p><strong>Storitev:</strong> ${escapeHtml(data.title || 'N/A')}</p>
+          <p><strong>Kategorija:</strong> ${escapeHtml(data.category || 'N/A')}</p>
+          <p><strong>Lokacija:</strong> ${escapeHtml(data.location || 'N/A')}</p>
+          <p><strong>Email:</strong> ${escapeHtml(data.stranka_email || 'N/A')}</p>
+          <p><strong>Telefon:</strong> ${escapeHtml(data.stranka_telefon || 'N/A')}</p>
+          <a href="https://liftgo.net/admin/povprasevanja">Poglej v admin →</a>
+        `,
       }
     case 'marketplace_offer_received':
       return {

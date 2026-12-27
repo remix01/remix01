@@ -71,7 +71,9 @@ class SendGridProvider implements EmailProvider {
 
 export function getFromEmail(): string {
   const from = process.env.FROM_EMAIL || env.EMAIL_FROM || env.DEFAULT_FROM_EMAIL || env.RESEND_FROM || 'noreply@liftgo.net'
-  return from.includes('<') ? from : `LiftGO <${from}>`
+  // The setting may carry a name, quotes or a line break; the provider rejects those.
+  const address = from.match(/[^\s<>"']+@[^\s<>"']+/)?.[0] ?? 'noreply@liftgo.net'
+  return `LiftGO <${address}>`
 }
 
 export function getEmailProvider(): EmailProvider {
