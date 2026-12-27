@@ -1,20 +1,17 @@
 import { requireAdmin } from '@/lib/admin-auth'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { Card } from '@/components/ui/card'
+import { ErrorState } from '@/components/dashboard/ErrorState'
 import Link from 'next/link'
+
+class AgentStatsReadError extends Error {}
 
 async function getAgentStats() {
   // RLS shows these tables only to customers, so read as the service role after the check
   await requireAdmin()
   const db = supabaseAdmin as any
 
-  const [
-    { count: totalMatches },
-    { data: matchesData },
-    { count: approvedVerifications },
-    { count: pendingVerifications },
-    { data: recentMatches },
-  ] = await Promise.all([
+  const results = await Promise.all([
     db
       .from('agent_matches')
       .select('*', { count: 'exact', head: true }),
@@ -37,6 +34,14 @@ async function getAgentStats() {
       .order('created_at', { ascending: false })
       .limit(10),
   ])
+
+  for (const result of results) {
+    if (result.error) {
+      console.error('[Admin agent] Query failed', { code: result.error.code })
+      throw new AgentStatsReadError('Napaka pri branju podatkov')
+    }
+  }
+  const [{count:totalMatches},{data:matchesData},{count:approvedVerifications},{count:pendingVerifications},{data:recentMatches}]=results
 
   const avgScore =
     matchesData && matchesData.length > 0
@@ -61,7 +66,14 @@ async function getAgentStats() {
 }
 
 export default async function AdminAgentPage() {
-  const stats = await getAgentStats()
+  let stats: Awaited<ReturnType<typeof getAgentStats>>
+  try {
+    stats = await getAgentStats()
+  } catch (error) {
+    // Only query failures become this page state; auth/redirect errors propagate.
+    if (!(error instanceof AgentStatsReadError)) throw error
+    return <ErrorState title="Napaka pri branju podatkov" description="Poskusite znova pozneje." />
+  }
 
   return (
     <div className="space-y-6">

@@ -45,6 +45,7 @@ async function getObrtnikiStats() {
       error: null
     }
   } catch (error) {
+    console.error('[Admin profiles] query failed')
     const errorMsg = error instanceof Error ? error.message : 'Unknown error'
     return { success: false, totalVerified: 0, totalUnverified: 0, recent: [], error: errorMsg }
   }
@@ -52,6 +53,8 @@ async function getObrtnikiStats() {
 
 export default async function MigracijePage() {
   const stats = await getObrtnikiStats()
+
+  if(!stats.success) return <div role="alert" className="rounded border border-red-300 bg-red-50 p-4 text-sm text-red-800">Napaka pri branju podatkov. Poskusite znova.</div>
 
   const total = stats.totalVerified + stats.totalUnverified
   const pct = total > 0 ? Math.round((stats.totalVerified / total) * 100) : 0
@@ -61,7 +64,7 @@ export default async function MigracijePage() {
       <div>
         <h1 className="text-3xl font-bold">Obrtniki — pregled</h1>
         <p className="text-muted-foreground mt-1">
-          Vsi obrtniki so v tabeli <code>obrtnik_profiles</code>. Stara tabela <code>partners</code> ni bila nikoli ustvarjena.
+          Vsi obrtniki so v tabeli <code>obrtnik_profiles</code>. Ta pregled uporablja kanonične profile in ne preverja vsebine legacy tabel.
         </p>
       </div>
 
