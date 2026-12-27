@@ -34,9 +34,10 @@ const URGENCY_LABEL: Record<string, string> = {
 
 interface Props {
   onApply?: (description: string, title: string, category?: string, urgency?: string) => void
+  onSignedOut?: () => void
 }
 
-export function VideoDiagnosisAssistant({ onApply }: Props) {
+export function VideoDiagnosisAssistant({ onApply, onSignedOut }: Props) {
   const [open, setOpen] = useState(false)
   const [preview, setPreview] = useState<string | null>(null)
   const [file, setFile] = useState<File | null>(null)
@@ -74,6 +75,7 @@ export function VideoDiagnosisAssistant({ onApply }: Props) {
         method: 'POST',
         body: formData,
       })
+      if (res.status === 401 && onSignedOut) return onSignedOut()
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Napaka')
       setDiagnosis(data.diagnosis)

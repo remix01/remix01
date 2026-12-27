@@ -19,9 +19,10 @@ interface Props {
   category?: string
   existingDescription?: string
   onApply: (description: string, title?: string) => void
+  onSignedOut?: () => void
 }
 
-export function TaskDescriptionAssistant({ category, existingDescription, onApply }: Props) {
+export function TaskDescriptionAssistant({ category, existingDescription, onApply, onSignedOut }: Props) {
   const [open, setOpen] = useState(false)
   const [keywords, setKeywords] = useState('')
   const [loading, setLoading] = useState(false)
@@ -41,6 +42,7 @@ export function TaskDescriptionAssistant({ category, existingDescription, onAppl
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ keywords, category, existingDescription }),
       })
+      if (res.status === 401 && onSignedOut) return onSignedOut()
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Napaka')
       setResult(data)

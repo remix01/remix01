@@ -16,8 +16,10 @@ interface ParsedInquiry {
 
 export function AIConversationalForm({
   onApply,
+  onSignedOut,
 }: {
   onApply: (parsed: ParsedInquiry) => void
+  onSignedOut?: () => void
 }) {
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
@@ -35,6 +37,7 @@ export function AIConversationalForm({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ input }),
       })
+      if (res.status === 401 && onSignedOut) return onSignedOut()
       const json = await res.json()
       if (!res.ok || !json?.success) {
         throw new Error(json?.error || 'AI analiza ni uspela')

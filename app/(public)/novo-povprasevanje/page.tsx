@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { getActiveCategoriesPublic } from '@/lib/dal/categories'
@@ -21,6 +22,7 @@ import { TaskDescriptionAssistant } from '@/components/agent/TaskDescriptionAssi
 import { VideoDiagnosisAssistant } from '@/components/agent/VideoDiagnosisAssistant'
 import { AgentDialog } from '@/components/agents/AgentDialog'
 import { AIConversationalForm } from '@/components/customer/AIConversationalForm'
+import { charactersLabel } from '@/lib/characters-label'
 
 // Helper to get icon component from name
 function getIconComponent(iconName?: string) {
@@ -82,7 +84,7 @@ export default function NovoPoVprasevanjePage() {
         }
 
         // Restore draft saved before the login redirect so the user lands
-        // back on step 4 with their data intact.
+        // back on the step they left with their data intact.
         try {
           const raw = sessionStorage.getItem('novo-povprasevanje-draft')
           if (raw) {
@@ -101,7 +103,7 @@ export default function NovoPoVprasevanjePage() {
             if (draft.budgetMin !== undefined) setBudgetMin(draft.budgetMin)
             if (draft.budgetMax !== undefined) setBudgetMax(draft.budgetMax)
             if (draft.attachmentUrls) setAttachmentUrls(draft.attachmentUrls)
-            setStep(4)
+            setStep(draft.step === 2 ? 2 : 4)
           }
         } catch {}
       }
@@ -190,17 +192,21 @@ export default function NovoPoVprasevanjePage() {
     }
   }
 
+  // Persist form state so it can be restored after login.
+  const saveDraft = () => {
+    try {
+      sessionStorage.setItem('novo-povprasevanje-draft', JSON.stringify({
+        step, selectedCategory, customCategoryName, title, description, urgency,
+        locationCity, locationNotes, preferredDateFrom, preferredDateTo,
+        budgetUndetermined, budgetMin, budgetMax, attachmentUrls,
+      }))
+    } catch {}
+  }
+
   // Handle submit
   const handleSubmit = async () => {
     if (!user) {
-      // Persist form state so it can be restored after login.
-      try {
-        sessionStorage.setItem('novo-povprasevanje-draft', JSON.stringify({
-          selectedCategory, customCategoryName, title, description, urgency,
-          locationCity, locationNotes, preferredDateFrom, preferredDateTo,
-          budgetUndetermined, budgetMin, budgetMax, attachmentUrls,
-        }))
-      } catch {}
+      saveDraft()
       router.push('/prijava?redirect=/novo-povprasevanje')
       return
     }
@@ -399,23 +405,39 @@ export default function NovoPoVprasevanjePage() {
         {/* Step 2: Opis dela */}
         {step === 2 && (
           <div className="space-y-6">
-            {/* Video Diagnosis Assistant */}
-            <AIConversationalForm
-              onApply={(parsed) => {
-                if (parsed.title) setTitle(parsed.title)
-                if (parsed.description) setDescription(parsed.description)
-                if (parsed.urgency) setUrgency(parsed.urgency as UrgencyLevel)
-              }}
-            />
+            {/* The AI helpers answer signed-in users only */}
+            {user ? (
+              <>
+                <AIConversationalForm
+                  onSignedOut={() => setUser(null)}
+                  onApply={(parsed) => {
+                    if (parsed.title) setTitle(parsed.title)
+                    if (parsed.description) setDescription(parsed.description)
+                    if (parsed.urgency) setUrgency(parsed.urgency as UrgencyLevel)
+                  }}
+                />
 
-            {/* Video Diagnosis Assistant */}
-            <VideoDiagnosisAssistant
-              onApply={(desc, title, _category, urgencyVal) => {
-                if (desc) setDescription(desc)
-                if (title) setTitle(title)
-                if (urgencyVal) setUrgency(urgencyVal as UrgencyLevel)
-              }}
-            />
+                <VideoDiagnosisAssistant
+                  onSignedOut={() => setUser(null)}
+                  onApply={(desc, title, _category, urgencyVal) => {
+                    if (desc) setDescription(desc)
+                    if (title) setTitle(title)
+                    if (urgencyVal) setUrgency(urgencyVal as UrgencyLevel)
+                  }}
+                />
+              </>
+            ) : (
+              <p className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-sm text-slate-700">
+                Za pomoč AI pri opisu{' '}
+                <Link
+                  href="/prijava?redirectTo=/novo-povprasevanje"
+                  onClick={saveDraft}
+                  className="font-medium text-teal-700 underline"
+                >
+                  se prijavite
+                </Link>
+              </p>
+            )}
 
             <div>
               <Label htmlFor="title" className="text-sm font-medium mb-2 block">
@@ -436,13 +458,15 @@ export default function NovoPoVprasevanjePage() {
                 <Label htmlFor="description" className="text-sm font-medium">
                   Opis dela <span className="text-red-500">*</span>
                 </Label>
-                <AgentDialog
-                  agentType="work_description"
-                  context={selectedCategory ? { category: selectedCategory.name, currentTitle: title } : undefined}
-                  triggerLabel="Pomoč pri opisu"
-                  triggerClassName="text-xs text-teal-600 border-teal-200 hover:bg-teal-50 gap-1"
-                  initialMessage="Pomagaj mi opisati delo za povpraševanje."
-                />
+                {user && (
+                  <AgentDialog
+                    agentType="work_description"
+                    context={selectedCategory ? { category: selectedCategory.name, currentTitle: title } : undefined}
+                    triggerLabel="Pomoč pri opisu"
+                    triggerClassName="text-xs text-teal-600 border-teal-200 hover:bg-teal-50 gap-1"
+                    initialMessage="Pomagaj mi opisati delo za povpraševanje."
+                  />
+                )}
               </div>
               <Textarea
                 id="description"
@@ -453,20 +477,25 @@ export default function NovoPoVprasevanjePage() {
                 className="min-h-32 text-base"
                 required
               />
-              <p className="text-xs text-slate-500 mt-1">
-                Najmanj 20 znakov ({description.length}/20)
+              <p className="text-xs text-slate-500 mt-1" aria-live="polite">
+                {description.length < 20
+                  ? `Še ${charactersLabel(20 - description.length)} do minimuma`
+                  : `✓ ${charactersLabel(description.length)}`}
               </p>
             </div>
 
             {/* Task Description Assistant */}
-            <TaskDescriptionAssistant
-              category={selectedCategory?.name}
-              existingDescription={description}
-              onApply={(desc, suggestedTitle) => {
-                setDescription(desc)
-                if (suggestedTitle && !title) setTitle(suggestedTitle)
-              }}
-            />
+            {user && (
+              <TaskDescriptionAssistant
+                category={selectedCategory?.name}
+                existingDescription={description}
+                onSignedOut={() => setUser(null)}
+                onApply={(desc, suggestedTitle) => {
+                  setDescription(desc)
+                  if (suggestedTitle && !title) setTitle(suggestedTitle)
+                }}
+              />
+            )}
 
             <div>
               <Label className="text-sm font-medium mb-3 block">
