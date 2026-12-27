@@ -55,6 +55,17 @@ jest.mock('@/lib/email/security', () => ({
   checkEmailRateLimit: async () => ({ allowed: true }),
 }))
 
+// Vercel may freeze the function after the response: only work handed to `after` is certain to run
+const later: Array<() => Promise<void>> = []
+let insideRequest = false
+jest.mock('next/server', () => ({
+  ...jest.requireActual('next/server'),
+  after: (work: () => Promise<void>) => {
+    if (!insideRequest) throw new Error('outside a request scope')
+    later.push(work)
+  },
+}))
+
 import { NextRequest } from 'next/server'
 import { POST as authenticated } from '@/app/api/povprasevanje/route'
 import { POST as guest } from '@/app/api/povprasevanje/public/route'
@@ -99,6 +110,49 @@ describe.each([['authenticated', authenticated], ['guest', guest]])('%s inquiry'
     expect(matchPartners).not.toHaveBeenCalled() // it notifies as well
     expect(toCraftsman()).toEqual([])
   })
+})
+
+describe.each([['authenticated', authenticated], ['guest', guest]])('%s inquiry', (_name, handler) => {
+  beforeEach(() => { insideRequest = true; later.length = 0 })
+  afterEach(() => { insideRequest = false })
+
+  it('leaves no unawaited work behind, and hands the rest to `after`', async () => {
+    expect((await submit(handler)).status).toBeLessThan(300)
+    expect(push).not.toHaveBeenCalled()
+    await Promise.all(later.map((work) => work()))
+    // No timers here: everything must be done once the handed-over work is
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(toCraftsman().length).toBeGreaterThan(0)
+  })
+
+  it('a failed message does not hold back the others', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {})
+    push.mockRejectedValueOnce(new Error('push down'))
+    expect((await submit(handler)).status).toBeLessThan(300)
+    await Promise.all(later.map((work) => work()))
+    expect(error).toHaveBeenCalled()
+    expect(toCraftsman().length).toBeGreaterThan(0)
+  })
+})
+
+it('guest inquiry: waits until craftsman emails are sent and logs a refused one', async () => {
+  insideRequest = true
+  later.length = 0
+  const error = jest.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    await submit(guest)
+    let sent = false
+    send.mockImplementationOnce(async () => {
+      await new Promise((r) => setTimeout(r, 30))
+      sent = true
+      return { data: null, error: { message: 'refused' } } as any
+    })
+    await Promise.all(later.map((work) => work()))
+    expect(sent).toBe(true)
+    expect(error).toHaveBeenCalledWith('[public] Craftsman email failed:', expect.objectContaining({ craftsmanId: 'm1' }))
+  } finally {
+    insideRequest = false
+  }
 })
 
 describe('administrator', () => {

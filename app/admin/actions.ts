@@ -421,7 +421,8 @@ export async function getAdminPovprasevanja(
     .select('id, title, location_city, status, created_at, category_id, narocnik_id, category_auto_assigned, admin_opomba', { count: 'exact' })
 
   if (statusFilter === 'za_razporediti') {
-    query = query.or(needsCategoryFilter(catchAllId))
+    // Closed inquiries no longer need a craftsman
+    query = query.eq('status', 'odprto').or(needsCategoryFilter(catchAllId))
   } else if (statusFilter !== 'vse') {
     query = query.eq('status', statusFilter)
   }
@@ -459,7 +460,7 @@ export async function getAdminPovprasevanja(
       status: row.status,
       created_at: row.created_at,
       category_name: categoryMap[row.category_id] || '—',
-      needs_category: row.category_auto_assigned || (!!catchAllId && row.category_id === catchAllId),
+      needs_category: row.status === 'odprto' && (row.category_auto_assigned || (!!catchAllId && row.category_id === catchAllId)),
       admin_opomba: row.admin_opomba,
       narocnik_name: fullName || '—',
       narocnik_email: narocnik?.email || '—',

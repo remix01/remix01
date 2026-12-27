@@ -12,7 +12,7 @@ interface Inquiry {
 
 /**
  * Emails the craftsmen matched to an inquiry and schedules their reminders (24h/48h).
- * Matching also writes their in-app notifications. Returns the number of matched craftsmen.
+ * Their in-app notifications come from the notification-sweep cron. Returns the number of matched craftsmen.
  */
 export async function emailMatchedCraftsmen(inquiry: Inquiry, categoryName: string | null): Promise<number> {
   const { matches } = await matchPartnersForRequest({ requestId: inquiry.id })

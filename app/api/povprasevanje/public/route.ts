@@ -19,6 +19,7 @@ import {
 import { writeEmailLog } from '@/lib/email/email-logs'
 import { trackFunnelEvent, FUNNEL_EVENTS } from '@/lib/analytics/funnel'
 import { sendPushToObrtnikiByCategory } from '@/lib/push-notifications'
+import { afterResponse } from '@/lib/utils/after-response'
 import { newRequestMatchedEmail } from '@/lib/email/notification-templates'
 import { createHash } from 'crypto'
 
@@ -597,43 +598,41 @@ export async function POST(request: NextRequest) {
 
     if (awaitingApproval) await requestApproval(data.id, 'send_inquiry_to_masters')
 
-    // Fire-and-forget: push + email to matching obrtniks
+    // Push + email to matching obrtniks; the customer does not wait for them
     if (!awaitingApproval) {
-      sendPushToObrtnikiByCategory({
+      afterResponse('push to craftsmen', () => sendPushToObrtnikiByCategory({
         categoryId: category_id,
         title: '📋 Novo povpraševanje!',
         message: `${storitev} — ${normalizedLocation}`,
         link: '/obrtnik/povprasevanja',
-      }).catch((err: Error) => console.error('[public] Push notify error:', err))
+      }))
 
       const resend = getResendClient()
       if (resend) {
-        void (async () => {
-          try {
-            const { matches } = await matchPartnersForRequest({ requestId: data.id })
-            if (!matches.length) return
+        const inquiryId = data.id
+        afterResponse('email to matched craftsmen', async () => {
+          const { matches } = await matchPartnersForRequest({ requestId: inquiryId })
+          if (!matches.length) return
 
-            const obrtnikIds = matches.map((m) => m.partnerId)
-            const { data: profileEmails } = await supabaseAdmin
-              .from('profiles')
-              .select('id, email')
-              .in('id', obrtnikIds)
+          const obrtnikIds = matches.map((m) => m.partnerId)
+          const { data: profileEmails } = await supabaseAdmin
+            .from('profiles')
+            .select('id, email')
+            .in('id', obrtnikIds)
 
-            const template = newRequestMatchedEmail(storitev, data.id)
-            for (const prof of (profileEmails ?? [])) {
-              const email = prof.email
-              if (!email) continue
-              resend.emails.send({
-                from: getDefaultFrom(),
-                to: resolveEmailRecipients(email).to,
-                subject: template.subject,
-                html: template.html,
-              }).catch(() => {})
-            }
-          } catch (err) {
-            console.error('[public] Obrtnik email error:', err)
-          }
-        })()
+          const template = newRequestMatchedEmail(storitev, inquiryId)
+          await Promise.all((profileEmails ?? []).map(async ({ id, email }) => {
+            if (!email) return
+            // Resend reports most failures in the result; one must not hold back the others
+            const { error } = await resend.emails.send({
+              from: getDefaultFrom(),
+              to: resolveEmailRecipients(email).to,
+              subject: template.subject,
+              html: template.html,
+            }).catch((error: unknown) => ({ error }))
+            if (error) console.error('[public] Craftsman email failed:', { requestId, craftsmanId: id, error })
+          }))
+        })
       }
     }
 

@@ -8,6 +8,7 @@ import { resolveCategory, unsortedFields, type ResolvedCategory } from '@/lib/ca
 import { getOrCreateLocation } from '@/lib/dal/locations'
 import { geocodeLocation } from '@/lib/google/geocoding'
 import { sendPushToObrtnikiByCategory } from '@/lib/push-notifications'
+import { afterResponse } from '@/lib/utils/after-response'
 import { sendNotification } from '@/lib/notifications'
 import { emailMatchedCraftsmen } from '@/lib/notifications/matched-craftsmen'
 import { enqueue } from '@/lib/jobs/queue'
@@ -257,31 +258,32 @@ async function postHandler(req: NextRequest) {
 
     if (awaitingApproval) await requestApproval(data.id, 'send_inquiry_to_masters')
 
-    // Send async notifications (fire and forget)
+    // Notifications never fail the inquiry
     try {
       // Send push notifications to craftsmen in this category
       if (!awaitingApproval && finalCategoryId && title && finalLocationCity) {
-        sendPushToObrtnikiByCategory({
+        afterResponse('push to craftsmen', () => sendPushToObrtnikiByCategory({
           categoryId: finalCategoryId,
           title: 'Novo povpraševanje v vaši kategoriji',
           message: `${title} — ${finalLocationCity}`,
           link: '/obrtnik/povprasevanja'
-        }).catch(err => console.error('[v0] Error sending push:', err))
+        }))
       }
 
       if (data.narocnik_id) {
-        sendNotification({
-          userId: data.narocnik_id,
+        const narocnikId = data.narocnik_id
+        afterResponse('inquiry-submitted notification', () => sendNotification({
+          userId: narocnikId,
           type: 'povprasevanje_oddano',
           title: '✅ Povpraševanje uspešno oddano',
           message: `Vaše povpraševanje "${data.title}" je bilo objavljeno. Obrtniki vam bodo lahko poslali ponudbe.`,
           link: `/povprasevanja/${data.id}`,
           metadata: { povprasevanje_id: data.id },
-        }).catch(err => console.error('[v0] Error sending inquiry-submitted notification:', err))
+        }))
       }
 
       // Enqueue confirmation email
-      enqueue('sendEmail', {
+      afterResponse('confirmation email', () => enqueue('sendEmail', {
         jobType: 'povprasevanje_confirmation',
         povprasevanjeId: data.id,
         narocnikId: data.narocnik_id,
@@ -290,7 +292,7 @@ async function postHandler(req: NextRequest) {
         location: data.location_city,
         urgency: data.urgency,
         budget: data.budget_max,
-      }).catch(err => console.error('[v0] Error enqueueing email:', err))
+      }))
 
       // Awaited: work left behind after the response may be paused or lost
       if (process.env.ADMIN_EMAIL) {
