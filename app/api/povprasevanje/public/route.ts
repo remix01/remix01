@@ -2,6 +2,7 @@ import { matchPartnersForRequest } from '@/lib/agents/matching/smartMatchingAgen
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { slugify } from '@/lib/utils/slugify'
+import { replacementCategorySlug } from '@/lib/categories/retired'
 import { publicInquirySchema } from '@/lib/validators/public-inquiry'
 import { geocodeLocation } from '@/lib/google/geocoding'
 import type { Database } from '@/types/supabase'
@@ -83,12 +84,12 @@ async function resolveCategoryIdFromService(serviceName: string): Promise<string
   const trimmedService = serviceName.trim()
   if (!trimmedService) return null
 
-  const { data: existingCategory, error: existingCategoryError } = await supabaseAdmin
-    .from('categories')
-    .select('id')
-    .ilike('name', trimmedService)
-    .eq('is_active', true)
-    .maybeSingle()
+  const replacement = replacementCategorySlug(trimmedService)
+  const activeCategories = supabaseAdmin.from('categories').select('id').eq('is_active', true)
+  const { data: existingCategory, error: existingCategoryError } = await (replacement
+    ? activeCategories.eq('slug', replacement)
+    : activeCategories.ilike('name', trimmedService)
+  ).maybeSingle()
 
   if (existingCategoryError && existingCategoryError.code !== 'PGRST116') {
     console.error('[public] Failed to check existing category:', existingCategoryError)
@@ -96,6 +97,10 @@ async function resolveCategoryIdFromService(serviceName: string): Promise<string
   }
 
   if (existingCategory) return existingCategory.id
+  if (replacement) {
+    console.error('[public] Replacement category is missing:', replacement)
+    return null
+  }
 
   const baseSlug = slugify(trimmedService)
   let slug = baseSlug

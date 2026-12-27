@@ -83,8 +83,8 @@ export const GUIDED_FLOWS: GuidedFlow[] = [
         options: [
           { value: 'vodovod', label: 'Vodovod', labelEn: 'Plumbing' },
           { value: 'elektrika', label: 'Elektrika', labelEn: 'Electrical' },
-          { value: 'ogrevanje', label: 'Ogrevanje / HVAC', labelEn: 'Heating / HVAC' },
-          { value: 'streha', label: 'Streha / fasada', labelEn: 'Roof / facade' },
+          { value: 'ogrevanje-klima', label: 'Ogrevanje / HVAC', labelEn: 'Heating / HVAC' },
+          { value: 'stresna-dela', label: 'Streha / fasada', labelEn: 'Roof / facade' },
           { value: 'notranjost', label: 'Notranjost (pleskanje, tlaki...)', labelEn: 'Interior (painting, floors...)' },
           { value: 'drugo', label: 'Drugo', labelEn: 'Other' },
         ],

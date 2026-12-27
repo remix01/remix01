@@ -45,6 +45,7 @@ export default async function ObrtknikPovprasevanjaPage() {
     .from('categories')
     .select('*')
     .in('id', categoryIds)
+    .eq('is_active', true)
     .order('name')
 
   return (

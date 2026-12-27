@@ -68,7 +68,7 @@ export async function listVerifiedObrtnikiWithFilters(
   // Transform data to extract categories
   let results = (data || []).map((item: any) => ({
     ...item,
-    categories: item.obrtnik_categories?.map((oc: any) => oc.category) || []
+    categories: item.obrtnik_categories?.map((oc: any) => oc.category).filter((c: any) => c?.is_active) || []
   }))
 
   // Client-side filtering for complex queries
@@ -121,7 +121,7 @@ export async function getPublicObrtnikProfile(obrtnikId: string): Promise<Obrtni
   // Transform to extract categories
   const result = {
     ...data,
-    categories: data.obrtnik_categories?.map((oc: any) => oc.category) || []
+    categories: data.obrtnik_categories?.map((oc: any) => oc.category).filter((c: any) => c?.is_active) || []
   }
 
   delete (result as any).obrtnik_categories

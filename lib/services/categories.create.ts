@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { slugify } from '@/lib/utils/slugify'
+import { replacementCategorySlug } from '@/lib/categories/retired'
 import { checkUserRateLimit, checkIpRateLimit } from '@/lib/utils/rateLimiter'
 import { trackInternalMetric } from '@/lib/analytics/segmentInternal'
 
@@ -40,12 +41,12 @@ export async function getOrCreateCategory(
 
   const supabase = await createClient()
 
-  const { data: existing, error: searchError } = await supabase
-    .from('categories')
-    .select('id')
-    .ilike('name', trimmedName)
-    .eq('is_active', true)
-    .maybeSingle()
+  const replacement = replacementCategorySlug(trimmedName)
+  const activeCategories = supabase.from('categories').select('id').eq('is_active', true)
+  const { data: existing, error: searchError } = await (replacement
+    ? activeCategories.eq('slug', replacement)
+    : activeCategories.ilike('name', trimmedName)
+  ).maybeSingle()
 
   if (searchError && searchError.code !== 'PGRST116') {
     console.error('[v0] Error searching for existing category:', searchError)
@@ -54,6 +55,11 @@ export async function getOrCreateCategory(
 
   if (existing) {
     return existing.id
+  }
+
+  if (replacement) {
+    console.error('[v0] Replacement category is missing:', replacement)
+    throw new Error('Napaka pri preverjanju kategorije')
   }
 
   const baseSlug = slugify(trimmedName)

@@ -10,6 +10,7 @@ import { tracer } from '@/lib/observability/tracing'
 import { v4 as uuidv4 } from 'uuid'
 import { geocodeLocation } from '@/lib/google/geocoding'
 import { slugify } from '@/lib/utils/slugify'
+import { replacementCategorySlug } from '@/lib/categories/retired'
 
 export class InquiryAgent extends BaseAgent {
   type: AgentType = 'inquiry'
@@ -205,14 +206,18 @@ export class InquiryAgent extends BaseAgent {
     const normalized = name.trim()
     if (!normalized) return null
 
-    const { data: existing, error: existingError } = await supabaseAdmin
-      .from('categories')
-      .select('id')
-      .ilike('name', normalized)
-      .eq('is_active', true)
-      .maybeSingle()
+    const replacement = replacementCategorySlug(normalized)
+    const activeCategories = supabaseAdmin.from('categories').select('id').eq('is_active', true)
+    const { data: existing, error: existingError } = await (replacement
+      ? activeCategories.eq('slug', replacement)
+      : activeCategories.ilike('name', normalized)
+    ).maybeSingle()
 
     if (!existingError && existing?.id) return existing.id
+    if (replacement) {
+      this.log('replacement_category_missing', { slug: replacement })
+      return null
+    }
 
     if (existingError && existingError.code !== 'PGRST116') {
       return null

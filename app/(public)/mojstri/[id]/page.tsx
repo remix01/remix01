@@ -94,7 +94,8 @@ export default function MojsterDetailPage({ params }: PageProps) {
 
   const profile = Array.isArray(obrtnik.profiles) ? obrtnik.profiles[0] : obrtnik.profiles
   const daysOfWeek = ['Pon', 'Tor', 'Sre', 'Čet', 'Pet', 'Sob', 'Ned']
-  const categories = obrtnik.obrtnik_categories?.map((oc: any) => oc.categories) || []
+  // RLS returns null for a category that is switched off
+  const categories = obrtnik.obrtnik_categories?.map((oc: any) => oc.categories).filter(Boolean) || []
   const reviews = obrtnik.ocene || []
   const portfolio = obrtnik.portfolio_items || []
   const availability = obrtnik.obrtnik_availability || []

@@ -161,7 +161,8 @@ export async function getPartnerji(
   if (ids.length > 0) {
     const { data: categoryLinks } = await supabaseAdmin
       .from('obrtnik_categories')
-      .select('obrtnik_id, categories(name)')
+      .select('obrtnik_id, categories!inner(name)')
+      .eq('categories.is_active', true)
       .in('obrtnik_id', ids)
 
     categoriesByObrtnik = Object.fromEntries(
@@ -361,7 +362,8 @@ export async function getPartner(id: string): Promise<Partner | null> {
     supabaseAdmin.from('profiles').select('email, phone').eq('id', id).maybeSingle(),
     supabaseAdmin
       .from('obrtnik_categories')
-      .select('categories(name)')
+      .select('categories!inner(name)')
+      .eq('categories.is_active', true)
       .eq('obrtnik_id', id)
       .limit(1)
       .maybeSingle(),

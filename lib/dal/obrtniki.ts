@@ -49,9 +49,9 @@ export async function listVerifiedObrtniki(
   const supabase = supabaseAdmin
 
   // Separate inner join: it filters in the database, before the row range, while
-  // obrtnik_categories below still lists every category of the craftsman.
+  // obrtnik_categories below still lists every active category of the craftsman.
   const categoryJoin = filters?.kategorija
-    ? ', category_filter:obrtnik_categories!inner(categories!inner(slug))'
+    ? ', category_filter:obrtnik_categories!inner(categories!inner(slug, is_active))'
     : ''
 
   let query = supabase
@@ -79,7 +79,8 @@ export async function listVerifiedObrtniki(
          categories(
            name,
            slug,
-           icon_name
+           icon_name,
+           is_active
          )
        )${categoryJoin}`
     )
@@ -110,7 +111,9 @@ export async function listVerifiedObrtniki(
 
   // Category filter
   if (filters?.kategorija) {
-    query = query.eq('category_filter.categories.slug', filters.kategorija)
+    query = query
+      .eq('category_filter.categories.slug', filters.kategorija)
+      .eq('category_filter.categories.is_active', true)
   }
 
   // Location filter
@@ -130,7 +133,7 @@ export async function listVerifiedObrtniki(
     return []
   }
 
-  type RawCategory = { name: string; slug: string; icon_name: string | null }
+  type RawCategory = { name: string; slug: string; icon_name: string | null; is_active: boolean }
   type RawRow = Record<string, unknown> & {
     obrtnik_categories?: Array<{ categories: RawCategory | null }>
     category_filter?: unknown
@@ -143,7 +146,7 @@ export async function listVerifiedObrtniki(
       ...rawRow,
       categories: (rawRow.obrtnik_categories || [])
         .map((oc) => oc.categories)
-        .filter((c): c is RawCategory => c !== null),
+        .filter((c): c is RawCategory => c?.is_active === true),
     }
   })
 
@@ -164,7 +167,7 @@ export async function getObrtnikiById(id: string): Promise<ObrtnikiPublic | null
        years_experience, created_at,
        website_url, facebook_url, instagram_url,
        profiles!inner(id, full_name, location_city, location_region),
-       obrtnik_categories(categories(name, slug, icon_name))`
+       obrtnik_categories(categories(name, slug, icon_name, is_active))`
     )
     .eq('id', id)
     .eq('is_verified', true)
@@ -173,14 +176,14 @@ export async function getObrtnikiById(id: string): Promise<ObrtnikiPublic | null
   if (error || !data) return null
 
   type RawSingle = typeof data & {
-    obrtnik_categories?: Array<{ categories: { name: string; slug: string; icon_name: string | null } | null }>
+    obrtnik_categories?: Array<{ categories: { name: string; slug: string; icon_name: string | null; is_active: boolean } | null }>
   }
   const raw = data as RawSingle
   return {
     ...data,
     categories: (raw.obrtnik_categories || [])
       .map((oc) => oc.categories)
-      .filter((c): c is { name: string; slug: string; icon_name: string | null } => c !== null),
+      .filter((c) => c?.is_active === true),
   } as unknown as ObrtnikiPublic
 }
 
