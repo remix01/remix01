@@ -14,7 +14,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { MapPin, Clock, AlertCircle, Edit2, Trash2, RefreshCw } from 'lucide-react'
 import { ObrtnikiOfferForm } from '@/components/obrtnik/offer-form'
 import { ContactLinks } from '@/components/shared/contact-links'
-import { getAcceptedContactsAction, updatePonudbaAction, withdrawPonudbaAction } from '@/app/actions/ponudbe'
+import { useAcceptedContacts } from '@/hooks/useAcceptedContacts'
+import { updatePonudbaAction, withdrawPonudbaAction } from '@/app/actions/ponudbe'
 
 const PAGE_SIZE = 20
 
@@ -23,7 +24,7 @@ export default function PonudbesPage() {
   const [novaPovprasevanja, setNovaPovprasevanja] = useState<any[]>([])
   const [poslane, setPoslane] = useState<any[]>([])
   const [arhiv, setArhiv] = useState<any[]>([])
-  const [contacts, setContacts] = useState<Record<string, { email: string | null; phone: string | null }>>({})
+  const contacts = useAcceptedContacts(poslane.map((p) => ({ status: p.status, inquiryId: p.povprasevanja?.id })))
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [expandedForm, setExpandedForm] = useState<string | null>(null)
@@ -51,14 +52,6 @@ export default function PonudbesPage() {
     if (new URLSearchParams(window.location.search).get('tab') === 'poslane') setActiveTab('poslane')
     loadData()
   }, [])
-
-  useEffect(() => {
-    const ids = poslane.filter((p) => p.status === 'sprejeta' && p.povprasevanja?.id).map((p) => p.povprasevanja.id)
-    if (!ids.length) return
-    getAcceptedContactsAction(ids)
-      .then(setContacts)
-      .catch((error) => console.error('[ponudbe] Contacts not loaded:', error))
-  }, [poslane])
 
   const loadData = async () => {
     setLoading(true)

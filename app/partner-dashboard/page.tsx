@@ -155,6 +155,13 @@ function PartnerDashboardInner() {
     }
   }, [searchParams])
 
+  // The menu link »Ponudbe« ends with #ponudbe; the list is far down, below cards that load later
+  useEffect(() => {
+    if (!loading && activeTab === 'offers' && window.location.hash === '#ponudbe') {
+      document.getElementById('ponudbe')?.scrollIntoView()
+    }
+  }, [loading, activeTab, searchParams, completionStatus])
+
   if (loading) {
     return (
       <div className="flex h-screen items-center justify-center">
@@ -345,8 +352,8 @@ function PartnerDashboardInner() {
               <RouteOptimizerCard visits={offers} />
             </TabsContent>
 
-            <TabsContent value="offers" className="space-y-6">
-              <Card className="p-6">
+            <TabsContent value="offers" className="min-h-screen space-y-6">
+              <Card id="ponudbe" className="p-6">
                 <h2 className="text-2xl font-bold mb-6">Vaše ponudbe</h2>
                 <ListSyncToolbar className="mb-4" />
                 <OffersList offers={offers} onUpdate={() => handleOfferCreated()} currentUserId={partner.id} />
