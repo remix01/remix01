@@ -93,6 +93,7 @@ import DetailPage from '@/app/admin/povprasevanja/[id]/page'
 import ListPage from '@/app/admin/povprasevanja/page'
 import { createPovprasevanje } from '@/lib/dal/povprasevanja'
 import { InquiryAgent } from '@/lib/agents/inquiry-agent/InquiryAgent'
+import { PRIVACY_POLICY } from '@/lib/privacy-policy'
 
 const post = async (handler: any, body: Row) => {
   const res = await handler(new NextRequest('http://localhost/api/povprasevanje', {
@@ -121,6 +122,13 @@ const ways: Array<[string, (service: string) => Promise<{ status: number; body: 
     return { status: body.success ? 200 : 500, body }
   }],
 ]
+
+it('keeps the privacy policy in force with a guest inquiry, and no IP address', async () => {
+  await ways[0][1]('Vodovodna dela')
+  expect(saved()).toMatchObject({ privacy_policy_version: PRIVACY_POLICY.version, privacy_policy_hash: PRIVACY_POLICY.hash })
+  expect(Date.now() - Date.parse(saved()!.privacy_policy_at as string)).toBeLessThan(60_000)
+  expect(Object.keys(saved()!).filter((column) => /(^|_)ip(_|$)/.test(column))).toEqual([])
+})
 
 describe.each(ways)('%s', (_way, submit) => {
   it.each(['Kovaška dela', 'test123', 'Pušča pipa, nujno!!', 'Staro', '%%%'])('puts "%s" in the catch-all category', async (service) => {

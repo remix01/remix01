@@ -230,6 +230,7 @@ export async function createPonudbaAction(
       price_estimate: payload.price_estimate,
       price_type: payload.price_type ?? 'ocena',
       available_date: payload.available_date ?? undefined,
+      ...(payload.estimated_duration ? { estimated_duration: payload.estimated_duration } : {}),
     })
 
     revalidatePath('/partner-dashboard')
