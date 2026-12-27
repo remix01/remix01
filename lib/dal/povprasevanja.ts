@@ -2,7 +2,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { sendPushToObrtnikiByCategory } from '@/lib/push-notifications'
 import { enqueue } from '@/lib/jobs/queue'
-import { getOrCreateCategory } from '@/lib/dal/categories'
+import { resolveCategory } from '@/lib/categories/resolve'
 import type { 
   Povprasevanje, 
   PovprasevanjeInsert, 
@@ -241,32 +241,28 @@ export async function getOpenPovprasevanjaForObrtnik(
 }
 
 /**
- * Create povprasevanje with optional auto-creation of category
+ * Create povprasevanje, looking up the category by name when needed
  * 
  * Supports two flows:
  * 1. Pass category_id directly (existing flow)
- * 2. Pass categoryName to auto-create category if it doesn't exist
+ * 2. Pass categoryName; an unknown name goes to the catch-all category
  */
 export async function createPovprasevanje(
   povprasevanje: PovprasevanjeInsert,
   options?: {
     categoryName?: string
-    userId?: string
-    ipAddress?: string
   }
 ): Promise<Povprasevanje | null> {
   let categoryId = povprasevanje.category_id
 
-  // Auto-create category if categoryName provided and no category_id
+  let categoryAutoAssigned = false
   if (options?.categoryName && !categoryId) {
     try {
-      categoryId = await getOrCreateCategory(
-        options.categoryName,
-        options.userId,
-        options.ipAddress
-      )
+      const category = await resolveCategory(options.categoryName)
+      categoryId = category.id
+      categoryAutoAssigned = category.autoAssigned
     } catch (error) {
-      console.error('[v0] Error creating/finding category:', error)
+      console.error('[v0] Error finding category:', error)
       throw error
     }
   }
@@ -288,6 +284,7 @@ export async function createPovprasevanje(
     description: povprasevanje.description,
     location_city: povprasevanje.location_city,
     category_id: categoryId || null,
+    ...(categoryAutoAssigned ? { category_auto_assigned: true } : {}),
     location_region: povprasevanje.location_region || null,
     location_notes: povprasevanje.location_notes || null,
     urgency: povprasevanje.urgency || null,

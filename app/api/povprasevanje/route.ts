@@ -1,15 +1,15 @@
-import { matchPartnersForRequest } from '@/lib/agents/matching/smartMatchingAgent'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import type { Database } from '@/types/supabase'
 
 type PovprasevanjaInsert = Database['public']['Tables']['povprasevanja']['Insert']
-import { getOrCreateCategory } from '@/lib/dal/categories'
+import { resolveCategory } from '@/lib/categories/resolve'
 import { getOrCreateLocation } from '@/lib/dal/locations'
 import { geocodeLocation } from '@/lib/google/geocoding'
 import { sendPushToObrtnikiByCategory } from '@/lib/push-notifications'
 import { sendNotification } from '@/lib/notifications'
+import { emailMatchedCraftsmen } from '@/lib/notifications/matched-craftsmen'
 import { enqueue } from '@/lib/jobs/queue'
 import { withRateLimit } from '@/lib/rate-limit/with-rate-limit'
 import { inquiryLimiter } from '@/lib/rate-limit/limiters'
@@ -175,7 +175,8 @@ async function postHandler(req: NextRequest) {
       return errorResponse('Title and location are required', 400, 'MISSING_REQUIRED_FIELDS')
     }
 
-    // Handle category auto-creation if categoryName provided
+    // A name we do not know goes to the catch-all category for an administrator to sort
+    let categoryAutoAssigned = false
     let finalCategoryId: string | null = typeof category_id === 'string' ? category_id : null
     const requestedCategoryName =
       (typeof categoryName === 'string' && categoryName.trim().length > 0
@@ -186,33 +187,12 @@ async function postHandler(req: NextRequest) {
 
     if (requestedCategoryName && !finalCategoryId) {
       try {
-        finalCategoryId = await getOrCreateCategory(requestedCategoryName, user.id)
+        const category = await resolveCategory(requestedCategoryName)
+        finalCategoryId = category.id
+        categoryAutoAssigned = category.autoAssigned
       } catch (catError) {
-        console.error('[v0] Error creating category:', catError)
-        console.warn('[monitor] CATEGORY_AUTO_CREATE_FAILED', {
-          userId: user.id,
-          categoryName: requestedCategoryName,
-          endpoint: 'POST /api/povprasevanje',
-          timestamp: new Date().toISOString(),
-        })
-        return NextResponse.json(
-          {
-            ok: false,
-            data: null,
-            error:
-              catError instanceof Error
-                ? catError.message
-                : 'Ustvarjanje kategorije ni uspelo. Prosimo poskusite ponovno.',
-            error_details: {
-              code: 'CATEGORY_AUTO_CREATE_FAILED',
-              message:
-                catError instanceof Error
-                  ? catError.message
-                  : 'Ustvarjanje kategorije ni uspelo. Prosimo poskusite ponovno.',
-            },
-          },
-          { status: 400 }
-        )
+        console.error('[v0] Category lookup failed:', catError)
+        return errorResponse('Kategorije trenutno ni mogoče določiti. Poskusite znova pozneje.', 500, 'CATEGORY_UNAVAILABLE')
       }
     }
 
@@ -245,6 +225,11 @@ async function postHandler(req: NextRequest) {
       stranka_telefon: typeof stranka_telefon === 'string' ? stranka_telefon : null,
       obrtnik_id: typeof obrtnik_id === 'string' ? obrtnik_id : null,
       category_id: typeof finalCategoryId === 'string' ? finalCategoryId : null,
+      ...(categoryAutoAssigned ? { category_auto_assigned: true } : {}),
+      // The title does not contain a category the customer typed separately
+      ...(categoryAutoAssigned && normalizedCategoryName?.trim()
+        ? { admin_opomba: `Naročnik je vpisal kategorijo: ${sanitizeText(normalizedCategoryName, 120)}` }
+        : {}),
       urgency: typeof urgency === 'string' ? urgency : 'normalno',
       budget_min: typeof budget_min === 'number' ? budget_min : null,
       budget_max: typeof budget_max === 'number' ? budget_max : null,
@@ -331,34 +316,7 @@ async function postHandler(req: NextRequest) {
 
       // Notify matched craftsmen by email and schedule reminders (24h/48h)
       if (!awaitingApproval && finalCategoryId) {
-        const { matches } = await matchPartnersForRequest({ requestId: data.id })
-
-        if (matches.length) {
-          const profileIds = matches.map((m) => m.partnerId)
-          const { data: profileEmails } = await supabaseAdmin
-            .from('profiles')
-            .select('id, email, full_name')
-            .in('id', profileIds)
-
-          const baseUrl = process.env.APP_BASE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://liftgo.net'
-          for (const prof of (profileEmails ?? [])) {
-            if (!prof.email) continue
-            const payload = {
-              to: prof.email,
-              template: 'marketplace_match_new_request',
-              povprasevanjeId: data.id,
-              customer_name: 'Naročnik',
-              category: normalizedCategoryName || data.title,
-              location: data.location_city,
-              description: data.description || '',
-              budget: data.budget_max ? `€${data.budget_max}` : 'Po dogovoru',
-              link: `${baseUrl}/obrtnik/povprasevanja/${data.id}`,
-            }
-            enqueue('sendEmail', payload).catch(err => console.error('[EMAIL] match notify enqueue failed', err))
-            enqueue('sendEmail', { ...payload, customData: { reminder: '24h' } }, { delay: 24 * 60 * 60 }).catch(err => console.error('[EMAIL] 24h reminder enqueue failed', err))
-            enqueue('sendEmail', { ...payload, customData: { reminder: '48h' } }, { delay: 48 * 60 * 60 }).catch(err => console.error('[EMAIL] 48h reminder enqueue failed', err))
-          }
-        }
+        await emailMatchedCraftsmen(data, normalizedCategoryName)
       }
     } catch (notifyErr) {
       // Log but don't fail the response

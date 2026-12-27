@@ -4138,6 +4138,7 @@ export type Database = {
           attachments: string[] | null
           budget_max: number | null
           budget_min: number | null
+          category_auto_assigned: boolean
           category_id: string | null
           created_at: string
           description: string | null
@@ -4173,6 +4174,7 @@ export type Database = {
           attachments?: string[] | null
           budget_max?: number | null
           budget_min?: number | null
+          category_auto_assigned?: boolean
           category_id?: string | null
           created_at?: string
           description?: string | null
@@ -4204,6 +4206,7 @@ export type Database = {
           attachments?: string[] | null
           budget_max?: number | null
           budget_min?: number | null
+          category_auto_assigned?: boolean
           category_id?: string | null
           created_at?: string
           description?: string | null

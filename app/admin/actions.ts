@@ -8,10 +8,27 @@ import { transitionOnboardingState } from '@/lib/onboarding/state-machine'
 import { canonicalWriteGateway } from '@/lib/services/canonicalWriteGateway'
 import { sendNotification } from '@/lib/notifications'
 import { assertPovprasevanjeTransition } from '@/lib/state/povprasevanja-status'
+import { CATCH_ALL_CATEGORY_SLUG } from '@/lib/categories/resolve'
+import { requiresApproval } from '@/lib/concierge/approval'
+import { emailMatchedCraftsmen } from '@/lib/notifications/matched-craftsmen'
+import { sendPushToObrtnikiByCategory } from '@/lib/push-notifications'
 
 async function ensureAdminAccess() {
   await requireAdmin()
 }
+
+async function getCatchAllCategoryId(): Promise<string | null> {
+  const { data } = await supabaseAdmin
+    .from('categories')
+    .select('id')
+    .eq('slug', CATCH_ALL_CATEGORY_SLUG)
+    .maybeSingle()
+  return data?.id ?? null
+}
+
+/** Inquiries that still need a category from an administrator. */
+const needsCategoryFilter = (catchAllId: string | null) =>
+  ['category_auto_assigned.eq.true', ...(catchAllId ? [`category_id.eq.${catchAllId}`] : [])].join(',')
 
 export async function getAdminStats(): Promise<AdminStats> {
   await ensureAdminAccess()
@@ -398,11 +415,14 @@ export async function getAdminPovprasevanja(
 ) {
   await ensureAdminAccess()
   const offset = (page - 1) * pageSize
+  const catchAllId = await getCatchAllCategoryId()
   let query = supabaseAdmin
     .from('povprasevanja')
-    .select('id, title, location_city, status, created_at, category_id, narocnik_id', { count: 'exact' })
+    .select('id, title, location_city, status, created_at, category_id, narocnik_id, category_auto_assigned, admin_opomba', { count: 'exact' })
 
-  if (statusFilter !== 'vse') {
+  if (statusFilter === 'za_razporediti') {
+    query = query.or(needsCategoryFilter(catchAllId))
+  } else if (statusFilter !== 'vse') {
     query = query.eq('status', statusFilter)
   }
 
@@ -439,6 +459,8 @@ export async function getAdminPovprasevanja(
       status: row.status,
       created_at: row.created_at,
       category_name: categoryMap[row.category_id] || '—',
+      needs_category: row.category_auto_assigned || (!!catchAllId && row.category_id === catchAllId),
+      admin_opomba: row.admin_opomba,
       narocnik_name: fullName || '—',
       narocnik_email: narocnik?.email || '—',
     }
@@ -726,6 +748,57 @@ export async function updatePovprasevanjeAdmin(
   }
   revalidatePath(`/admin/povprasevanja/${id}`)
   revalidatePath('/admin/povprasevanja')
+  return { success: true }
+}
+
+/** Moves an inquiry out of the catch-all category and tells the craftsmen in the new one. */
+export async function dodeliKategorijo(
+  id: string,
+  categoryId: string
+): Promise<{ success: boolean; error?: string }> {
+  const admin = await requireAdmin()
+
+  const { data: category } = await supabaseAdmin
+    .from('categories')
+    .select('id, name, slug')
+    .eq('id', categoryId)
+    .eq('is_active', true)
+    .maybeSingle()
+  if (!category || category.slug === CATCH_ALL_CATEGORY_SLUG) {
+    return { success: false, error: 'Izberite aktivno kategorijo.' }
+  }
+
+  // The filter lets only one of two clicks through, so craftsmen are told once
+  const { data: inquiry, error } = await supabaseAdmin
+    .from('povprasevanja')
+    .update({ category_id: category.id, category_auto_assigned: false })
+    .eq('id', id)
+    .or(needsCategoryFilter(await getCatchAllCategoryId()))
+    .select('id, title, description, location_city, budget_max, status')
+    .maybeSingle()
+  if (error) return { success: false, error: 'Kategorije ni bilo mogoče shraniti.' }
+  if (!inquiry) return { success: false, error: 'Povpraševanje je že razporejeno ali ne obstaja.' }
+
+  await logAction(admin.userId, 'INQUIRY_CATEGORY_ASSIGNED', 'povprasevanja', id, undefined, { category_id: category.id })
+
+  if (inquiry.status === 'odprto' && !requiresApproval('send_inquiry_to_masters')) {
+    // The category is saved by now, so a failed message must not look like a failed assignment
+    const results = await Promise.allSettled([
+      sendPushToObrtnikiByCategory({
+        categoryId: category.id,
+        title: 'Novo povpraševanje v vaši kategoriji',
+        message: `${inquiry.title} — ${inquiry.location_city}`,
+        link: '/obrtnik/povprasevanja',
+      }),
+      emailMatchedCraftsmen(inquiry, category.name),
+    ])
+    for (const result of results) {
+      if (result.status === 'rejected') console.error('[admin] Notifying craftsmen failed:', result.reason)
+    }
+  }
+
+  revalidatePath('/admin/povprasevanja')
+  revalidatePath(`/admin/povprasevanja/${id}`)
   return { success: true }
 }
 
@@ -1159,7 +1232,7 @@ export async function getAktivneKategorije() {
   await ensureAdminAccess()
   const { data, error } = await supabaseAdmin
     .from('categories')
-    .select('id, name')
+    .select('id, name, slug')
     .eq('is_active', true)
     .order('sort_order', { ascending: true })
 

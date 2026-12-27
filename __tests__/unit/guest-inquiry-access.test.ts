@@ -65,6 +65,12 @@ describe('signed-in customer', () => {
     expect(await location(`/prijava?${name}=/novo-povprasevanje`)).toBe('/novo-povprasevanje')
   })
 
+  it.each(['redirect', 'redirectTo'])('stays on this site whatever ?%s= says', async (name) => {
+    for (const target of ['https://example.com', '//example.com', '/\\example.com', '/\t/example.com', '/prijava', '/auth/callback?next=/x']) {
+      expect(await location(`/prijava?${name}=${encodeURIComponent(target)}`)).toBe('/dashboard')
+    }
+  })
+
   it('goes to the dashboard when no page was asked for', async () => {
     expect(await location('/prijava')).toBe('/dashboard')
   })
