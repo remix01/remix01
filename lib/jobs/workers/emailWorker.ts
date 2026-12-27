@@ -81,6 +81,7 @@ export async function handleEmailJob(job: Job<EmailJobPayload> & { type?: string
         subject: `✅ Povpraševanje oddano: ${escapeHtml(title || 'Novo povpraševanje')}`,
         html: htmlBody,
         idempotencyKey: `povprasevanje:${povprasevanjeId}:confirmation`,
+        inquiryId: povprasevanjeId,
       })
 
       console.log('[EMAIL] Sent', {
@@ -137,7 +138,7 @@ export async function handleEmailJob(job: Job<EmailJobPayload> & { type?: string
       }
       const { to: guest } = resolveEmailRecipients(email.to)
       if (!guest.length) throw new Error('[EMAIL] No recipients after resolution')
-      const sent = await provider.send({ to: guest, subject: email.subject, html: email.html, idempotencyKey: `guest_offer_received:${ponudbaId}` })
+      const sent = await provider.send({ to: guest, subject: email.subject, html: email.html, inquiryId: email.inquiryId, idempotencyKey: `guest_offer_received:${ponudbaId}` })
       console.log('[EMAIL] Sent', { type, template: effectiveTemplate, id: ponudbaId, provider: provider.name, resendMessageId: sent?.id ?? null })
       return
     }
@@ -178,6 +179,7 @@ export async function handleEmailJob(job: Job<EmailJobPayload> & { type?: string
       subject: emailContent.subject,
       html: emailContent.html,
       idempotencyKey: `${effectiveTemplate}:${idempotencySource}${reminderSuffix}:${recipientScope}`,
+      inquiryId: povprasevanjeId,
     })
     console.log('[EMAIL] Sent', {
       type,

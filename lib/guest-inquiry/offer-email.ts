@@ -31,6 +31,7 @@ export async function buildGuestOfferEmail(ponudbaId: string) {
   const craftsman = escapeHtml(offer.obrtnik?.business_name || offer.obrtnik?.profile?.full_name || 'Mojster')
 
   return {
+    inquiryId: inquiry.id as string,
     to: inquiry.stranka_email as string,
     subject: 'Prejeli ste novo ponudbo',
     html: `

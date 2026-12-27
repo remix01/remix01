@@ -1,6 +1,7 @@
 import { Resend } from 'resend'
 import { env } from '@/lib/env'
 import { extractEmailAddress } from '@/lib/resend'
+import { inquiryTag } from '@/lib/email/inquiry-tag'
 
 export type EmailProviderName = 'resend' | 'sendgrid'
 
@@ -9,6 +10,8 @@ export interface SendEmailInput {
   subject: string
   html: string
   idempotencyKey?: string
+  /** The inquiry this email is about; see inquiry-tag.ts */
+  inquiryId?: string
 }
 
 export interface EmailProvider {
@@ -29,6 +32,7 @@ class ResendProvider implements EmailProvider {
       to: input.to,
       subject: input.subject,
       html: input.html,
+      ...inquiryTag(input.inquiryId),
     } as any, input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined)
 
     if (result.error) throw new Error(`[EMAIL][resend] ${result.error.message}`)

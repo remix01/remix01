@@ -10,6 +10,7 @@
 
 import { createAdminClient } from '@/lib/supabase/server'
 import { getDefaultFrom, getResendClient, resolveEmailRecipients } from '@/lib/resend'
+import { inquiryTag } from '@/lib/email/inquiry-tag'
 import { sendNotificationBatch } from '@/lib/notifications'
 
 const resend = getResendClient()
@@ -81,6 +82,7 @@ export const workerBroadcast = {
           if (!profile.email) continue
           await this.sendEmail({
             to: profile.email,
+            inquiryId: requestId,
             name: profile.full_name || 'Obrtnik',
             subject: `Novo povpraševanje: ${title}`,
             html: `
@@ -145,6 +147,7 @@ export const workerBroadcast = {
         if (!profile.email) continue
         await this.sendEmail({
           to: profile.email,
+          inquiryId: requestId,
           name: profile.full_name || 'Obrtnik',
           subject: `⏰ Rok se izteka — še ${minutesLeft} minut`,
           html: `
@@ -164,7 +167,7 @@ export const workerBroadcast = {
   /**
    * Send transactional email via Resend
    */
-  async sendEmail(params: { to: string; name: string; subject: string; html: string }): Promise<void> {
+  async sendEmail(params: { to: string; name: string; subject: string; html: string; inquiryId: string }): Promise<void> {
     if (!process.env.RESEND_API_KEY) {
       console.warn('[WorkerBroadcast] RESEND_API_KEY not set, skipping email')
       return
@@ -173,6 +176,7 @@ export const workerBroadcast = {
     await resend.emails.send({
       from: getDefaultFrom(),
       to: resolveEmailRecipients(params.to).to,
+      ...inquiryTag(params.inquiryId),
       subject: params.subject,
       html: params.html,
     })

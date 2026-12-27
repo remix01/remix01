@@ -17,6 +17,7 @@ import {
   sanitizeText,
 } from "@/lib/email/security";
 import { writeEmailLog } from "@/lib/email/email-logs";
+import { inquiryTag } from "@/lib/email/inquiry-tag";
 import { assertPovprasevanjeTransition } from "@/lib/state/povprasevanja-status";
 
 const resend = getResendClient();
@@ -116,6 +117,7 @@ export async function PATCH(
         const response = await resend.emails.send({
           from: getDefaultFrom(),
           to: resolveEmailRecipients(inquiry.stranka_email).to,
+          ...inquiryTag(id),
           subject: `✓ ${safePartnerFirstName} je sprejel vaše povpraševanje`,
           html: `
             <h2>Dobra novica!</h2>
@@ -213,6 +215,7 @@ export async function PATCH(
         const response = await resend.emails.send({
           from: getDefaultFrom(),
           to: resolveEmailRecipients(inquiry.stranka_email).to,
+          ...inquiryTag(id),
           subject: "LiftGO — Iščemo vam novega mojstra",
           html: `
             <h2>Obveščamo vas</h2>
