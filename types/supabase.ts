@@ -5812,6 +5812,14 @@ export type Database = {
       }
     }
     Functions: {
+      run_inquiry_retention: {
+        Args: { p_delete?: boolean; p_limit?: number }
+        Returns: Json
+      }
+      unused_inquiry_files: {
+        Args: { p_limit?: number }
+        Returns: { name: string }[]
+      }
       accept_task: {
         Args: { p_task_id: string; p_worker_id: string }
         Returns: boolean
