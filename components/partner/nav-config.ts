@@ -9,6 +9,7 @@ import {
   BarChart3,
   TrendingUp,
   Zap,
+  Images,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -42,6 +43,7 @@ export const partnerMobilePrimaryNav: PartnerNavLink[] = [
 const partnerSecondaryNav: PartnerNavLink[] = [
   { href: '/partner-dashboard/offers/generate', icon: Zap, label: 'Generator ponudb', minTier: 'pro' },
   { href: '/partner-dashboard/account', icon: User, label: 'Profil' },
+  { href: '/obrtnik/portfolio', icon: Images, label: 'Portfelj' },
   { href: '/partner-dashboard/account/narocnina', icon: CreditCard, label: 'Naročnina' },
   { href: '/partner-dashboard/notifications', icon: Bell, label: 'Obvestila' },
   { href: '/partner-dashboard/insights', icon: BarChart3, label: 'Statistika', minTier: 'pro' },

@@ -9,8 +9,9 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { FileUploadZone } from '@/components/file-upload-zone'
 import { uploadFile, generateFilePath } from '@/lib/storage'
+import { AvatarUpload } from '@/components/partner/avatar-upload'
 import { isValidCertificateFile } from '@/lib/partner/certificates'
-import { AlertCircle, CheckCircle, LogOut, Upload } from 'lucide-react'
+import { AlertCircle, CheckCircle, LogOut } from 'lucide-react'
 import { CRAFTSMAN_PUBLIC_COLUMNS } from '@/lib/dal/craftsman-columns'
 
 export default function ProfilPage() {
@@ -22,7 +23,7 @@ export default function ProfilPage() {
   const [lastName, setLastName] = useState('')
   const [phone, setPhone] = useState('')
   const [locationCity, setLocationCity] = useState('')
-  const [avatar, setAvatar] = useState<File | null>(null)
+  const [userId, setUserId] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
   const [savingPersonal, setSavingPersonal] = useState(false)
 
@@ -67,6 +68,8 @@ export default function ProfilPage() {
         router.push('/partner-auth/login')
         return
       }
+
+      setUserId(user.id)
 
       // Load personal profile
       const { data: profileData } = await supabase
@@ -143,35 +146,6 @@ export default function ProfilPage() {
     }
   }
 
-  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-
-      // Upload to Supabase Storage
-      const filename = `${user.id}-${Date.now()}`
-      const { error: uploadError } = await supabase.storage
-        .from('avatars')
-        .upload(filename, file, { upsert: true })
-
-      if (uploadError) throw uploadError
-
-      // Get public URL
-      const { data: { publicUrl } } = supabase.storage
-        .from('avatars')
-        .getPublicUrl(filename)
-
-      setAvatarUrl(publicUrl)
-      setAvatar(file)
-    } catch (error) {
-      console.error('[v0] Avatar upload error:', error)
-      setErrorMessage('Napaka pri nalaganju slike')
-    }
-  }
-
   const savePersonalInfo = async () => {
     setSavingPersonal(true)
     try {
@@ -185,7 +159,6 @@ export default function ProfilPage() {
           last_name: lastName,
           phone,
           location_city: locationCity,
-          avatar_url: avatarUrl,
         })
         .eq('id', user.id)
 
@@ -359,25 +332,7 @@ export default function ProfilPage() {
         {/* Avatar */}
         <div>
           <Label className="block mb-2">Profilna slika</Label>
-          <div className="flex items-center gap-4">
-            {avatarUrl && (
-              <img
-                src={avatarUrl}
-                alt="Avatar"
-                className="w-16 h-16 rounded-full object-cover"
-              />
-            )}
-            <label className="flex items-center gap-2 px-4 py-2 bg-gray-100 rounded-lg cursor-pointer hover:bg-gray-200">
-              <Upload className="w-4 h-4" />
-              <span className="text-sm">Naloži sliko</span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleAvatarChange}
-                className="hidden"
-              />
-            </label>
-          </div>
+          {userId && <AvatarUpload userId={userId} url={avatarUrl} onChange={setAvatarUrl} />}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

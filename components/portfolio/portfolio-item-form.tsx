@@ -4,6 +4,7 @@ import { useState, type ChangeEvent } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { X, Upload, ArrowUp, ArrowDown, AlertCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { deleteProfileImages, PROFILE_IMAGE_ACCEPT, uploadProfileImage } from '@/lib/profile-images'
 
 interface PortfolioItem {
   id: string
@@ -50,46 +51,31 @@ export function PortfolioItemForm({
 
   const canFeature = isFeatured || featuredCount < 3
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
-    if (!files) return
+  const handleImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const input = e.target
+    const files = Array.from(input.files ?? [])
+    if (files.length === 0) return
 
     if (imageUrls.length + files.length > 8) {
       setError('Največ 8 slik')
+      input.value = ''
       return
     }
 
     setUploading(true)
+    setUploadProgress(0)
+    setError('')
     try {
-      // Create FormData for API upload
-      const formData = new FormData()
-      for (let i = 0; i < files.length; i++) {
-        formData.append('files', files[i])
+      for (const [index, file] of files.entries()) {
+        const url = await uploadProfileImage('portfolio', obrtnikId, file)
+        setImageUrls((current) => [...current, url])
+        setUploadProgress(Math.round(((index + 1) / files.length) * 100))
       }
-      formData.append('obrtnikId', obrtnikId)
-
-      // Call API endpoint
-      const res = await fetch('/api/portfolio/upload', {
-        method: 'POST',
-        body: formData,
-      })
-
-      if (!res.ok) {
-        const data = await res.json()
-        setError(data.error || 'Napaka pri nalaganju')
-        setUploading(false)
-        return
-      }
-
-      const { urls } = await res.json()
-      setImageUrls([...imageUrls, ...urls])
-      setError('')
-      setUploadProgress(100)
-    } catch (err: any) {
-      setError(err.message || 'Napaka pri nalaganju')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Napaka pri nalaganju')
     } finally {
       setUploading(false)
-      setUploadProgress(0)
+      input.value = '' // so that the same picture can be chosen again
     }
   }
 
@@ -109,7 +95,7 @@ export function PortfolioItemForm({
             title,
             description,
             category,
-            completed_at: completedAt,
+            completed_at: completedAt || null,
             duration_days: durationDays ? parseInt(durationDays) : null,
             price_approx: priceApprox ? parseFloat(priceApprox) : null,
             location_city: locationCity,
@@ -119,6 +105,7 @@ export function PortfolioItemForm({
           .eq('id', item.id)
 
         if (updateError) throw updateError
+        await deleteProfileImages('portfolio', (item.image_urls ?? []).filter((url) => !imageUrls.includes(url)))
       } else {
         // INSERT
         const { error: insertError } = await supabase.from('portfolio_items').insert({
@@ -126,7 +113,7 @@ export function PortfolioItemForm({
           title,
           description,
           category,
-          completed_at: completedAt,
+          completed_at: completedAt || null,
           duration_days: durationDays ? parseInt(durationDays) : null,
           price_approx: priceApprox ? parseFloat(priceApprox) : null,
           location_city: locationCity,
@@ -157,6 +144,7 @@ export function PortfolioItemForm({
         .eq('id', item.id)
 
       if (deleteError) throw deleteError
+      await deleteProfileImages('portfolio', item.image_urls ?? [])
 
       onSaved()
     } catch (err: any) {
@@ -283,11 +271,11 @@ export function PortfolioItemForm({
             <label className="block border-2 border-dashed border-border rounded-lg p-6 text-center cursor-pointer hover:border-primary transition">
               <Upload className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
               <p className="text-sm font-medium text-foreground">Povlecite slike ali kliknite</p>
-              <p className="text-xs text-muted-foreground">Max 5MB na sliko</p>
+              <p className="text-xs text-muted-foreground">JPG, PNG ali WebP, največ 10 MB na sliko</p>
               <input
                 type="file"
                 multiple
-                accept="image/*"
+                accept={PROFILE_IMAGE_ACCEPT}
                 onChange={handleImageUpload}
                 disabled={uploading}
                 className="hidden"
@@ -404,7 +392,7 @@ export function PortfolioItemForm({
             </button>
             <button
               onClick={handleSave}
-              disabled={saving || !title.trim()}
+              disabled={saving || uploading || !title.trim()}
               className="flex-1 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:opacity-90 transition disabled:opacity-50"
             >
               {saving ? 'Shranjevanje...' : item ? 'Posodobi' : 'Dodaj'}
