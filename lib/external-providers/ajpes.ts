@@ -26,7 +26,7 @@ export function ajpesSource(apiKey: string): RegistrySource {
     // The file is made on request, so its edition is the day
     latestVersion: async () => new Date().toISOString().slice(0, 10),
     async *records() {
-      const result = await fetchWithRetry<{ status: number; message: string; payload: string | null }>(CSV_URL, {
+      const result = await fetchWithRetry<{ status: number; payload: string | null }>(CSV_URL, {
         method: 'POST',
         headers: { API_KEY: apiKey, Accept: 'application/json' },
         cache: 'no-store',
@@ -35,8 +35,9 @@ export function ajpesSource(apiKey: string): RegistrySource {
         requestLabel: 'ajpes-hvd-csv',
       })
       if (!result.ok) throw new Error(`AJPES: ${result.reason} (${result.status ?? 'no answer'})`)
-      const { status, message, payload } = result.data
-      if (status !== OK || !payload) throw new Error(`AJPES: ${status} ${message}`)
+      const { status, payload } = result.data
+      // Not the message: for a refused key it repeats the key, and errors are stored and logged
+      if (status !== OK || !payload) throw new Error(`AJPES: the service answered with status ${status}`)
       yield* parseCompanies(decode(unzipFirst(Buffer.from(payload, 'base64'))))
     },
   }
@@ -46,7 +47,7 @@ export function* parseCompanies(csv: string): Generator<RegistryRecord> {
   const rows = parseCsv(csv)
   const header = (rows.next().value ?? []).map((name: string) => name.trim().toUpperCase())
   const missing = COLUMNS.filter((name) => !header.includes(name))
-  if (missing.length > 0) throw new Error(`AJPES: the file has no column ${missing.join(', ')}`)
+  if (missing.length > 0) throw new Error(`AJPES: the file has no column ${missing.join(', ')}; it has ${header.join(', ').slice(0, 300)}`)
   const at = Object.fromEntries(header.map((name: string, i: number) => [name, i]))
 
   for (const row of rows) {

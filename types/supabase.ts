@@ -5911,6 +5911,17 @@ export type Database = {
       }
     }
     Functions: {
+      apply_external_provider_edition: {
+        Args: {
+          p_checked_at: string
+          p_rows: Json
+          p_run_id: string
+          p_skipped: number
+          p_source_url: string
+          p_version: string
+        }
+        Returns: number
+      }
       run_inquiry_retention: {
         Args: { p_delete?: boolean; p_limit?: number }
         Returns: Json

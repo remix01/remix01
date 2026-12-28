@@ -57,4 +57,57 @@ ALTER TABLE public.external_provider_sync_runs ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.external_providers, public.external_provider_sync_runs FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.external_providers, public.external_provider_sync_runs TO service_role;
 
+-- Takes over one edition as a whole: entries, retired entries and the finished run, or nothing.
+-- Refuses a run that is no longer 'running', so a run that was given up cannot write later.
+CREATE OR REPLACE FUNCTION public.apply_external_provider_edition(
+  p_run_id uuid, p_version text, p_source_url text, p_checked_at timestamptz, p_skipped integer, p_rows jsonb
+) RETURNS integer
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  v_source  text;
+  v_known   integer;
+  v_rows    integer := jsonb_array_length(p_rows);
+  v_retired integer;
+BEGIN
+  SELECT source INTO v_source FROM public.external_provider_sync_runs
+    WHERE id = p_run_id AND status = 'running' FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Run % is not running', p_run_id; END IF;
+
+  -- Fewer than half of the entries we show means a broken file, not mass closures
+  SELECT count(*) INTO v_known FROM public.external_providers WHERE source = v_source AND status = 'active';
+  IF v_rows = 0 OR v_rows * 2 < v_known THEN
+    RAISE EXCEPTION 'Edition % has only % usable entries, % are known', p_version, v_rows, v_known;
+  END IF;
+
+  INSERT INTO public.external_providers AS known (registration_number, business_name, legal_form, skd_code,
+      category_slugs, city, postal_code, lat, lng, status, source, source_url, source_version, checked_at)
+    SELECT r.registration_number, r.business_name, r.legal_form, r.skd_code, r.category_slugs, r.city,
+      r.postal_code, r.lat, r.lng, r.status, v_source, p_source_url, p_version, p_checked_at
+    FROM jsonb_to_recordset(p_rows) AS r(registration_number text, business_name text, legal_form text, skd_code text,
+      category_slugs text[], city text, postal_code text, lat double precision, lng double precision, status text)
+  -- suppressed_at stays as it is
+  ON CONFLICT (registration_number) DO UPDATE SET
+    business_name = excluded.business_name, legal_form = excluded.legal_form, skd_code = excluded.skd_code,
+    category_slugs = excluded.category_slugs, city = excluded.city, postal_code = excluded.postal_code,
+    lat = excluded.lat, lng = excluded.lng, status = excluded.status, source = excluded.source,
+    source_url = excluded.source_url, source_version = excluded.source_version, checked_at = excluded.checked_at;
+
+  -- No longer published, or no longer in one of our trades: do not show
+  UPDATE public.external_providers SET status = 'unknown'
+    WHERE source = v_source AND status = 'active' AND source_version <> p_version;
+  GET DIAGNOSTICS v_retired = ROW_COUNT;
+
+  UPDATE public.external_provider_sync_runs
+    SET status = 'completed', source_version = p_version, imported = v_rows, skipped = p_skipped,
+        retired = v_retired, finished_at = now()
+    WHERE id = p_run_id;
+  RETURN v_retired;
+END $$;
+
+REVOKE ALL ON FUNCTION public.apply_external_provider_edition(uuid, text, text, timestamptz, integer, jsonb)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.apply_external_provider_edition(uuid, text, text, timestamptz, integer, jsonb)
+  TO service_role;
+
 NOTIFY pgrst, 'reload schema';

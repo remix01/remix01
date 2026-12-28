@@ -2,7 +2,24 @@
 import { fakeSupabase } from '../../helpers/fakeSupabase'
 
 let db: ReturnType<typeof fakeSupabase>
-jest.mock('@/lib/supabase-admin', () => ({ supabaseAdmin: { from: (t: string) => db.client.from(t) } }))
+jest.mock('@/lib/supabase-admin', () => ({ supabaseAdmin: { from: (t: string) => db.client.from(t), rpc: (...args: [string, any]) => rpc(...args) } }))
+
+/** What apply_external_provider_edition does. The function itself is tested in __tests__/sql/external_providers_rls.sql. */
+const rpc = jest.fn(async (_name: string, a: any): Promise<{ data: number | null; error: { message: string } | null }> => {
+  const run = runs().find((r) => r.id === a.p_run_id)!
+  const known = stored().filter((r) => r.source === run.source && r.status === 'active').length
+  if (!a.p_rows.length || a.p_rows.length * 2 < known) return { data: null, error: { message: `Edition ${a.p_version} has only …` } }
+  for (const r of a.p_rows) {
+    const row = { ...r, source: run.source, source_url: a.p_source_url, source_version: a.p_version, checked_at: a.p_checked_at }
+    const old = stored().find((s) => s.registration_number === r.registration_number)
+    if (old) Object.assign(old, row)
+    else stored().push(row)
+  }
+  const gone = stored().filter((r) => r.status === 'active' && r.source_version !== a.p_version)
+  gone.forEach((r) => { r.status = 'unknown' })
+  Object.assign(run, { status: 'completed', source_version: a.p_version, imported: a.p_rows.length, skipped: a.p_skipped })
+  return { data: gone.length, error: null }
+})
 
 import { businessNameKey, isLegalEntity, registrationNumber } from '@/lib/external-providers/normalize'
 import { categoriesForSkd, skdCode } from '@/lib/external-providers/skd'
@@ -18,7 +35,7 @@ function source(version: string, records: RegistryRecord[]) {
 const stored = () => db.tables.external_providers
 const runs = () => db.tables.external_provider_sync_runs
 
-beforeEach(() => { db = fakeSupabase({ external_providers: [], external_provider_sync_runs: [] }) })
+beforeEach(() => { rpc.mockClear(); db = fakeSupabase({ external_providers: [], external_provider_sync_runs: [] }) })
 
 it('stores a traceable entry without any personal or contact field', async () => {
   expect(await syncExternalProviders(source('2026-12-01', [record(1)]))).toMatchObject({ status: 'completed', imported: 1, skipped: 0 })
@@ -75,6 +92,15 @@ it.each<[string, string, number]>([['empty', '2026-12-15', 0], ['truncated', '20
     await expect(syncExternalProviders(source(version, all.slice(0, size)))).rejects.toThrow('Edition')
     expect(stored().every((r) => r.status === 'active' && r.source_version === '2026-12-01')).toBe(true)
   })
+
+it('writes the whole edition in one call, and records a failed one', async () => {
+  await syncExternalProviders(source('1', Array.from({ length: 1200 }, (_, n) => record(n))))
+  expect(rpc).toHaveBeenCalledTimes(1)
+  expect(db.writes.every((w) => w.table === 'external_provider_sync_runs')).toBe(true)
+  rpc.mockResolvedValueOnce({ data: null, error: { message: 'check violation' } })
+  await expect(syncExternalProviders(source('2', [record(1)]))).rejects.toThrow('check violation')
+  expect(runs()[1]).toMatchObject({ status: 'failed', error: 'External providers: check violation' })
+})
 
 it('stops calling the source after three attempts a day', async () => {
   for (const v of ['1', '2', '3']) await syncExternalProviders(source(v, [record(1)]))

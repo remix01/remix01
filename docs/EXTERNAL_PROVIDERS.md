@@ -34,7 +34,7 @@ Pregledano in neuporabljeno:
 | Zasebnost | shranijo se samo naziv, oblika, SKD in kraj; brez naslova, davčne številke, oseb in kontaktov |
 | Brez pravic | brez povezave z `auth.users`, `profiles` ali `obrtnik_profiles`; statusa `verified` baza ne sprejme; tabeli bere samo strežnik |
 | Stroški in ponovitve | največ 3 zagoni na dan, do 3 poskusi na zagon; isti dan se datoteka ne prevzame znova |
-| Napake | zapis v `external_provider_sync_runs` in dnevniku; pokvarjena ali prepolovljena datoteka ne spremeni podatkov |
+| Napake | zapis v `external_provider_sync_runs` in dnevniku; celotna izdaja se zapiše v eni transakciji (`apply_external_provider_edition`), zato zavrnjena ali prekinjena izdaja ne spremeni ničesar |
 
 QStash in outbox nista potrebna: ob iskanju ne nastane opravilo, tedenski prevzem pa ščitita `withCronGuard` in enolični indeks.
 
@@ -44,9 +44,13 @@ QStash in outbox nista potrebna: ob iskanju ne nastane opravilo, tedenski prevze
 2. Uvedite `supabase/migrations_after_release/20261228120000_external_providers.sql`.
 3. Nastavite `EXTERNAL_PROVIDERS_SYNC_ENABLED=true`, sprožite opravilo in preverite `external_provider_sync_runs`.
    Glave datoteke CSV AJPES v navodilih ne objavi. Če se imena stolpcev razlikujejo od dokumenta
-   »Strukture podatkov«, se prevzem ustavi z `the file has no column …`; popravite `COLUMNS` v `ajpes.ts`.
+   »Strukture podatkov«, se prevzem ustavi z `the file has no column …; it has …`, ki navede dejanske stolpce; popravite `COLUMNS` v `ajpes.ts`.
 4. Preglejte vzorec zapisov, nato nastavite `EXTERNAL_PROVIDERS_ENABLED=true`.
 
-Izklop: `EXTERNAL_PROVIDERS_ENABLED=false` in nova objava.
+## Povrnitev
+
+1. `EXTERNAL_PROVIDERS_ENABLED=false` skrije skupino, `EXTERNAL_PROVIDERS_SYNC_ENABLED=false` ustavi prevzem. Oboje velja po novi objavi.
+2. Koda: `git revert <commit iz PR-ja>`. Od AI Concierge je neodvisna.
+3. Tabel in podatkov **ne brišite**. Brez kode jih nihče ne bere; v njih so tudi ugovori podjetij (`suppressed_at`).
 
 Ugovor podjetja: `UPDATE external_providers SET suppressed_at = now() WHERE registration_number = '…';` Prevzem tega ne razveljavi.

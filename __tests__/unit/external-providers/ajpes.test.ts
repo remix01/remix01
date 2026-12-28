@@ -55,9 +55,10 @@ it('repeats after a temporary failure', async () => {
 })
 
 it.each<[string, unknown, RegExp]>([
-  ['a refused key', { status: 4001, message: 'Neveljaven ključ', payload: null }, /4001/],
+  // The real answer repeats the key; it must not get into our records
+  ['a refused key', { status: 4032, message: 'Neveljaven API ključ: test-key', payload: null }, /status 4032$/],
   ['something other than a ZIP', { status: 2000, payload: 'YWJj' }, /ZIP/],
-  ['other columns', { status: 2000, payload: zip('A;B\n1;2') }, /no column MATICNA/],
+  ['other columns', { status: 2000, payload: zip('A;B\n1;2') }, /no column MATICNA.*it has A, B/],
 ])('stops at %s', async (_, body, message) => {
   fetchMock.mockResolvedValue(answer(body))
   await expect(read()).rejects.toThrow(message)

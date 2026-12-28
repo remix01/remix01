@@ -7,9 +7,6 @@ import { categoriesForSkd, skdCode } from './skd'
 
 const MAX_RUNS_PER_DAY = 3
 const STALE_RUN_MS = 60 * 60 * 1000
-const BATCH = 500
-/** A file with fewer than half of the entries we show is treated as broken, not as mass closures. */
-const MIN_SHARE_OF_KNOWN = 0.5
 
 /** One entry as the source publishes it. Only these fields may be taken over. */
 export interface RegistryRecord {
@@ -30,10 +27,12 @@ export interface RegistrySource {
   records(version: string): AsyncIterable<RegistryRecord> | Iterable<RegistryRecord>
 }
 
-type ProviderRow = Database['public']['Tables']['external_providers']['Insert']
+/** The database adds the source, the edition and the time, which are the same for every entry. */
+type ProviderRow = Omit<Database['public']['Tables']['external_providers']['Insert'],
+  'source' | 'source_url' | 'source_version' | 'checked_at' | 'suppressed_at' | 'id' | 'created_at'>
 
 /** Null for entries that must not be stored: natural persons, other trades, unknown places, units. */
-export function toProviderRow(record: RegistryRecord, source: RegistrySource, version: string, checkedAt: string): ProviderRow | null {
+export function toProviderRow(record: RegistryRecord): ProviderRow | null {
   const number = registrationNumber(record.registrationNumber)
   const code = skdCode(record.skdCode)
   const name = record.businessName.trim()
@@ -54,10 +53,6 @@ export function toProviderRow(record: RegistryRecord, source: RegistrySource, ve
     postal_code: postalCode,
     ...point,
     status: record.active ? 'active' : 'inactive',
-    source: source.id,
-    source_url: source.url,
-    source_version: version,
-    checked_at: checkedAt,
   }
 }
 
@@ -82,12 +77,12 @@ export async function syncExternalProviders(source: RegistrySource) {
   if (today.error) throw new Error(`Sync runs: ${today.error.message}`)
   if (today.data.length >= MAX_RUNS_PER_DAY) return { status: 'daily_limit' as const }
 
-  const claimed = await runs().insert({ source: source.id, started_at: now.toISOString() }).select('id').single()
+  const claimed = await runs().insert({ source: source.id, status: 'running', started_at: now.toISOString() }).select('id').single()
   if (claimed.error?.code === '23505') return { status: 'already_running' as const }
   if (claimed.error) throw new Error(`Sync runs: ${claimed.error.message}`)
 
   const finish = async (fields: Database['public']['Tables']['external_provider_sync_runs']['Update']) => {
-    const { error } = await runs().update({ ...fields, finished_at: new Date().toISOString() }).eq('id', claimed.data.id)
+    const { error } = await runs().update({ ...fields, finished_at: new Date().toISOString() }).eq('id', claimed.data.id).eq('status', 'running')
     if (error) throw new Error(`Sync runs: ${error.message}`)
   }
 
@@ -113,33 +108,20 @@ export async function syncExternalProviders(source: RegistrySource) {
     const rows = new Map<string, ProviderRow>()
     let skipped = 0
     for await (const record of source.records(version)) {
-      const row = toProviderRow(record, source, version, now.toISOString())
+      const row = toProviderRow(record)
       if (row) rows.set(row.registration_number, row)
       else skipped++
     }
 
-    const known = await supabaseAdmin.from('external_providers')
-      .select('id', { count: 'exact', head: true }).eq('source', source.id).eq('status', 'active')
-    if (known.error) throw new Error(`External providers: ${known.error.message}`)
-    if (rows.size === 0 || rows.size < (known.count ?? 0) * MIN_SHARE_OF_KNOWN) {
-      throw new Error(`Edition ${version} has only ${rows.size} usable entries, ${known.count ?? 0} are known`)
-    }
-
+    // One transaction in the database: either the whole edition is taken over or nothing changes
     const all = [...rows.values()]
-    for (let i = 0; i < all.length; i += BATCH) {
-      const { error } = await supabaseAdmin.from('external_providers')
-        .upsert(all.slice(i, i + BATCH), { onConflict: 'registration_number' })
-      if (error) throw new Error(`External providers: ${error.message}`)
-    }
+    const applied = await supabaseAdmin.rpc('apply_external_provider_edition', {
+      p_run_id: claimed.data.id, p_version: version, p_source_url: source.url,
+      p_checked_at: now.toISOString(), p_skipped: skipped, p_rows: all,
+    })
+    if (applied.error) throw new Error(`External providers: ${applied.error.message}`)
 
-    // No longer published, or no longer in one of our trades: do not show
-    const retired = await supabaseAdmin.from('external_providers')
-      .update({ status: 'unknown' }, { count: 'exact' })
-      .eq('source', source.id).eq('status', 'active').neq('source_version', version)
-    if (retired.error) throw new Error(`External providers: ${retired.error.message}`)
-
-    const counts = { imported: all.length, skipped, retired: retired.count ?? 0 }
-    await finish({ status: 'completed', source_version: version, ...counts })
+    const counts = { imported: all.length, skipped, retired: applied.data }
     return { status: 'completed' as const, version, ...counts }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

@@ -10,7 +10,6 @@ export function fakeSupabase(tables: Record<string, Row[]>, unique: Record<strin
     let payload: any
     let max = Infinity
     let first = 0
-    let key = 'id'
 
     const conflicts = () => {
       const column = unique[table]
@@ -25,15 +24,6 @@ export function fakeSupabase(tables: Record<string, Row[]>, unique: Record<strin
         rows.push(...added)
         writes.push({ table, op, payload })
         return added
-      }
-      if (op === 'upsert') {
-        for (const row of payload as Row[]) {
-          const known = rows.find((r) => r[key] === row[key])
-          if (known) Object.assign(known, row)
-          else rows.push({ ...row })
-        }
-        writes.push({ table, op, payload })
-        return payload
       }
       const hits = rows.filter((row) => filters.every((f) => f(row)))
       if (op === 'update') {
@@ -68,7 +58,6 @@ export function fakeSupabase(tables: Record<string, Row[]>, unique: Record<strin
       gte: (c: string, v: any) => (filters.push((r) => r[c] >= v), q),
       contains: (c: string, v: any[]) => (filters.push((r) => v.every((x) => r[c]?.includes(x))), q),
       range: (from: number, to: number) => ((first = from), (max = to + 1), q),
-      upsert: (p: any, o: { onConflict: string }) => ((op = 'upsert'), (payload = p), (key = o.onConflict), q),
       or: () => q,
       order: () => q,
       limit: (n: number) => ((max = n), q),
