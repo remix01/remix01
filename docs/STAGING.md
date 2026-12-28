@@ -1,7 +1,8 @@
 # Staging
 
-Status, 28 December 2026: prepared and tested on a local Supabase stack. No cloud resource exists yet;
-the Supabase project costs money and waits for the owner's approval.
+Status, 28 December 2026: prepared and tested on a local Supabase stack. The owner approved the Supabase
+project `liftgo-staging` (Micro, about $10 a month); it does not exist yet. Preview no longer gets the
+production keys, see "Isolation of Preview".
 
 ## How the environments connect
 
@@ -74,6 +75,20 @@ May stay unset, the feature is then off: `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRE
 `EXTERNAL_PROVIDERS_ENABLED`, `EXTERNAL_PROVIDERS_SYNC_ENABLED`, `CONCIERGE_*_ENABLED`, `LLM_POOL_ENABLED`.
 `AJPES_HVD_API_KEY` is needed only for the import test.
 
+## Isolation of Preview
+
+Until 28 December 2026 every Preview deployment used production data and live keys. These variables now have
+the target Production only. Their values were not changed.
+
+- Supabase: `SUPABASE_*`, `NEXT_PUBLIC_SUPABASE_*`, `POSTGRES_*` (16), `DIRECT_URL`
+- Stripe: `STRIPE_SECRET_KEY`, `STRIPE_RESTRICTED_KEY`, the three webhook secrets, the publishable key, the PRO payment link
+- Redis and QStash: `KV_*`, `REDIS_URL`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_RESET_TOKEN`, `QSTASH_*`
+- E-mail: `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `SENDGRID_API_KEY`
+
+A deployment keeps the variables it was built with. Preview deployments from before this change still hold the
+production keys until they are deleted or the keys are replaced. They are behind the Vercel login.
+Do not give a new integration or variable of production the target Preview again.
+
 ## Cost
 
 | | Per month |
@@ -100,8 +115,19 @@ Migrations ran from the beginning on Postgres 17: 61 of 61. The app ran against 
 | Stripe authorisation, capture, refund with test keys | NOT RUN, no test keys |
 | Redis lock, QStash, Google login, real e-mail redirect, Vercel staging | NOT RUN, no resources |
 
-`jest.config.escrow.cjs` with placeholder keys: 70 passed, 18 failed. Several of the failing tests need Stripe
-test keys; the causes of the others were not examined.
+`jest.config.escrow.cjs` with placeholder keys: 70 passed, 18 failed. No failure comes from a fault in the
+application:
+
+| Tests | Cause | Kind |
+|---|---|---|
+| 7 in `escrow.test.ts` | No server on port 3000. Against a running build they pass | environment |
+| 1 in `stripe.integration.test.ts` | Needs a real `sk_test_` key | environment |
+| 2 in `escrow.test.ts` (create, invalid amount) | Send no login; the API answers 401, as it should | outdated test |
+| 4 in `unit.test.ts` | Import `calculateFee`, which `lib/stripe` does not export; fees are in `lib/commission/calculator.ts` | outdated test |
+| 2 in `jobProcessorRouting.test.ts` | Expect no handler for `notify_dispute_resolved`; it has one | outdated test |
+| 1 each in `envQstashValidation`, `emailFlow` | Expect an older wording; the check still throws | outdated test |
+
+The tests that pass against a server prove little: several accept any status or skip on an error.
 
 ## Rollback
 
