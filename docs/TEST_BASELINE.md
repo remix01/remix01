@@ -5,7 +5,7 @@ Izmerjeno 2026-12-28 z `npx jest --json` na `main` (`99350fb`) in na veji AI Con
 | | Datoteke | Padle | Testi | Uspešni | Padli |
 |---|---|---|---|---|---|
 | `main` `99350fb` | 139 | 26 | 1262 | 1199 | 63 |
-| AI Concierge | 140 | 26 | 1280 | 1217 | 63 |
+| AI Concierge | 140 | 26 | 1281 | 1218 | 63 |
 
 ## Datoteke, ki se ne zaženejo
 

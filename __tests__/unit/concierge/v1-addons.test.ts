@@ -33,6 +33,7 @@ jest.mock('@/lib/ai/orchestrator', () => ({
   assertAgentAllowed: jest.fn(), AgentAccessError: class extends Error {}, QuotaExceededError: class extends Error {},
 }))
 
+import Anthropic from '@anthropic-ai/sdk'
 import { NextRequest } from 'next/server'
 import { GET as getEvidence } from '@/app/api/concierge/evidence/[requestId]/route'
 import { POST } from '@/app/api/v1/concierge/route'
@@ -121,7 +122,7 @@ describe('trace and evidence', () => {
 })
 
 describe('LLM pool', () => {
-  beforeEach(() => { signIn('u1'); create.mockRejectedValue(new Error('down')) })
+  beforeEach(() => { signIn('u1'); create.mockRejectedValue(new Anthropic.InternalServerError(529, undefined, 'overloaded', new Headers())) })
 
   it('is not used while the flag is off', async () => {
     expect((await ask()).data.reply).toBe(FALLBACK_REPLY.sl)
@@ -145,6 +146,15 @@ describe('LLM pool', () => {
     expect(data.reply).toContain('Zaprite ventil.')
     expect(chat.mock.calls.map(([, options]) => options.provider)).toEqual(['openai', 'gemini'])
     expect(usage).toEqual([expect.objectContaining({ model_used: 'other-model', tokens_input: 12, cost_usd: 0.012 })])
+  })
+
+  it('counts a question once, also when Claude gave a useless answer first', async () => {
+    process.env.LLM_POOL_ENABLED = 'true'
+    create.mockResolvedValue({ content: [{ type: 'text', text: 'Živjo' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 } })
+    expect((await ask()).data.reply).toContain('Zaprite ventil.')
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(usage).toEqual([expect.objectContaining({ model_used: 'other-model', tokens_input: 27, tokens_output: 23 })])
+    expect(usage[0].cost_usd).toBeCloseTo(0.01024)
   })
 
   it('stops when Claude and the pool together reach the cost limit of the question', async () => {

@@ -84,7 +84,7 @@ const slotsHash = (slots: ConciergeSlots) =>
   createHash('sha256').update(JSON.stringify(Object.entries(slots).sort())).digest('hex').slice(0, 16)
 
 /** Counts towards the daily quota, which is read from this table. */
-async function logUsage(userId: string, tokensIn: number, tokensOut: number, costUsd: number, durationMs: number, model: string = CLAUDE_SONNET) {
+async function logUsage(userId: string, tokensIn: number, tokensOut: number, costUsd: number, durationMs: number, model: string) {
   const { error } = await supabaseAdmin.from('ai_usage_logs').insert({
     user_id: userId,
     agent_type: mapLegacyAgentType(QUOTA_AGENT),
@@ -270,9 +270,6 @@ export async function POST(req: NextRequest) {
         if (!user) await settleGuestBudget(requestId, costUsd)
       }
     }
-    if (user && usage.tokens_in > 0) {
-      await logUsage(user.id, usage.tokens_in, usage.tokens_out, costUsd, Date.now() - startedAt)
-    }
 
     if (!answer && user && usePool) {
       const poolStartedAt = Date.now()
@@ -283,13 +280,14 @@ export async function POST(req: NextRequest) {
         exclude: claudeReady ? ['anthropic'] : [],
       })
       answer = data
-      servedBy = pooledModel ?? servedBy
+      servedBy = pooledModel ?? (claudeReady ? servedBy : 'pool')
       usage.tokens_in += spent.inputTokens
       usage.tokens_out += spent.outputTokens
       usage.cost_usd += spent.costUsd
-      if (spent.inputTokens > 0) {
-        await logUsage(user.id, spent.inputTokens, spent.outputTokens, spent.costUsd, Date.now() - poolStartedAt, pooledModel ?? 'pool')
-      }
+    }
+    // One row per question, whoever answered: the daily quota counts rows.
+    if (user && usage.tokens_in > 0) {
+      await logUsage(user.id, usage.tokens_in, usage.tokens_out, usage.cost_usd, Date.now() - startedAt, servedBy)
     }
 
     if (!answer) return fallback()
