@@ -25,6 +25,7 @@ ohlapnejše pravice od sedanjih.
 | `migrations/20261227180000_restrict_inquiry_columns` | ob objavi v `main` | Uporabniške seje berejo samo naštete stolpce `povprasevanja` (`lib/dal/inquiry-columns.ts`). Prejšnja različica bere `select('*')` in bi prenehala delovati. |
 | `migrations/20261227210000_inquiry_privacy_policy` | ob objavi v `main` | Stolpci `povprasevanja.privacy_policy_*`: čas in različica politike zasebnosti ob oddaji gosta. Dokler ni uvedena, oddaja brez računa ne deluje. |
 | `migrations/20261227220000_inquiry_retention_dates` | ob objavi v `main` | `povprasevanja.cancelled_at` (čas preklica), `email_logs.inquiry_id` (zapis o e-pošti se izbriše s povpraševanjem) in popravek tedenskega brisanja prebranih obvestil. Povpraševanj ne briše. Dokler ni uvedena, se zapisi o poslani e-pošti ne shranijo. |
+| `migrations/20261228080000_inquiry_retention` | ob objavi v `main` | Funkciji za dnevno opravilo `data-retention`: `run_inquiry_retention` (roki iz politike zasebnosti) in `unused_inquiry_files`. Sama uvedba ne briše ničesar; opravilo briše šele z `RETENTION_DELETE_ENABLED=true`. |
 | `migrations_after_release/20261225100000_exploration_events` | pred vklopom `CONCIERGE_TRACE_ENABLED` | Tabela za sled AI Concierge. |
 | `migrations_after_release/20261225100100_povprasevanja_approval_state` | pred vklopom `CONCIERGE_APPROVAL_ENABLED` (samo demo) | Stolpec `povprasevanja.approval_state`. |
 
