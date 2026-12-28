@@ -1,0 +1,133 @@
+# Staging
+
+Status, 28 December 2026: prepared and tested on a local Supabase stack. No cloud resource exists yet;
+the Supabase project costs money and waits for the owner's approval.
+
+## How the environments connect
+
+```
+branch main ──────► Vercel Production ──► Supabase production
+                                      ├─► Stripe live
+                                      ├─► Redis/QStash production
+                                      └─► Resend: real recipients
+
+branch staging ───► Vercel "staging" ───► Supabase liftgo-staging (made-up data)
+                                      ├─► Stripe test mode
+                                      ├─► Redis/QStash staging
+                                      └─► Resend: test recipients only
+```
+
+No arrow may lead from staging to a production resource.
+
+## Setting it up, in this order
+
+1. Supabase: create the project `liftgo-staging` in the organisation of production, region eu-central-2,
+   Postgres 17. Do not connect it to GitHub: the integration would run the original migrations.
+2. Build the database (below).
+3. Supabase Auth: site URL and redirect URLs of staging only; Google login needs its own OAuth client or stays off.
+4. Create a separate Redis database and separate QStash keys.
+5. Stripe test mode: webhook endpoint `<staging>/api/webhooks/stripe`.
+6. Vercel: create the custom environment `staging` for the branch `staging` and enter the variables below.
+7. Only now create the branch `staging`. Vercel builds a new branch at once, and before step 6 it would
+   use the variables of Preview.
+
+Vercel runs cron jobs only in production. On staging, call `/api/cron/...` by hand with `CRON_SECRET`.
+
+### Database
+
+```bash
+node scripts/staging/prepare-migrations.mjs /tmp/staging/supabase/migrations
+# in /tmp/staging, linked to the STAGING project:
+supabase db push
+psql "$STAGING_DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/staging/finish.sql
+node scripts/staging/seed.mjs
+```
+
+The migrations are production history and are not edited. They do not run as they are on a new project,
+so the script changes a copy:
+
+| Problem in a new project | In the copy |
+|---|---|
+| `permission denied for schema realtime`: our function `liftgo_is_participant` may no longer be created there | The function is in the schema `private` |
+| `role "reporting" does not exist`: made by hand in production | Role without login is created |
+| Welcome e-mail triggers call the address of the production project | Address is `staging.invalid` |
+
+`finish.sql` adds what production has outside the migrations: closed rights on two functions, the bucket
+`agent-uploads` and five database jobs. `stripe-sync-worker` is left out, it calls an external service.
+Compared with production afterwards: 92 tables, 1179 columns, 223 RLS policies, 40 triggers, all table
+grants and the rights of all 81 functions are the same. Not the same: `pg_graphql` instead of `wrappers`.
+
+## Variables
+
+Must have their own value on staging:
+
+- Supabase: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `POSTGRES_*`, `DATABASE_URL`
+- Stripe: `STRIPE_SECRET_KEY` (`sk_test_`), `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (`pk_test_`), `STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET`
+- Redis: `KV_REST_API_URL`, `KV_REST_API_TOKEN`; if set, also `KV_URL`, `REDIS_URL`, `UPSTASH_REDIS_REST_*`
+- QStash: `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY`
+- Application: `CRON_SECRET`, `NEXT_PUBLIC_APP_URL`, `APP_ENV=staging`. The last two together let the forms of
+  staging through the CSRF check (`lib/csrf`). Never set `APP_ENV=staging` in production.
+
+Without **both** of these, staging sends to real addresses: `EMAIL_ALLOWED_RECIPIENTS`, `EMAIL_DEV_REDIRECT_TO`.
+
+May stay unset, the feature is then off: `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `TWILIO_*`, `VAPID_*`, AI keys,
+`EXTERNAL_PROVIDERS_ENABLED`, `EXTERNAL_PROVIDERS_SYNC_ENABLED`, `CONCIERGE_*_ENABLED`, `LLM_POOL_ENABLED`.
+`AJPES_HVD_API_KEY` is needed only for the import test.
+
+## Cost
+
+| | Per month |
+|---|---|
+| Supabase, one more project on the existing Pro plan, Micro | about $10 |
+| Stripe test mode | $0 |
+| Redis, QStash, Vercel custom environment | not verified; confirm in the dashboards |
+
+## Results, local stack
+
+Migrations ran from the beginning on Postgres 17: 61 of 61. The app ran against the stack, outgoing calls blocked.
+
+| Test | Result |
+|---|---|
+| Smart Discovery off: pages, API and cron job unchanged | PASS |
+| Migration `external_providers`; anon and signed-in users refused, `service_role` allowed | PASS |
+| Real AJPES import: 4739 companies in 47 s, 4329 active, 410 inactive, no duplicate | PASS |
+| Same day again: nothing changes; two at once: one runs; at most 3 a day | PASS |
+| AJPES down, 503, refused key, broken file: known entries stay, nothing half stored | PASS |
+| File with too few companies: whole edition refused | PASS |
+| 0, 1, 2 partners: separate group shown; 3 and 4: not shown (0, 1, 2 and 4 in the browser, desktop and mobile) | PASS |
+| Inquiry matches the same craftsmen with the same scores, flags off and on | PASS |
+| Webhook: wrong signature refused, second and parallel deliveries processed once | PASS |
+| Stripe authorisation, capture, refund with test keys | NOT RUN, no test keys |
+| Redis lock, QStash, Google login, real e-mail redirect, Vercel staging | NOT RUN, no resources |
+
+`jest.config.escrow.cjs` with placeholder keys: 70 passed, 18 failed. Several of the failing tests need Stripe
+test keys; the causes of the others were not examined.
+
+## Rollback
+
+- Application: promote the previous deployment in Vercel.
+- Smart Discovery: set both `EXTERNAL_PROVIDERS_*` flags to `false` and redeploy. Tables and data stay.
+- Staging: remove the Vercel environment, then pause the Supabase project. Production is not touched.
+- Rules of `main`: restore the values in the BEFORE column.
+
+## Rules of `main`
+
+AFTER is a proposal and is not applied.
+
+| Rule | BEFORE | AFTER |
+|---|---|---|
+| Pull request required | yes | yes |
+| Approvals | 2 | 0, one maintainer |
+| Code owner review | yes, no CODEOWNERS file exists | no |
+| Approval of the last push by someone else | yes | no |
+| Extra approval for unattributed changes | yes | no |
+| Conversations resolved | yes | yes |
+| Up-to-date branch; Vercel Preview and CodeQL checks | yes | yes |
+| Code scanning, Copilot review | yes | yes |
+| Force push blocked, signed commits | yes | yes |
+| Deployment required before merge | Production | none; Staging once it is proven |
+| Bypass | deploy keys, 3 roles, 9 apps, always | administrators, pull requests only |
+
+## Smart Discovery in production: NO-GO for now
+
+GO needs: the staging above, this E2E repeated there, the migration in production, and the owner's approval.

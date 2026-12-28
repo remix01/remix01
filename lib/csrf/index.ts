@@ -6,6 +6,10 @@ const ALLOWED_ORIGINS = new Set(
     ? ['https://liftgo.net', 'https://www.liftgo.net']
     : ['http://localhost:3000', 'http://127.0.0.1:3000', 'https://liftgo.net']
 )
+// Staging is a production build too. Its variable must never be set in production.
+if (process.env.APP_ENV === 'staging' && process.env.NEXT_PUBLIC_APP_URL) {
+  ALLOWED_ORIGINS.add(new URL(process.env.NEXT_PUBLIC_APP_URL).origin)
+}
 
 // Routes with their own request signing — skip CSRF for these
 const CSRF_EXEMPT_PREFIXES = [
