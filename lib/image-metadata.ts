@@ -69,9 +69,16 @@ function cleanJpeg(bytes: Uint8Array) {
     }
     const isApp = marker >= 0xe0 && marker <= 0xef
     const isNeeded =
-      marker === 0xe0 || marker === 0xee || // JFIF and Adobe: how to read the colours
+      marker === 0xee || // Adobe: how to read the colours
       (marker === 0xe2 && ascii(bytes, at + 4, at + 15) === 'ICC_PROFILE')
-    if (marker !== 0xfe && (!isApp || isNeeded)) kept.push(bytes.subarray(at, end))
+    if (marker === 0xe0 && length >= 16 && ascii(bytes, at + 4, at + 9) === 'JFIF\0') {
+      const header = bytes.slice(at, at + 18)
+      header.set([0, 16], 2) // without the thumbnail that may follow
+      header.set([0, 0], 16)
+      kept.push(header)
+    } else if (marker !== 0xfe && (!isApp || isNeeded)) {
+      kept.push(bytes.subarray(at, end))
+    }
     at = end
   }
   if (orientation !== 1) {
@@ -81,14 +88,20 @@ function cleanJpeg(bytes: Uint8Array) {
   return join([bytes.subarray(0, 2), ...kept])
 }
 
-const PNG_HIDDEN = new Set(['eXIf', 'tEXt', 'zTXt', 'iTXt', 'tIME'])
+// Only what is needed to show the picture. Any other block, also an unknown one, is dropped.
+const PNG_KEPT = new Set([
+  'IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'bKGD', 'pHYs', // picture
+  'gAMA', 'cHRM', 'sRGB', 'iCCP', 'cICP', 'mDCV', 'cLLI', 'sBIT', // colours
+  'acTL', 'fcTL', 'fdAT', // animation
+])
+const WEBP_KEPT = new Set(['VP8 ', 'VP8L', 'ALPH', 'ANIM', 'ANMF', 'ICCP'])
 
 function cleanPng(bytes: Uint8Array) {
   const kept = [bytes.subarray(0, 8)]
   for (let at = 8; at + 12 <= bytes.length; ) {
     const end = at + 12 + view(bytes).getUint32(at)
     const type = ascii(bytes, at + 4, at + 8)
-    if (!PNG_HIDDEN.has(type)) kept.push(bytes.subarray(at, end))
+    if (PNG_KEPT.has(type)) kept.push(bytes.subarray(at, end))
     if (type === 'IEND') break
     at = end
   }
@@ -109,7 +122,7 @@ function cleanWebp(bytes: Uint8Array) {
       const header = bytes.slice(at, end)
       header[8] &= ~0x04 // says that XMP follows
       kept.push(header)
-    } else if (type !== 'XMP ') {
+    } else if (WEBP_KEPT.has(type)) {
       kept.push(bytes.subarray(at, end))
     }
     at = end

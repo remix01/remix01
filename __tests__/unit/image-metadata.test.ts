@@ -54,6 +54,36 @@ it('drops a second picture that a phone adds after the first one', async () => {
   expect(result.equals(await clean(original))).toBe(true)
 })
 
+it('drops the thumbnail and its extension from the JFIF header', async () => {
+  const picture = await sharp(await photo('jpeg')).jpeg().toBuffer()
+  const plainHeader = Buffer.concat([Buffer.from([0xff, 0xe0, 0, 16]), Buffer.from('JFIF\0'), Buffer.from([1, 1, 0, 0, 1, 0, 1, 0, 0])])
+  const withHeaders = (...headers: Buffer[]) => Buffer.concat([picture.subarray(0, 2), ...headers, picture.subarray(2)])
+  const thumbnail = Buffer.from('SecretPhoto!')
+  const jfif = Buffer.concat([plainHeader, thumbnail])
+  jfif.writeUInt16BE(16 + thumbnail.length, 2)
+  jfif.set([2, 2], 16)
+  const jfxx = Buffer.concat([Buffer.from([0xff, 0xe0, 0, 20]), Buffer.from('JFXX\0\x10'), thumbnail])
+  const result = await clean(withHeaders(jfif, jfxx))
+
+  expect(result.includes('SecretPhoto')).toBe(false)
+  expect(result.equals(withHeaders(plainHeader))).toBe(true)
+})
+
+it.each([
+  ['png', 'caBX', 33], // after IHDR
+  ['webp', 'C2PA', 12],
+] as const)('drops a content-credentials block from %s', async (format, type, at) => {
+  const original = await photo(format)
+  const size = Buffer.alloc(4)
+  if (format === 'png') size.writeUInt32BE(10)
+  else size.writeUInt32LE(10)
+  const data = Buffer.from('SecretEdit')
+  const block = format === 'png' ? [size, Buffer.from(type), data, Buffer.alloc(4)] : [Buffer.from(type), size, data]
+  const result = await clean(Buffer.concat([original.subarray(0, at), ...block, original.subarray(at)]), `image/${format}`)
+  expect(result.includes(type)).toBe(false)
+  expect(result.equals(await clean(original))).toBe(true)
+})
+
 it('goes by the content when the declared type is wrong', async () => {
   expect((await clean(await photo('jpeg'), 'image/png')).includes('SecretPhone')).toBe(false)
 })
