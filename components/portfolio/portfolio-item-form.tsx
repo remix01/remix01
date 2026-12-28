@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, type ChangeEvent } from 'react'
+import { useEffect, useState, type ChangeEvent } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { X, Upload, ArrowUp, ArrowDown, AlertCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { projectCategoryOptions } from '@/lib/portfolio-categories'
 import { deleteProfileImages, PROFILE_IMAGE_ACCEPT, uploadProfileImage } from '@/lib/profile-images'
 
 interface PortfolioItem {
@@ -47,7 +48,20 @@ export function PortfolioItemForm({
   const [uploadProgress, setUploadProgress] = useState(0)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [categories, setCategories] = useState<string[]>([])
   const supabase = createClient()
+
+  useEffect(() => {
+    createClient()
+      .from('categories')
+      .select('name')
+      .eq('is_active', true)
+      .order('name')
+      .then(({ data, error }) => {
+        if (error) console.error('[portfolio] Categories failed to load:', error.message)
+        else setCategories(data.map(({ name }) => name))
+      })
+  }, [])
 
   const canFeature = isFeatured || featuredCount < 3
 
@@ -94,7 +108,7 @@ export function PortfolioItemForm({
           .update({
             title,
             description,
-            category,
+            category: category || null,
             completed_at: completedAt || null,
             duration_days: durationDays ? parseInt(durationDays) : null,
             price_approx: priceApprox ? parseFloat(priceApprox) : null,
@@ -112,7 +126,7 @@ export function PortfolioItemForm({
           obrtnik_id: obrtnikId,
           title,
           description,
-          category,
+          category: category || null,
           completed_at: completedAt || null,
           duration_days: durationDays ? parseInt(durationDays) : null,
           price_approx: priceApprox ? parseFloat(priceApprox) : null,
@@ -195,10 +209,9 @@ export function PortfolioItemForm({
               className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
             >
               <option value="">Izberite...</option>
-              <option value="hydraulics">Hidravlika</option>
-              <option value="plumbing">Vodovodna dela</option>
-              <option value="electrical">Elektrika</option>
-              <option value="carpentry">Tesarstvo</option>
+              {projectCategoryOptions(categories, category).map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
             </select>
           </div>
 
@@ -223,7 +236,7 @@ export function PortfolioItemForm({
               type="date"
               value={completedAt}
               onChange={(e: ChangeEvent<HTMLInputElement>) => setCompletedAt(e.target.value)}
-              className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
+              className="block min-h-[42px] w-full min-w-0 max-w-full appearance-none bg-transparent px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent"
             />
           </div>
 

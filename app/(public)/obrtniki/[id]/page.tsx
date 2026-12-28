@@ -1,3 +1,4 @@
+import { PictureCount, ProjectGallery, type GalleryProject } from '@/components/portfolio/project-gallery'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
@@ -41,7 +42,7 @@ async function getPortfolioItems(obrtnikId: string) {
     const supabase = createClient()
     const { data } = await supabase
       .from('portfolio_items')
-      .select('id, title, image_urls, created_at')
+      .select('id, title, description, category, completed_at, location_city, image_urls')
       .eq('obrtnik_id', obrtnikId)
       .order('created_at', { ascending: false })
       .limit(6)
@@ -264,8 +265,12 @@ export default async function ObrtnikProfilePage(props: Props) {
             <div className="max-w-4xl mx-auto px-4">
               <h2 className="text-2xl font-bold mb-6">Portfolio</h2>
               <div className="grid md:grid-cols-3 gap-4">
-                {portfolioItems.map((item: { id: string; title: string; image_urls: string[] | null; created_at: string | null }) => (
-                  <div key={item.id} className="rounded-lg overflow-hidden bg-slate-100 aspect-square flex items-center justify-center">
+                {portfolioItems.map((item: GalleryProject & { id: string }) => (
+                  <ProjectGallery
+                    key={item.id}
+                    project={item}
+                    className="relative rounded-lg overflow-hidden bg-slate-100 aspect-square flex items-center justify-center"
+                  >
                     {item.image_urls?.[0] ? (
                       <img
                         src={item.image_urls[0]}
@@ -275,7 +280,8 @@ export default async function ObrtnikProfilePage(props: Props) {
                     ) : (
                       <Briefcase className="w-12 h-12 text-slate-400" />
                     )}
-                  </div>
+                    <PictureCount project={item} />
+                  </ProjectGallery>
                 ))}
               </div>
             </div>
