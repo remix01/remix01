@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { AlertCircle, CheckCircle } from 'lucide-react'
 import Link from 'next/link'
 import { AvatarUpload } from '@/components/partner/avatar-upload'
+import { Certificates } from '@/components/partner/certificates'
 import { CRAFTSMAN_PUBLIC_COLUMNS } from '@/lib/dal/craftsman-columns'
 
 type PartnerProfile = {
@@ -339,6 +340,18 @@ export default function AccountPage() {
                 <Button asChild variant="outline">
                   <Link href="/obrtnik/portfolio">Uredi portfelj</Link>
                 </Button>
+              </CardContent>
+            </Card>
+          )}
+
+          {partner && (
+            <Card className="mb-8">
+              <CardHeader>
+                <CardTitle>Certifikati</CardTitle>
+                <CardDescription>Certifikati, licence in druga dokazila o usposobljenosti</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Certificates userId={partner.id} />
               </CardContent>
             </Card>
           )}
