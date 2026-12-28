@@ -30,16 +30,14 @@ Za popoln izklop nastavi na `false` prve tri. Koda teh faz ostane, vendar ne zap
 
 ## Revert kode
 
-Prvotna koda je v `8f1c402`, povezava z `/api/v1/concierge` pa v `32c7154`. Kasnejše spremembe gradijo na prvem, zato povrni samo drugega. Dokumentacija je bila pozneje dopolnjena, zato jo pri tem ohrani:
+Prvotna koda je v `8f1c402`; kasnejše spremembe gradijo nanjo, zato je ne povrni. Povezavo z `/api/v1/concierge` prinese en PR, ki je neodvisen od zunanjih izvajalcev. Po združitvi s squash zadošča:
 
 ```bash
-git revert --no-commit 32c7154
-git checkout HEAD -- AUDIT_NOTES.md ENV_FLAGS.md ROLLBACK.md
-git rm -f --ignore-unmatch __tests__/unit/concierge/v1-addons.test.ts
-git commit -m "Revert v1 concierge wiring"
+git log --oneline -- lib/concierge/structured-pool.ts   # commit tega PR-ja
+git revert <commit>
 ```
 
-Nato v `ENV_FLAGS.md` in `AUDIT_NOTES.md` popravi opis stanja na v1. Če se je veja združila s squash, `32c7154` v `main` ne obstaja; uporabi commit iz `git log --oneline -- lib/concierge/structured-pool.ts`, ki pa lahko vsebuje tudi druge spremembe z veje.
+Preizkušeno 2026-12-28 v lokalni kopiji: povrnitev tega ali drugega PR-ja, v obeh vrstnih redih, druge kode ne spremeni.
 
 ## Migraciji
 
@@ -48,11 +46,4 @@ V `supabase/migrations_after_release/`, v produkciji nista aplicirani (preverjen
 - `20261225100000_exploration_events.sql`: pogoj za sled in dokazila
 - `20261225100100_povprasevanja_approval_state.sql`: pogoj za odobritev
 
-Dokler nista aplicirani, v bazi ni česa povrniti.
-
-Baza (neobvezno, izbriše podatke; šele ko sta flaga za trace in odobritev izklopljena):
-
-```sql
-DROP TABLE IF EXISTS public.exploration_events;
-ALTER TABLE public.povprasevanja DROP COLUMN IF EXISTS approval_state;
-```
+Ob povrnitvi **ne briši** tabele `exploration_events`, stolpca `approval_state` ali podatkov v njiju. Obstoječa koda ju brez vklopljenih flagov ne uporablja.

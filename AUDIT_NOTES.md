@@ -18,16 +18,17 @@ Zgornja tabela je nastala za `/api/ai/concierge`. Widget od #831 privzeto kliče
 
 | Faza | Povezano z v1 | TESTED | VERIFIED |
 |---|---|---|---|
-| 1 Trace | da | enote; prava baza: NOT RUN | NE |
+| 1 Trace | da | enote; lokalno od začetka do konca | NE |
 | 2 Načrtovalec + delavci | **ne, namenoma** | – | NE |
-| 3 Dokazila | da | enote; prava baza: NOT RUN | NE |
+| 3 Dokazila | da | enote; lokalno od začetka do konca | NE |
 | 4 Odobritev | ni odvisna od poti Concierge; še vedno DEMO ONLY | enote | NE |
 | 5 LLM pool | da, samo prijavljeni | enote z mock ponudniki; pravi: NOT RUN | NE |
 
 - **Načrtovalec:** v1 že v enem klicu izlušči kategorijo, kraj in nujnost ter mojstre poišče v bazi. Drugi klic LLM bi podvojil strošek in čas. Na v1 manjka le delitev opisa na več strok hkrati.
 - **Dokazila:** `match_found` opisuje mojstre na kartici v istem vrstnem redu (kraj, nato ocena). `score` je informativen in vrstnega reda ne določa. `requestId` je že v `meta.request_id`, zato `CONCIERGE_TRACE_RESPONSE_ENABLED` tu ni potreben.
-- **Pool:** gostje so izključeni, ker je njihov skupni proračun rezerviran po ceni znanega modela.
-- **Zagnano:** 149 testov (`concierge`, `llm`) uspešnih; celoten jest: 26 datotek in 63 testov pade, po imenih enako kot na `32c7154~1` (seznam v `docs/TEST_BASELINE.md`); typecheck in `next build` uspešna. Smoke testa proti lokalni gradnji z izklopljenimi flagi: neznan ID vrne 404; z znanim ID: NOT RUN.
+- **Pool:** gostje so izključeni, ker je njihov skupni proračun rezerviran po ceni znanega modela. Za prijavljene se ob neveljavnem JSON vpraša naslednji ponudnik; Claude se ne vpraša drugič. Ponudnik, ki bi lahko presegel preostanek meje, se preskoči, prekinjen klic pa se šteje po najvišji možni ceni.
+- **Zagnano:** 155 testov (`concierge`, `llm`) uspešnih; celoten jest po imenih brez novih padcev glede na `main` `99350fb` (`docs/TEST_BASELINE.md`); typecheck in `next build` uspešna.
+- **Lokalno od začetka do konca:** gradnja aplikacije, Postgres 16 z obstoječo migracijo, PostgREST; nadomestna sta prijavni strežnik in model. Lastnik dobi sled in dokazila (200), drug uporabnik in gost ne (404). Sled gosta vidi vsak, ki pozna njen naključni ID. Oba smoke testa z znanim ID uspešna. Z izklopljenimi flagi odgovori delujejo, endpointa vrneta 404 in ne nastane noben zapis. Produkcijska baza in pravi ponudniki: NOT RUN.
 - **Migraciji** sta v `supabase/migrations_after_release/`, ker se vse iz `supabase/migrations/` ob združitvi v `main` samodejno izvede na produkciji. V produkciji nista aplicirani (preverjeno 2026-12-28).
 
 ## Kaj je bilo zagnano

@@ -276,15 +276,19 @@ export async function POST(req: NextRequest) {
 
     if (!answer && user && usePool) {
       const poolStartedAt = Date.now()
-      const pooled = await generateStructuredFromPool(request, POOL_DEADLINE_MS - (poolStartedAt - startedAt))
-      if (pooled) {
-        const { inputTokens, outputTokens } = pooled.usage
-        answer = pooled.data
-        servedBy = pooled.model
-        usage.tokens_in += inputTokens
-        usage.tokens_out += outputTokens
-        usage.cost_usd += pooled.costUsd
-        await logUsage(user.id, inputTokens, outputTokens, pooled.costUsd, Date.now() - poolStartedAt, pooled.model)
+      // Together with Claude the question never costs more or takes longer than these two limits.
+      const { data, model: pooledModel, spent } = await generateStructuredFromPool(request, {
+        budgetMs: POOL_DEADLINE_MS - (poolStartedAt - startedAt),
+        maxCostUsd: maxCostUsd - (claudeReady ? costUsd : 0),
+        exclude: claudeReady ? ['anthropic'] : [],
+      })
+      answer = data
+      servedBy = pooledModel ?? servedBy
+      usage.tokens_in += spent.inputTokens
+      usage.tokens_out += spent.outputTokens
+      usage.cost_usd += spent.costUsd
+      if (spent.inputTokens > 0) {
+        await logUsage(user.id, spent.inputTokens, spent.outputTokens, spent.costUsd, Date.now() - poolStartedAt, pooledModel ?? 'pool')
       }
     }
 

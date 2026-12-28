@@ -1,15 +1,33 @@
 # Izhodišče padlih testov
 
-Izmerjeno 2026-12-28 z `npx jest --json` na `32c7154~1` in na `32c7154` (z zaostrenim testom sledi). Seznama padlih datotek in testov sta **enaka po imenih**.
+Izmerjeno 2026-12-28 z `npx jest --json` na `main` (`99350fb`) in na veji AI Concierge. Seznama padlih datotek in testov sta **enaka po imenih**.
 
 | | Datoteke | Padle | Testi | Uspešni | Padli |
 |---|---|---|---|---|---|
-| `32c7154~1` | 141 | 26 | 1298 | 1235 | 63 |
-| `32c7154` | 142 | 26 | 1310 | 1247 | 63 |
+| `main` `99350fb` | 139 | 26 | 1262 | 1199 | 63 |
+| AI Concierge | 140 | 26 | 1280 | 1217 | 63 |
 
-Razlika je 1 nova datoteka z 12 uspešnimi testi. Primerjava pokaže, da ni novih padcev; ne pove, zakaj obstoječi testi padajo. V datotekah z oznako »se ne zažene« se testi sploh ne izvedejo, zato morebitne regresije v njih ne bi zaznali.
+## Datoteke, ki se ne zaženejo
 
-## Seznam
+Teh 10 datotek ne izvede nobenega testa, zato regresije v njih primerjava ne bi zaznala.
+
+Manjka `.env.test`, zato `process.exit(1)`:
+
+- `__tests__/escrow/escrow.test.ts`
+- `__tests__/escrow/state.test.ts`
+- `__tests__/escrow/stripe.integration.test.ts`
+- `__tests__/escrow/unit.test.ts`
+- `__tests__/escrow/webhookIdempotency.test.ts`
+
+Jest ne prebere paketa `uuid` (`Unexpected token 'export'`):
+
+- `__tests__/integration/escrowFlow.test.ts`
+- `__tests__/performance/agentLatency.test.ts`
+- `__tests__/security/attackVectors.test.ts`
+- `__tests__/security/raceConditions.test.ts`
+- `__tests__/security/roleEscalation.test.ts`
+
+## Padli testi
 
 - `__tests__/contract/agent-access-policy.contract.test.js`: 1
   - Tier matrix remains unchanged (free/basic/pro equivalent -> start/pro/elite) preserves configured limits and does not mutate billing/tiers in this change
@@ -36,15 +54,9 @@ Razlika je 1 nova datoteka z 12 uspešnimi testi. Primerjava pokaže, da ni novi
   - email job routing and queue fail-fast throws in production when qstash is missing
 - `__tests__/escrow/envQstashValidation.test.ts`: 1
   - QStash production env validation throws in production when required QStash env vars are missing
-- `__tests__/escrow/escrow.test.ts`: se ne zažene
 - `__tests__/escrow/jobProcessorRouting.test.ts`: 2
   - processJob active routing covers all actively enqueued job types without unknown-job fallthrough
   - processJob active routing fails fast for notify_dispute_resolved until worker exists
-- `__tests__/escrow/state.test.ts`: se ne zažene
-- `__tests__/escrow/stripe.integration.test.ts`: se ne zažene
-- `__tests__/escrow/unit.test.ts`: se ne zažene
-- `__tests__/escrow/webhookIdempotency.test.ts`: se ne zažene
-- `__tests__/integration/escrowFlow.test.ts`: se ne zažene
 - `__tests__/marketplace/coreFlow.test.ts`: 7
   - Core Marketplace Flow Step 1 — Anonymous user submits povpraševanje POST /api/povprasevanje/public → 200 with an id
   - Core Marketplace Flow Step 1 — Anonymous user submits povpraševanje inserts into povprasevanja with correct schema (mock path)
@@ -53,13 +65,9 @@ Razlika je 1 nova datoteka z 12 uspešnimi testi. Primerjava pokaže, da ni novi
   - Core Marketplace Flow Step 1 — Anonymous user submits povpraševanje rejects missing required fields
   - Core Marketplace Flow Step 4 — Obrtnik submits ponudba rejects ponudba where obrtnik_id does not match authenticated user (403)
   - Core Marketplace Flow Step 5 — Naročnik receives notification returns { success: true } when insert succeeds
-- `__tests__/performance/agentLatency.test.ts`: se ne zažene
 - `__tests__/performance/dbQueryPerformance.test.ts`: 2
   - DB Query Performance agent_logs query by user_id uses index
   - DB Query Performance ownership check query uses primary key lookup
-- `__tests__/security/attackVectors.test.ts`: se ne zažene
-- `__tests__/security/raceConditions.test.ts`: se ne zažene
-- `__tests__/security/roleEscalation.test.ts`: se ne zažene
 - `__tests__/unit/state-machine/onboarding-state-machine.test.ts`: 2
   - transitionOnboardingState handles backfilled user with legacy "blocked" state transitioning to active
   - transitionOnboardingState handles backfilled user with legacy "completed" state

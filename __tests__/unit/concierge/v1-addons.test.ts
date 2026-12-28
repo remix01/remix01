@@ -25,10 +25,10 @@ jest.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: {
 jest.mock('@/lib/ai-cache', () => ({ buildCacheKey: (k: string) => k, getCachedResponse: async () => null, setCachedResponse: async () => {} }))
 jest.mock('@/lib/dal/categories', () => ({ getActiveCategoriesPublic: async () => [{ slug: 'vodovodna-dela', name: 'Vodovodna dela' }] }))
 jest.mock('@/lib/dal/obrtniki', () => ({ listVerifiedObrtniki: () => masters() }))
-jest.mock('@/lib/ai/ai-guard', () => ({ isAIAvailable: () => true }))
+jest.mock('@/lib/ai/ai-guard', () => ({ ...jest.requireActual('@/lib/ai/ai-guard'), isAIAvailable: () => true }))
 jest.mock('@/lib/ai/provider-pool', () => ({ getAnthropicClient: () => ({ messages: { create } }) }))
-jest.mock('@/lib/ai/providers', () => ({ chat: (...args: unknown[]) => chat(...args) }))
-jest.mock('@/lib/env', () => ({ ...jest.requireActual('@/lib/env'), hasAnthropicAI: () => false, hasOpenAI: () => true }))
+jest.mock('@/lib/ai/providers', () => ({ ...jest.requireActual('@/lib/ai/providers'), chat: (...args: unknown[]) => chat(...args) }))
+jest.mock('@/lib/env', () => ({ ...jest.requireActual('@/lib/env'), hasAnthropicAI: () => false, hasOpenAI: () => true, hasGemini: () => true }))
 jest.mock('@/lib/ai/orchestrator', () => ({
   assertAgentAllowed: jest.fn(), AgentAccessError: class extends Error {}, QuotaExceededError: class extends Error {},
 }))
@@ -134,6 +134,26 @@ describe('LLM pool', () => {
     expect(data.reply).toContain('Zaprite ventil.')
     expect(data.cards.map((c: any) => c.type)).toContain('providers')
     expect(usage).toEqual([expect.objectContaining({ user_id: 'u1', model_used: 'other-model', tokens_input: 7, cost_usd: 0.01 })])
+  })
+
+  it('sends invalid JSON on to the next provider and counts both once', async () => {
+    process.env.LLM_POOL_ENABLED = 'true'
+    process.env.LLM_PROVIDER_ORDER = 'anthropic,openai,gemini'
+    chat.mockResolvedValueOnce({ content: 'Živjo', model: 'first', usage: { inputTokens: 5, outputTokens: 1 }, costUsd: 0.002 })
+    const { data } = await ask()
+    delete process.env.LLM_PROVIDER_ORDER
+    expect(data.reply).toContain('Zaprite ventil.')
+    expect(chat.mock.calls.map(([, options]) => options.provider)).toEqual(['openai', 'gemini'])
+    expect(usage).toEqual([expect.objectContaining({ model_used: 'other-model', tokens_input: 12, cost_usd: 0.012 })])
+  })
+
+  it('stops when Claude and the pool together reach the cost limit of the question', async () => {
+    process.env.LLM_POOL_ENABLED = 'true'
+    process.env.LLM_PROVIDER_ORDER = 'openai,gemini'
+    chat.mockResolvedValue({ content: 'Živjo', model: 'first', usage: { inputTokens: 5, outputTokens: 1 }, costUsd: 5 })
+    expect((await ask()).data.reply).toBe(FALLBACK_REPLY.sl)
+    delete process.env.LLM_PROVIDER_ORDER
+    expect(chat).toHaveBeenCalledTimes(1)
   })
 
   it('answers without an Anthropic key', async () => {

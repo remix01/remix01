@@ -1,4 +1,4 @@
-jest.mock('@/lib/ai/providers', () => ({ chat: jest.fn() }))
+jest.mock('@/lib/ai/providers', () => ({ chat: jest.fn(), calculateCost: jest.fn(() => 0) }))
 jest.mock('@/lib/env', () => ({ ...jest.requireActual('@/lib/env'), hasOpenAI: () => true }))
 
 import { chat } from '@/lib/ai/providers'
@@ -22,6 +22,47 @@ describe('callLLM', () => {
   afterEach(() => {
     delete process.env.LLM_PROVIDER_ORDER
     jest.restoreAllMocks()
+  })
+
+  describe('answers and limits', () => {
+    const paid = (provider: PoolResult['provider'], content: string, costUsd: number) =>
+      up(jest.fn().mockResolvedValue({ ...answer(provider, content), costUsd }))
+
+    it('moves on when validate refuses the answer, and adds up what both cost', async () => {
+      const spent = { inputTokens: 0, outputTokens: 0, costUsd: 0 }
+      const providers: ProviderMap = { anthropic: paid('anthropic', 'no json', 0.02), openai: paid('openai', '{}', 0.01) }
+      const result = await callLLM(messages, { validate: (c) => c === '{}', spent }, providers)
+      expect(result.provider).toBe('openai')
+      expect(spent).toEqual({ inputTokens: 2, outputTokens: 2, costUsd: 0.03 })
+    })
+
+    it('skips a provider that could exceed the rest of the limit and tries a cheaper one', async () => {
+      const providers: ProviderMap = {
+        anthropic: { ...paid('anthropic', 'no json', 0.02), maxCost: () => 0.05 },
+        openai: { ...paid('openai', '{}', 0.01), maxCost: () => 0.04 },
+        ollama: { ...paid('ollama', '{}', 0), maxCost: () => 0 },
+      }
+      const result = await callLLM(messages, { validate: (c) => c === '{}', maxCostUsd: 0.05 }, providers)
+      expect(result.provider).toBe('ollama')
+      expect(providers.openai!.call).not.toHaveBeenCalled()
+    })
+
+    it('counts a cut-off call at its full cost, also when the shared time runs out', async () => {
+      const spent = { inputTokens: 0, outputTokens: 0, costUsd: 0 }
+      const openai = jest.fn()
+      const providers: ProviderMap = {
+        anthropic: { ...up(jest.fn(() => new Promise(() => {}))), maxCost: () => 0.05 },
+        openai: up(openai),
+      }
+      await expect(callLLM(messages, { maxCostUsd: 1, spent, signal: AbortSignal.timeout(20) }, providers)).rejects.toThrow()
+      expect(openai).not.toHaveBeenCalled()
+      expect(spent.costUsd).toBe(0.05)
+    })
+
+    it('leaves out providers that were already asked', async () => {
+      const providers: ProviderMap = { anthropic: paid('anthropic', 'a', 0), openai: paid('openai', 'b', 0) }
+      expect((await callLLM(messages, { exclude: ['anthropic'] }, providers)).provider).toBe('openai')
+    })
   })
 
   it('uses the first provider when it works', async () => {

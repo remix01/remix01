@@ -2,7 +2,7 @@ import 'server-only'
 
 import type { z } from 'zod'
 import { zodToOpenApiSchema } from '@/lib/openapi/zodToOpenApi'
-import { callLLM } from '@/lib/llm/pool'
+import { callLLM, type PoolProvider, type PoolSpending } from '@/lib/llm/pool'
 
 interface PooledRequest<T> {
   system: string
@@ -13,29 +13,45 @@ interface PooledRequest<T> {
   replyTokens: number
 }
 
-/**
- * Asks the providers of LLM_PROVIDER_ORDER for the same JSON after the first model
- * gave no valid answer. Never throws: null means that no provider answered.
- */
-export async function generateStructuredFromPool<T>(request: PooledRequest<T>, budgetMs: number) {
-  if (budgetMs <= 0) return null
+interface PoolLimits {
+  /** For all providers together */
+  budgetMs: number
+  maxCostUsd: number
+  exclude?: PoolProvider[]
+}
+
+function parseAnswer<T>(content: string, parse: PooledRequest<T>['parse']): T | null {
   try {
-    const result = await callLLM([{ role: 'user', content: request.message }], {
+    return parse(JSON.parse(content.slice(content.indexOf('{'), content.lastIndexOf('}') + 1)))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Asks the providers of LLM_PROVIDER_ORDER for the same JSON after the first model gave no valid
+ * answer. An invalid answer sends the question to the next provider, within both limits.
+ * Never throws: `data` is null when nobody answered, and `spent` then still says what it cost.
+ */
+export async function generateStructuredFromPool<T>(
+  request: PooledRequest<T>,
+  { budgetMs, maxCostUsd, exclude }: PoolLimits
+): Promise<{ data: T | null; model: string | null; spent: PoolSpending }> {
+  const spent: PoolSpending = { inputTokens: 0, outputTokens: 0, costUsd: 0 }
+  if (budgetMs <= 0) return { data: null, model: null, spent }
+  try {
+    const { content, model } = await callLLM([{ role: 'user', content: request.message }], {
       systemPrompt: `${request.system}\n\nReply with one JSON object and nothing else. It must match this JSON Schema:\n${JSON.stringify(zodToOpenApiSchema(request.schema))}`,
       maxTokens: request.replyTokens * 2,
       signal: AbortSignal.timeout(budgetMs),
+      validate: (answer) => parseAnswer(answer, request.parse) !== null,
+      maxCostUsd,
+      exclude,
+      spent,
     })
-    let data: T | null = null
-    try {
-      const { content } = result
-      data = request.parse(JSON.parse(content.slice(content.indexOf('{'), content.lastIndexOf('}') + 1)))
-    } catch {
-      console.warn(`[concierge/pool] ${result.provider} returned no valid JSON`)
-    }
-    // The call is paid for even when its output is unusable.
-    return { data, model: result.model, usage: result.usage, costUsd: result.costUsd }
+    return { data: parseAnswer(content, request.parse), model, spent }
   } catch (error) {
     console.warn('[concierge/pool] No answer:', error instanceof Error ? error.message : 'unknown')
-    return null
+    return { data: null, model: null, spent }
   }
 }
