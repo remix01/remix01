@@ -13,11 +13,23 @@ const MAX_UNPACKED = 300 * 1024 * 1024
 
 // d.o.o., d.d., k.d.d., SE. Left out: public companies and institutes, branches and units.
 const COMPANY_FORMS = new Set(['103', '104', '105', '117'])
-// The law requires the name to say so
+// The law requires the name to say so; some names do before the insolvency column does
 const CLOSING = /\bv\s+(stečaju|likvidaciji|prisilni likvidaciji)/i
+const NOT_OPERATING = '2' // "Poslovni subjekt ne posluje"
 
-// Column names of the "ožji nabor" in the official description of PRS data structures
-const COLUMNS = ['MATICNA', 'POPOLNO_IME', 'OBLIKA_SIF', 'OBLIKA', 'GLAVNA_DEJAVNOST_SKD', 'NASELJE', 'POSTNA_STEVILKA', 'POSTNI_KRAJ'] as const
+// Checked against the real file of 28 December 2026. The official documents name them differently.
+const COLUMNS = {
+  number: 'Matična številka',
+  name: 'Popolno ime',
+  formCode: 'Šifra pravnoorganizacijske oblike',
+  form: 'Pravnoorganizacijska oblika',
+  activity: 'Šifra glavne dejavnosti',
+  town: 'Naselje',
+  postalCode: 'Poštna št.',
+  postTown: 'Poštni kraj',
+  operating: 'Šifra aktivnosti',
+  insolvency: 'Vrsta insolventnosti',
+} as const
 
 export function ajpesSource(apiKey: string): RegistrySource {
   return {
@@ -30,7 +42,9 @@ export function ajpesSource(apiKey: string): RegistrySource {
         method: 'POST',
         headers: { API_KEY: apiKey, Accept: 'application/json' },
         cache: 'no-store',
-        timeoutMs: 60_000,
+        // The service took 75 seconds for the file. Two attempts fit into the 300 seconds of the job.
+        timeoutMs: 120_000,
+        retries: 1,
         initialDelayMs: 1000,
         requestLabel: 'ajpes-hvd-csv',
       })
@@ -45,26 +59,27 @@ export function ajpesSource(apiKey: string): RegistrySource {
 
 export function* parseCompanies(csv: string): Generator<RegistryRecord> {
   const rows = parseCsv(csv)
-  const header = (rows.next().value ?? []).map((name: string) => name.trim().toUpperCase())
-  const missing = COLUMNS.filter((name) => !header.includes(name))
+  const header = (rows.next().value ?? []).map((name: string) => name.trim())
+  const missing = Object.values(COLUMNS).filter((name) => !header.includes(name))
   if (missing.length > 0) throw new Error(`AJPES: the file has no column ${missing.join(', ')}; it has ${header.join(', ').slice(0, 300)}`)
-  const at = Object.fromEntries(header.map((name: string, i: number) => [name, i]))
+  const at = Object.fromEntries(Object.entries(COLUMNS).map(([key, name]) => [key, header.indexOf(name)]))
 
   let line = 1
   for (const row of rows) {
     line++
     if (row.length !== header.length) throw new Error(`AJPES: row ${line} has ${row.length} fields, the header has ${header.length}`)
-    const get = (name: string) => row[at[name]]?.trim() ?? ''
-    if (!COMPANY_FORMS.has(get('OBLIKA_SIF'))) continue
-    const name = get('POPOLNO_IME')
+    const get = (key: keyof typeof COLUMNS) => row[at[key]].trim()
+    if (!COMPANY_FORMS.has(get('formCode'))) continue
+    const name = get('name')
     yield {
-      registrationNumber: get('MATICNA'),
+      registrationNumber: get('number'),
       businessName: name,
-      legalForm: get('OBLIKA'),
-      skdCode: get('GLAVNA_DEJAVNOST_SKD'),
-      city: get('NASELJE') || get('POSTNI_KRAJ'),
-      postalCode: get('POSTNA_STEVILKA'),
-      active: get('ZBRISANO') !== 'D' && !CLOSING.test(name),
+      legalForm: get('form'),
+      skdCode: get('activity'),
+      city: get('town') || get('postTown'),
+      postalCode: get('postalCode'),
+      // Deleted companies are not in the file at all, so the sync retires them
+      active: get('operating') !== NOT_OPERATING && !get('insolvency') && !CLOSING.test(name),
     }
   }
 }

@@ -7,7 +7,7 @@ javnega registra. Privzeto izklopljeno. Obstoječega iskanja (`smartMatchingAgen
 
 | | |
 |---|---|
-| Storitev | [AJPES `restHVD_PRS`](https://www.ajpes.si/Doc/AJPES/Za_razvijalce/restHVD_PRS_Opis_servisa_za_razvijalce.pdf), metoda `POST /csv` (približno 6 MB) |
+| Storitev | [AJPES `restHVD_PRS`](https://www.ajpes.si/Doc/AJPES/Za_razvijalce/restHVD_PRS_Opis_servisa_za_razvijalce.pdf), metoda `POST /csv` (28. 12. 2026: ZIP 8 MB, 102.994 vrstic, prevzem do 75 s) |
 | Licenca | [CC BY 4.0](https://www.ajpes.si/Registri/Poslovni_register/Ponovna_uporaba), brezplačno; navedba vira in licence je na vsaki kartici |
 | Vsebina | kapitalske družbe; **samostojnih podjetnikov ni** |
 | Dostop | brezplačen API-ključ (metoda `register`) za registriranega uporabnika portala AJPES |
@@ -30,10 +30,10 @@ Pregledano in neuporabljeno:
 | Dvojniki | enolična matična številka; izločena so podjetja z isto matično številko ali nazivom kot kateri koli obrtnik v bazi, tudi nepreverjen |
 | Kategorija | glavna dejavnost po SKD 2025 (`skd.ts`); dvoumne dejavnosti so izpuščene |
 | Lokacija | središče kraja, največ 25 km; neznan kraj se ne prikaže |
-| Neaktivni | izbrisani, v stečaju ali likvidaciji, izginuli iz registra in nepotrjeni več kot 45 dni se ne prikažejo |
+| Neaktivni | izbrisani (v datoteki jih ni), z oznako »ne posluje«, v stečaju ali likvidaciji, izginuli iz registra in nepotrjeni več kot 45 dni se ne prikažejo |
 | Zasebnost | shranijo se samo naziv, oblika, SKD in kraj; brez naslova, davčne številke, oseb in kontaktov |
 | Brez pravic | brez povezave z `auth.users`, `profiles` ali `obrtnik_profiles`; statusa `verified` baza ne sprejme; tabeli bere samo strežnik |
-| Stroški in ponovitve | največ 3 zagoni na dan, do 3 poskusi na zagon; isti dan se datoteka ne prevzame znova |
+| Stroški in ponovitve | največ 3 zagoni na dan, do 2 poskusa na zagon; isti dan se datoteka ne prevzame znova |
 | Napake | zapis v `external_provider_sync_runs` in dnevniku; celotna izdaja se zapiše v eni transakciji (`apply_external_provider_edition`), zato zavrnjena ali prekinjena izdaja ne spremeni ničesar |
 
 QStash in outbox nista potrebna: ob iskanju ne nastane opravilo, tedenski prevzem pa ščitita `withCronGuard` in enolični indeks.
@@ -43,8 +43,8 @@ QStash in outbox nista potrebna: ob iskanju ne nastane opravilo, tedenski prevze
 1. Na portalu AJPES pridobite API-ključ in ga vpišite kot `AJPES_HVD_API_KEY`.
 2. Uvedite `supabase/migrations_after_release/20261228120000_external_providers.sql`.
 3. Nastavite `EXTERNAL_PROVIDERS_SYNC_ENABLED=true`, sprožite opravilo in preverite `external_provider_sync_runs`.
-   Glave datoteke CSV AJPES v navodilih ne objavi. Če se imena stolpcev razlikujejo od dokumenta
-   »Strukture podatkov«, se prevzem ustavi z `the file has no column …; it has …`, ki navede dejanske stolpce; popravite `COLUMNS` v `ajpes.ts`.
+   Imena stolpcev so preverjena na pravi datoteki z dne 28. 12. 2026; dokument »Strukture podatkov« navaja druga.
+   Če jih AJPES spremeni, se prevzem ustavi z `the file has no column …; it has …`, ki navede dejanske stolpce; popravite `COLUMNS` v `ajpes.ts`.
 4. Preglejte vzorec zapisov, nato nastavite `EXTERNAL_PROVIDERS_ENABLED=true`.
 
 ## Povrnitev

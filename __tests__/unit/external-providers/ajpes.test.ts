@@ -8,9 +8,10 @@ import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/cron/external-providers-sync/route'
 import { ajpesSource, parseCompanies } from '@/lib/external-providers/ajpes'
 
-const HEADER = 'MATICNA;POPOLNO_IME;OBLIKA_SIF;OBLIKA;GLAVNA_DEJAVNOST_SKD;NASELJE;POSTNA_STEVILKA;POSTNI_KRAJ;ST_DAVCNA;ZBRISANO'
-const line = (extra: Partial<Record<'name' | 'form' | 'deleted', string>> = {}) =>
-  `1000001000;"${extra.name ?? 'Sintetika; ""Šola"", d.o.o.'}";${extra.form ?? '103'};Družba z omejeno odgovornostjo d.o.o.;43.210;Ljubljana;1000;Ljubljana;99999999;${extra.deleted ?? 'N'}`
+// Header of the real file; the values are made up
+const HEADER = 'Matična številka,EUID,ID_DDV,Davčna številka,Skupina za DDV,Popolno ime,Kratko ime,Država članica,Regija,Občina,Naselje,Ulica,Hišna št.,Hišna št. dodatek,Poštna št.,Poštni kraj,HSEID,Registrski organ,Datum vpisa,Šifra pravnoorganizacijske oblike,Pravnoorganizacijska oblika,Šifra glavne dejavnosti,Šifra aktivnosti,Aktivnost,Šifra spremembe,Vrsta spremembe,Datum spremembe,Datum vnosa,Izpostava Ajpes,Sedež,Datum začetka insolventnosti,Vrsta insolventnosti'
+const line = (extra: Partial<Record<'name' | 'form' | 'operating' | 'insolvency', string>> = {}) =>
+  `1000001000,,,99999999,,"${extra.name ?? 'Sintetika, ""Šola"", d.o.o.'}",Sintetika,SI,,Ljubljana,Ljubljana,Izmišljena ulica,1,,1000,Ljubljana,,,,${extra.form ?? '103'},Družba z omejeno odgovornostjo d.o.o.,43.210,${extra.operating ?? '1'},,,,,,,LJUBLJANA,,${extra.insolvency ?? ''}`
 
 function zip(text: string | Buffer) {
   const name = Buffer.from('prs.csv')
@@ -41,7 +42,7 @@ afterEach(() => { process.env = { ...saved }; jest.restoreAllMocks() })
 it('reads the packed file and takes over only the listed fields', async () => {
   fetchMock.mockResolvedValue(answer({ status: 2000, message: 'OK', payload: zip(`\uFEFF${HEADER}\r\n${line()}\r\n`) }))
   expect(await read()).toEqual([{
-    registrationNumber: '1000001000', businessName: 'Sintetika; "Šola", d.o.o.', legalForm: 'Družba z omejeno odgovornostjo d.o.o.',
+    registrationNumber: '1000001000', businessName: 'Sintetika, "Šola", d.o.o.', legalForm: 'Družba z omejeno odgovornostjo d.o.o.',
     skdCode: '43.210', city: 'Ljubljana', postalCode: '1000', active: true,
   }])
   expect(fetchMock).toHaveBeenCalledWith('https://www.ajpes.si/restHVD_PRS/csv',
@@ -58,7 +59,7 @@ it.each<[string, unknown, RegExp]>([
   // The real answer repeats the key; it must not get into our records
   ['a refused key', { status: 4032, message: 'Neveljaven API ključ: test-key', payload: null }, /status 4032$/],
   ['something other than a ZIP', { status: 2000, payload: 'YWJj' }, /ZIP/],
-  ['other columns', { status: 2000, payload: zip('A;B\n1;2') }, /no column MATICNA.*it has A, B/],
+  ['other columns', { status: 2000, payload: zip('A;B\n1;2') }, /no column Matična številka.*it has A, B/],
 ])('stops at %s', async (_, body, message) => {
   fetchMock.mockResolvedValue(answer(body))
   await expect(read()).rejects.toThrow(message)
@@ -71,9 +72,12 @@ it.each([
   expect(() => [...parseCompanies([HEADER, ...rows].join('\n'))]).toThrow(message)
 })
 
-it('marks deleted and closing companies as inactive and leaves out branches', () => {
-  const rows = [line({ deleted: 'D' }), line({ name: 'Sintetika d.o.o. - v stečaju' }), line({ form: '801' })]
-  expect([...parseCompanies([HEADER, ...rows].join('\n'))].map((r) => r.active)).toEqual([false, false])
+it('marks companies that closed or do not operate as inactive and leaves out branches', () => {
+  const rows = [
+    line(), line({ operating: '9' }), line({ operating: '2' }), line({ insolvency: 'Začetek stečajnega postopka' }),
+    line({ name: 'Sintetika d.o.o. - v stečaju' }), line({ form: '801' }),
+  ]
+  expect([...parseCompanies([HEADER, ...rows].join('\r\n'))].map((r) => r.active)).toEqual([true, true, false, false, false])
 })
 
 describe('cron', () => {
