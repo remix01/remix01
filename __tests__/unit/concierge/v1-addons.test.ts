@@ -77,10 +77,14 @@ afterEach(() => { FLAGS.forEach((f) => delete process.env[f]); jest.restoreAllMo
 
 describe('trace and evidence', () => {
   it('write nothing while the flag is off, and the answer is the same with it on', async () => {
-    const { meta: _a, ...off } = (await ask()).data
+    const off = await ask()
     expect(events).toEqual([])
     process.env.CONCIERGE_TRACE_ENABLED = 'true'
-    const { meta: _b, ...on } = (await ask()).data
+    const on = await ask()
+    // request_id is random for every request, with or without the trace. Everything else must match.
+    expect(off.data.meta.request_id).toEqual(expect.any(String))
+    expect(on.data.meta.request_id).not.toBe(off.data.meta.request_id)
+    on.data.meta.request_id = off.data.meta.request_id
     expect(on).toEqual(off)
     expect(events.map((e) => e.event_type)).toEqual(['description_received', 'category_detected', 'match_found', 'match_found', 'recommendation_generated'])
   })
