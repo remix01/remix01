@@ -64,6 +64,13 @@ it.each<[string, unknown, RegExp]>([
   await expect(read()).rejects.toThrow(message)
 })
 
+it.each([
+  ['a quote that never closes', [line(), line().replace('d.o.o."', 'd.o.o.')], /quote is not closed/],
+  ['a row that swallowed the next one', [line().replace('d.o.o."', 'd.o.o.'), line(), line()], /row 2 has/],
+])('refuses a file with %s instead of leaving out the rest', (_, rows, message) => {
+  expect(() => [...parseCompanies([HEADER, ...rows].join('\n'))]).toThrow(message)
+})
+
 it('marks deleted and closing companies as inactive and leaves out branches', () => {
   const rows = [line({ deleted: 'D' }), line({ name: 'Sintetika d.o.o. - v stečaju' }), line({ form: '801' })]
   expect([...parseCompanies([HEADER, ...rows].join('\n'))].map((r) => r.active)).toEqual([false, false])

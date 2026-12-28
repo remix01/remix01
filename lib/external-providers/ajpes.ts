@@ -50,7 +50,10 @@ export function* parseCompanies(csv: string): Generator<RegistryRecord> {
   if (missing.length > 0) throw new Error(`AJPES: the file has no column ${missing.join(', ')}; it has ${header.join(', ').slice(0, 300)}`)
   const at = Object.fromEntries(header.map((name: string, i: number) => [name, i]))
 
+  let line = 1
   for (const row of rows) {
+    line++
+    if (row.length !== header.length) throw new Error(`AJPES: row ${line} has ${row.length} fields, the header has ${header.length}`)
     const get = (name: string) => row[at[name]]?.trim() ?? ''
     if (!COMPANY_FORMS.has(get('OBLIKA_SIF'))) continue
     const name = get('POPOLNO_IME')
@@ -88,6 +91,8 @@ function* parseCsv(text: string): Generator<string[]> {
       field = ''
     } else field += c
   }
+  // Otherwise the rest of the file would be one field, and its companies would look deleted
+  if (quoted) throw new Error('AJPES: a quote is not closed')
   if (row.length > 0) yield [...row, field]
 }
 

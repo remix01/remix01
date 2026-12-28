@@ -130,3 +130,10 @@ it('refuses an invalid category', async () => {
   setup([], [])
   expect((await search('elektrika')).status).toBe(400)
 })
+
+it('finds the nearest business also behind more than 1000 others', async () => {
+  const far = Array.from({ length: 1000 }, (_, n) => external(String(1000000 + n), { city: 'Kranj', ...locateCity('Kranj') }))
+  setup([], [...far, external('9000001')])
+  const { body } = await search()
+  expect(body.providers[0]).toMatchObject({ registrationNumber: '9000001', distanceKm: 0 })
+})

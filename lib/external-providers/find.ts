@@ -42,7 +42,7 @@ export async function findExternalProviders(categoryId: string, city: string): P
 
   const latDelta = RADIUS_KM / 111
   const lngDelta = RADIUS_KM / 75 // a degree of longitude is 76–79 km in Slovenia
-  const { data, error } = await supabaseAdmin
+  const nearby = (from: number) => supabaseAdmin
     .from('external_providers')
     .select('registration_number, business_name, city, lat, lng, skd_code, source, source_url, checked_at')
     .contains('category_slugs', [category.slug])
@@ -52,12 +52,20 @@ export async function findExternalProviders(categoryId: string, city: string): P
     .gte('lat', place.lat - latDelta).lte('lat', place.lat + latDelta)
     .gte('lng', place.lng - lngDelta).lte('lng', place.lng + lngDelta)
     .order('registration_number')
-    .limit(PAGE)
-  if (error) throw new Error(`External providers: ${error.message}`)
-  if (!data?.length) return []
+    .range(from, from + PAGE - 1)
+
+  // All of them: the nearest may be on any page
+  const candidates: NonNullable<Awaited<ReturnType<typeof nearby>>['data']> = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await nearby(from)
+    if (error) throw new Error(`External providers: ${error.message}`)
+    candidates.push(...(data ?? []))
+    if ((data?.length ?? 0) < PAGE) break
+  }
+  if (candidates.length === 0) return []
 
   const registered = await registeredBusinesses()
-  return data
+  return candidates
     .filter((row) => !registered.numbers.has(row.registration_number) && !registered.names.has(businessNameKey(row.business_name)))
     .map((row) => ({
       registrationNumber: row.registration_number,
