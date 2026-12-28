@@ -26,6 +26,10 @@ for (const name of readdirSync(source).filter((file) => file.endsWith('.sql')).s
   sql = sql.replaceAll('realtime.liftgo_is_participant', () => (moved++, 'private.liftgo_is_participant'))
   // The welcome e-mail triggers would call the function of production
   sql = sql.replaceAll(`https://${PRODUCTION_REF}.supabase.co`, () => (urls++, 'https://staging.invalid'))
+  // Links in the e-mails, and the function that would write to GitHub
+  sql = sql.replaceAll(/https:\/\/(?:www\.)?(?:liftgo\.net|[a-z0-9-]+\.vercel\.app|api\.github\.com)/g, () => (urls++, 'https://staging.invalid'))
+  const outside = sql.match(/https?:\/\/(?!staging\.invalid)[a-z0-9.-]+/i)
+  if (outside) throw new Error(`${name} still names ${outside[0]}`)
   if (sql.includes(PRODUCTION_REF)) throw new Error(`${name} still names the production project`)
   if (name.startsWith('20260329084700')) {
     sql = `CREATE SCHEMA IF NOT EXISTS private;\nGRANT USAGE ON SCHEMA private TO authenticated;\n${ROLE}\n${sql}`
@@ -33,4 +37,4 @@ for (const name of readdirSync(source).filter((file) => file.endsWith('.sql')).s
   writeFileSync(join(target, name), sql)
 }
 if (moved === 0) throw new Error('The realtime function was not found; check this script')
-console.log(`Copied to ${target}: ${moved} references moved to "private", ${urls} production addresses removed`)
+console.log(`Copied to ${target}: ${moved} references moved to "private", ${urls} outside addresses removed`)

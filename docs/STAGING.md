@@ -1,8 +1,9 @@
 # Staging
 
-Status, 28 December 2026: prepared and tested on a local Supabase stack. The owner approved the Supabase
-project `liftgo-staging` (Micro, about $10 a month); it does not exist yet. Preview no longer gets the
-production keys, see "Isolation of Preview".
+Status, 28 December 2026: the Supabase project `liftgo-staging` exists, ref `pvjzrfvwaoajcycdcgtq` (Micro,
+eu-central-2, Postgres 17.12). It has the 61 migrations, `finish.sql`, the table of Smart Discovery and the made-up data.
+Vercel, Redis, QStash and Stripe of staging do not exist yet. Preview no longer gets the production keys,
+see "Isolation of Preview".
 
 ## How the environments connect
 
@@ -52,11 +53,15 @@ so the script changes a copy:
 | `permission denied for schema realtime`: our function `liftgo_is_participant` may no longer be created there | The function is in the schema `private` |
 | `role "reporting" does not exist`: made by hand in production | Role without login is created |
 | Welcome e-mail triggers call the address of the production project | Address is `staging.invalid` |
+| Links in e-mails lead to the production site; one function would write to GitHub | Address is `staging.invalid`; the script stops at any other outside address |
 
 `finish.sql` adds what production has outside the migrations: closed rights on two functions, the bucket
 `agent-uploads` and five database jobs. `stripe-sync-worker` is left out, it calls an external service.
 Compared with production afterwards: 92 tables, 1179 columns, 223 RLS policies, 40 triggers, all table
 grants and the rights of all 81 functions are the same. Not the same: `pg_graphql` instead of `wrappers`.
+That comparison was made on the local stack. `liftgo-staging` was then compared with the local stack: columns, policies,
+functions, rights, triggers, indexes and database jobs are the same, no function names a production address, and no
+outgoing request was made.
 
 ## Variables
 
@@ -86,6 +91,7 @@ the target Production only. Their values were not changed.
 - Stripe: `STRIPE_SECRET_KEY`, `STRIPE_RESTRICTED_KEY`, the three webhook secrets, the publishable key, the PRO payment link
 - Redis and QStash: `KV_*`, `REDIS_URL`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_RESET_TOKEN`, `QSTASH_*`
 - E-mail: `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `SENDGRID_API_KEY`
+- Other: `CRON_SECRET`, `JOB_PROCESSOR_SECRET_TOKEN`, `WEBHOOK_SIGNING_SECRET`, `GITHUB_TOKEN`, `SLACK_BOT_TOKEN`
 
 A deployment keeps the variables it was built with. Preview deployments from before this change still hold the
 production keys until they are deleted or the keys are replaced. They are behind the Vercel login.
@@ -140,7 +146,8 @@ The tests that pass against a server prove little: several accept any status or 
 
 ## Rules of `main`
 
-AFTER is a proposal and is not applied.
+AFTER applies since 28 December 2026 (`main-ruleset`), except the two rows marked "open". The second ruleset, `main`,
+has no required checks; it is disabled and must stay so.
 
 | Rule | BEFORE | AFTER |
 |---|---|---|
@@ -148,13 +155,13 @@ AFTER is a proposal and is not applied.
 | Approvals | 2 | 0, one maintainer |
 | Code owner review | yes, no CODEOWNERS file exists | no |
 | Approval of the last push by someone else | yes | no |
-| Extra approval for unattributed changes | yes | no |
+| Extra approval for unattributed changes | yes | no (open, still yes) |
 | Conversations resolved | yes | yes |
 | Up-to-date branch; Vercel Preview and CodeQL checks | yes | yes |
 | Code scanning, Copilot review | yes | yes |
 | Force push blocked, signed commits | yes | yes |
 | Deployment required before merge | Production | none; Staging once it is proven |
-| Bypass | deploy keys, 3 roles, 9 apps, always | administrators, pull requests only |
+| Bypass | deploy keys, 3 roles, 9 apps, always | administrators, pull requests only (open: two invalid apps removed, 11 entries left) |
 
 ## Smart Discovery in production: NO-GO for now
 
