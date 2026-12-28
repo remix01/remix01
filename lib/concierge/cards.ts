@@ -6,6 +6,7 @@ import type { ConciergeLanguage } from '@/lib/ai/concierge-types'
 import { CONCIERGE_SLOTS, type ConciergeCard, type ConciergeSlots } from '@/lib/ai/structured-output'
 import { listVerifiedObrtniki } from '@/lib/dal/obrtniki'
 import { canSubmit, slotText, type ServiceCategory } from './slots'
+import { explainMatch, type MatchEvidence } from './worker'
 
 type Texts = Record<ConciergeLanguage, string>
 
@@ -48,14 +49,15 @@ const words = (text: string) =>
   ` ${text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()} `
 
 /** Verified craftsmen of the category: the same place first, then by rating. */
-async function providersCard(category: ServiceCategory, location: string, language: ConciergeLanguage): Promise<ConciergeCard[]> {
+async function providersCard(category: ServiceCategory, location: string, language: ConciergeLanguage): Promise<{ cards: ConciergeCard[]; matches: MatchEvidence[] }> {
   const place = words(location)
-  const providers = (await listVerifiedObrtniki({ kategorija: category.slug, limit: 100 }))
+  const shown = (await listVerifiedObrtniki({ kategorija: category.slug, limit: 100 }))
     .filter((master) => master.is_verified)
     .map((master) => {
       const city = master.profiles.location_city?.trim() || null
       return {
         near: Boolean(city && place.includes(words(city))),
+        master,
         provider: {
           id: master.id,
           name: master.business_name,
@@ -67,25 +69,29 @@ async function providersCard(category: ServiceCategory, location: string, langua
     })
     .sort((a, b) => Number(b.near) - Number(a.near) || (b.provider.rating ?? 0) - (a.provider.rating ?? 0))
     .slice(0, 3)
-    .map(({ provider }) => provider)
-  return providers.length ? [{ type: 'providers', title: PROVIDERS_TITLE[language], providers }] : []
+  const providers = shown.map(({ provider }) => provider)
+  return {
+    cards: providers.length ? [{ type: 'providers', title: PROVIDERS_TITLE[language], providers }] : [],
+    matches: shown.map(({ master, near }) => explainMatch(master, category.name, near)),
+  }
 }
 
 /**
  * The rate as soon as the category is known; the summary and craftsmen once the
- * description and the place are known too. `warning` belongs in the reply.
+ * description and the place are known too. `warning` belongs in the reply;
+ * `matches` says why the craftsmen on the card were chosen and is only for the trace.
  */
 export async function buildCards(
   slots: ConciergeSlots,
   categories: ServiceCategory[],
   language: ConciergeLanguage
-): Promise<{ cards: ConciergeCard[]; warning: string }> {
+): Promise<{ cards: ConciergeCard[]; warning: string; matches: MatchEvidence[] }> {
   const category = categories.find(({ slug }) => slug === slots.category)
-  if (!category) return { cards: [], warning: '' }
+  if (!category) return { cards: [], warning: '', matches: [] }
   const rate = rateCard(category.slug, language)
-  if (!canSubmit(slots) || !slots.location) return { cards: rate, warning: '' }
+  if (!canSubmit(slots) || !slots.location) return { cards: rate, warning: '', matches: [] }
 
-  const providers = await providersCard(category, slots.location, language)
+  const { cards: providers, matches } = await providersCard(category, slots.location, language)
   const known = CONCIERGE_SLOTS.filter((slot) => slots[slot])
   return {
     cards: [
@@ -98,5 +104,6 @@ export async function buildCards(
       ...providers,
     ],
     warning: providers.length ? '' : NO_PROVIDERS[language],
+    matches,
   }
 }

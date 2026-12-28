@@ -12,6 +12,25 @@ Stanje na dan 2026-12-23. Vsi flagi so privzeto `false`. Migraciji **nista aplic
 
 VERIFIED pomeni preverjeno proti pravi bazi in pravim ponudnikom. To ni bilo narejeno.
 
+## Dopolnitev 2026-12-28: povezava z `/api/v1/concierge`
+
+Zgornja tabela je nastala za `/api/ai/concierge`. Widget od #831 privzeto kliče `/api/v1/concierge`, kjer flagi niso imeli učinka. Stanje na tej poti:
+
+| Faza | Povezano z v1 | TESTED | VERIFIED |
+|---|---|---|---|
+| 1 Trace | da | enote; lokalno od začetka do konca | NE |
+| 2 Načrtovalec + delavci | **ne, namenoma** | – | NE |
+| 3 Dokazila | da | enote; lokalno od začetka do konca | NE |
+| 4 Odobritev | ni odvisna od poti Concierge; še vedno DEMO ONLY | enote | NE |
+| 5 LLM pool | da, samo prijavljeni | enote z mock ponudniki; pravi: NOT RUN | NE |
+
+- **Načrtovalec:** v1 že v enem klicu izlušči kategorijo, kraj in nujnost ter mojstre poišče v bazi. Drugi klic LLM bi podvojil strošek in čas. Na v1 manjka le delitev opisa na več strok hkrati.
+- **Dokazila:** `match_found` opisuje mojstre na kartici v istem vrstnem redu (kraj, nato ocena). `score` je informativen in vrstnega reda ne določa. `requestId` je že v `meta.request_id`, zato `CONCIERGE_TRACE_RESPONSE_ENABLED` tu ni potreben.
+- **Pool:** gostje so izključeni, ker je njihov skupni proračun rezerviran po ceni znanega modela. Za prijavljene se ob neveljavnem JSON vpraša naslednji ponudnik; Claude se ne vpraša drugič. Ponudnik, ki bi lahko presegel preostanek meje, se preskoči, prekinjen klic pa se šteje po najvišji možni ceni. Vprašanje se od dnevne kvote odšteje enkrat.
+- **Zagnano:** 156 testov (`concierge`, `llm`) uspešnih; celoten jest po imenih brez novih padcev glede na `main` `99350fb` (`docs/TEST_BASELINE.md`); typecheck in `next build` uspešna.
+- **Lokalno od začetka do konca:** gradnja aplikacije, Postgres 16 z obstoječo migracijo, PostgREST; nadomestna sta prijavni strežnik in model. Lastnik dobi sled in dokazila (200), drug uporabnik in gost ne (404). Sled gosta vidi vsak, ki pozna njen naključni ID. Oba smoke testa z znanim ID uspešna. Z izklopljenimi flagi odgovori delujejo, endpointa vrneta 404 in ne nastane noben zapis. Produkcijska baza in pravi ponudniki: NOT RUN.
+- **Migraciji** sta v `supabase/migrations_after_release/`, ker se vse iz `supabase/migrations/` ob združitvi v `main` samodejno izvede na produkciji. V produkciji nista aplicirani (preverjeno 2026-12-28).
+
 ## Kaj je bilo zagnano
 
 - `pnpm typecheck`: brez napak.
