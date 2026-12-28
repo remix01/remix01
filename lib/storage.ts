@@ -2,6 +2,7 @@
 
 import { createClient } from '@supabase/supabase-js'
 import { env } from './env'
+import { removeImageMetadata } from './image-metadata'
 
 const supabase = createClient(
   env.NEXT_PUBLIC_SUPABASE_URL,
@@ -17,7 +18,7 @@ export async function uploadFile(
   try {
     const { data, error } = await supabase.storage
       .from(bucket)
-      .upload(path, file, {
+      .upload(path, await removeImageMetadata(file), {
         cacheControl: '3600',
         upsert: false,
       })
