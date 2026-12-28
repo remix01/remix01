@@ -27,6 +27,7 @@ ohlapnejše pravice od sedanjih.
 | `migrations/20261228100000_profile_image_buckets` | ob objavi v `main` | Javni shrambi `avatars` in `portfolio`; nalaga in briše samo lastnik v svoji mapi. Dokler ni uvedena, nalaganje profilne slike in slik portfelja ne deluje. |
 | `migrations_after_release/20261225100000_exploration_events` | pred vklopom `CONCIERGE_TRACE_ENABLED` | Tabela za sled AI Concierge. |
 | `migrations_after_release/20261225100100_povprasevanja_approval_state` | pred vklopom `CONCIERGE_APPROVAL_ENABLED` (samo demo) | Stolpec `povprasevanja.approval_state`. |
+| `migrations_after_release/20261228120000_external_providers` | pred vklopom `EXTERNAL_PROVIDERS_SYNC_ENABLED` | Tabeli `external_providers` in `external_provider_sync_runs` za izvajalce iz javnega registra. Dostop ima samo strežnik. |
 
 Po uvedbi vrstico iz tabele izbrišite.
 
