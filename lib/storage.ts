@@ -1,13 +1,8 @@
 'use client'
 
-import { createClient } from '@supabase/supabase-js'
 import { env } from './env'
 import { removeImageMetadata } from './image-metadata'
-
-const supabase = createClient(
-  env.NEXT_PUBLIC_SUPABASE_URL,
-  env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-)
+import { createClient } from './supabase/client'
 
 export async function uploadFile(
   bucket: string,
@@ -16,6 +11,7 @@ export async function uploadFile(
   onProgress?: (percent: number) => void
 ): Promise<{ url: string | null; error: string | null }> {
   try {
+    const supabase = createClient() // with the user's session: some buckets allow only the owner's folder
     const { data, error } = await supabase.storage
       .from(bucket)
       .upload(path, await removeImageMetadata(file), {
@@ -40,7 +36,7 @@ export async function deleteFile(
   path: string
 ): Promise<{ error: string | null }> {
   try {
-    const { error } = await supabase.storage.from(bucket).remove([path])
+    const { error } = await createClient().storage.from(bucket).remove([path])
     return { error: error?.message ?? null }
   } catch (err) {
     return { error: err instanceof Error ? err.message : 'Delete failed' }

@@ -3,7 +3,7 @@ import sharp from 'sharp'
 import { removeImageMetadata } from '@/lib/image-metadata'
 
 const mockUpload = jest.fn()
-jest.mock('@supabase/supabase-js', () => ({
+jest.mock('@/lib/supabase/client', () => ({
   createClient: () => ({ storage: { from: () => ({ upload: (...a: any[]) => mockUpload(...a), getPublicUrl: (path: string) => ({ data: { publicUrl: `https://x/${path}` } }) }) } }),
 }))
 jest.mock('@/lib/env', () => ({ env: { NEXT_PUBLIC_SUPABASE_URL: 'https://x', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'x' } }))

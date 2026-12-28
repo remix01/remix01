@@ -10,3 +10,7 @@ it('offers the generator to PRO only', () => {
   expect(getPartnerMobileMoreNav('start').map((link) => link.href)).not.toContain(GENERATOR)
   expect(getPartnerMobileMoreNav('pro').map((link) => link.href)).toContain(GENERATOR)
 })
+
+it.each(['start', 'pro'] as const)('leads to the portfolio on the %s plan', (tier) => {
+  expect(getPartnerMobileMoreNav(tier).map((link) => link.href)).toContain('/obrtnik/portfolio')
+})

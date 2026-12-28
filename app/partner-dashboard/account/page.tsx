@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { AlertCircle, CheckCircle } from 'lucide-react'
 import Link from 'next/link'
+import { AvatarUpload } from '@/components/partner/avatar-upload'
 import { CRAFTSMAN_PUBLIC_COLUMNS } from '@/lib/dal/craftsman-columns'
 
 type PartnerProfile = {
@@ -31,6 +32,7 @@ type UserProfile = {
   email: string | null
   phone: string | null
   location_city: string | null
+  avatar_url: string | null
 }
 
 function coerceSubscriptionTier(value: string | null | undefined): PartnerProfile['subscription_tier'] {
@@ -87,7 +89,7 @@ export default function AccountPage() {
         const [userByIdRes] = await Promise.all([
           supabase
             .from('profiles')
-            .select('id, email, phone, location_city')
+            .select('id, email, phone, location_city, avatar_url')
             .eq('id', user.id)
             .maybeSingle(),
         ])
@@ -319,6 +321,26 @@ export default function AccountPage() {
               <CheckCircle className="h-5 w-5 flex-shrink-0" />
               <p className="text-sm">{success}</p>
             </div>
+          )}
+
+          {/* Pictures: only an existing craftsman has a folder for them */}
+          {partner && (
+            <Card className="mb-8">
+              <CardHeader>
+                <CardTitle>Slike</CardTitle>
+                <CardDescription>Profilna slika in slike opravljenih del na vašem javnem profilu</CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
+                <AvatarUpload
+                  userId={partner.id}
+                  url={userProfile?.avatar_url ?? ''}
+                  onChange={(avatar_url) => setUserProfile((current) => current && { ...current, avatar_url })}
+                />
+                <Button asChild variant="outline">
+                  <Link href="/obrtnik/portfolio">Uredi portfelj</Link>
+                </Button>
+              </CardContent>
+            </Card>
           )}
 
           {/* Profile Form */}
