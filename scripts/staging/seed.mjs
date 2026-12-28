@@ -47,6 +47,7 @@ for (const [slug, count] of craftsmen) {
     must(await db.from('obrtnik_profiles').upsert({
       id, business_name: `TEST ${slug} ${i}`, is_verified: true, verification_status: 'verified',
       is_available: true, avg_rating: 4.5, response_time_hours: 2, service_radius_km: 25,
+      location_city: 'Ljubljana', category_id: categoryId(slug),
     }))
     must(await db.from('obrtnik_categories').upsert({ obrtnik_id: id, category_id: categoryId(slug) }, { onConflict: 'obrtnik_id,category_id' }))
   }

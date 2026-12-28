@@ -64,6 +64,8 @@ Must have their own value on staging:
 
 - Supabase: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `POSTGRES_*`, `DATABASE_URL`
 - Stripe: `STRIPE_SECRET_KEY` (`sk_test_`), `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (`pk_test_`), `STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET`
+- Stripe prices of test mode: `STRIPE_PRO_PRICE_ID`, `STRIPE_ELITE_PRICE_ID`, `STRIPE_CUSTOMER_PREMIUM_PRICE_ID` and, if used,
+  `STRIPE_START_PRICE_ID`. A production build has no fallback for them, and a live price does not exist in test mode: checkout fails
 - Redis: `KV_REST_API_URL`, `KV_REST_API_TOKEN`; if set, also `KV_URL`, `REDIS_URL`, `UPSTASH_REDIS_REST_*`
 - QStash: `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY`
 - Application: `CRON_SECRET`, `NEXT_PUBLIC_APP_URL`, `APP_ENV=staging`. The last two together let the forms of
