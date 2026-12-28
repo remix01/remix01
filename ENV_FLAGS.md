@@ -5,11 +5,11 @@ Vklopi samo vrednost `true`; vse drugo je izklopljeno. Po spremembi na Vercelu j
 | Flag | Privzeto | Učinek | Pogoj |
 |---|---|---|---|
 | `CONCIERGE_TRACE_ENABLED` | `false` | Zapisuje dogodke in odpre `GET /api/concierge/trace/[requestId]` | migracija `migrations_after_release/20261225100000_exploration_events.sql` |
-| `CONCIERGE_PLANNER_ENABLED` | `false` | Načrtovalec in vzporedno iskanje mojstrov; ob napaki obstoječa logika | |
-| `CONCIERGE_TRACE_RESPONSE_ENABLED` | `false` | Doda `_trace.requestId` v odgovor; edini način, da odjemalec izve ID | |
-| `CONCIERGE_EVIDENCE_ENABLED` | `false` | Odpre `GET /api/concierge/evidence/[requestId]` | vklopljena TRACE in PLANNER, sicer ni podatkov |
+| `CONCIERGE_PLANNER_ENABLED` | `false` | Načrtovalec in vzporedno iskanje mojstrov; ob napaki obstoječa logika. Samo `/api/ai/concierge` | |
+| `CONCIERGE_TRACE_RESPONSE_ENABLED` | `false` | Doda `_trace.requestId` v odgovor; na `/api/ai/concierge` edini način, da odjemalec izve ID. Na `/api/v1/concierge` je ID vedno v `meta.request_id` | |
+| `CONCIERGE_EVIDENCE_ENABLED` | `false` | Odpre `GET /api/concierge/evidence/[requestId]` | vklopljen TRACE; na `/api/ai/concierge` tudi PLANNER, sicer ni podatkov |
 | `CONCIERGE_APPROVAL_ENABLED` | `false` | Nova povpraševanja so `pending`, mojstri niso obveščeni. **DEMO ONLY**, glej `AUDIT_NOTES.md` | migracija `migrations_after_release/20261225100100_povprasevanja_approval_state.sql`; brez nje oddaja povpraševanj **vrne napako 500** |
-| `LLM_POOL_ENABLED` | `false` | Ob napaki `executeAgent` poskusi ponudnike po vrsti | |
+| `LLM_POOL_ENABLED` | `false` | Ob napaki prvega modela poskusi ponudnike po vrsti. Na `/api/v1/concierge` samo za prijavljene | |
 
 Nastavitve za pool: `LLM_PROVIDER_ORDER` (privzeto `anthropic,openai`; možna sta še `gemini`, `ollama`), `OLLAMA_BASE_URL`, `OLLAMA_MODEL` (privzeto `llama3.1`). Ponudniki brez ključa se preskočijo.
 

@@ -1,0 +1,173 @@
+/** Trace, evidence and LLM pool in /api/v1/concierge, the route the widget calls. Only the models and stores are mocked. */
+const getUser = jest.fn()
+const create = jest.fn()
+const chat = jest.fn()
+const masters = jest.fn()
+const events: any[] = []
+const usage: any[] = []
+let traceDown = false
+
+jest.mock('@/lib/cache/redis-client', () => ({ getRedis: () => null }))
+jest.mock('@/lib/supabase-admin', () => ({
+  supabaseAdmin: {
+    rpc: async () => ({ data: true, error: null }),
+    from: (table: string) => ({
+      insert: (row: any) => {
+        if (table !== 'exploration_events') { usage.push(row); return Promise.resolve({ error: null }) }
+        return { abortSignal: async () => { if (traceDown) throw new Error('down'); events.push(row); return { error: null } } }
+      },
+      upsert: async () => ({ error: null }),
+      select: () => ({ eq: (_: string, id: string) => ({ order: async () => ({ data: events.filter((e) => e.request_id === id), error: null }) }) }),
+    }),
+  },
+}))
+jest.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getUser } }) }))
+jest.mock('@/lib/ai-cache', () => ({ buildCacheKey: (k: string) => k, getCachedResponse: async () => null, setCachedResponse: async () => {} }))
+jest.mock('@/lib/dal/categories', () => ({ getActiveCategoriesPublic: async () => [{ slug: 'vodovodna-dela', name: 'Vodovodna dela' }] }))
+jest.mock('@/lib/dal/obrtniki', () => ({ listVerifiedObrtniki: () => masters() }))
+jest.mock('@/lib/ai/ai-guard', () => ({ isAIAvailable: () => true }))
+jest.mock('@/lib/ai/provider-pool', () => ({ getAnthropicClient: () => ({ messages: { create } }) }))
+jest.mock('@/lib/ai/providers', () => ({ chat: (...args: unknown[]) => chat(...args) }))
+jest.mock('@/lib/env', () => ({ ...jest.requireActual('@/lib/env'), hasAnthropicAI: () => false, hasOpenAI: () => true }))
+jest.mock('@/lib/ai/orchestrator', () => ({
+  assertAgentAllowed: jest.fn(), AgentAccessError: class extends Error {}, QuotaExceededError: class extends Error {},
+}))
+
+import { NextRequest } from 'next/server'
+import { GET as getEvidence } from '@/app/api/concierge/evidence/[requestId]/route'
+import { POST } from '@/app/api/v1/concierge/route'
+import { assertAgentAllowed, QuotaExceededError } from '@/lib/ai/orchestrator'
+import { FALLBACK_REPLY } from '@/lib/concierge/reply'
+
+const FLAGS = ['CONCIERGE_TRACE_ENABLED', 'CONCIERGE_EVIDENCE_ENABLED', 'LLM_POOL_ENABLED']
+const output = {
+  reply: 'Zaprite ventil.', topic: 'new_job', actions: [],
+  slots: { category: 'vodovodna-dela', description: 'Pušča cev', location: 'Koper' },
+}
+const master = (id: string, city: string, verified = true) => ({
+  id, business_name: `Mojster ${id}`, is_verified: verified, is_available: true, avg_rating: 5, total_reviews: 3, hourly_rate: 30,
+  profiles: { location_city: city, email: 'skrivno@example.com', phone: '040000000' },
+})
+let ip = 0
+const ask = async (body: object = { message: 'Pušča cev, Koper' }) => {
+  const res = await POST(new NextRequest('http://localhost/api/v1/concierge', {
+    method: 'POST', headers: { 'x-forwarded-for': `10.2.0.${ip}` }, body: JSON.stringify({ language: 'sl', ...body }),
+  }))
+  return { status: res.status, data: (await res.json()).data }
+}
+const evidence = async (requestId: string) => {
+  const res = await getEvidence(new Request('http://localhost'), { params: Promise.resolve({ requestId }) })
+  return { status: res.status, body: await res.json() }
+}
+const signIn = (id: string) => getUser.mockResolvedValue({ data: { user: { id } } })
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  for (const method of ['log', 'warn', 'error'] as const) jest.spyOn(console, method).mockImplementation(() => {})
+  events.length = usage.length = 0
+  traceDown = false
+  ip++
+  process.env.ANTHROPIC_API_KEY = 'test'
+  getUser.mockResolvedValue({ data: { user: null } })
+  masters.mockResolvedValue([master('a', 'Maribor'), master('b', 'Koper'), master('c', 'Koper', false)])
+  create.mockResolvedValue({ content: [{ type: 'text', text: JSON.stringify(output) }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 } })
+  chat.mockResolvedValue({ content: '```json\n' + JSON.stringify(output) + '\n```', model: 'other-model', usage: { inputTokens: 7, outputTokens: 3 }, costUsd: 0.01 })
+})
+afterEach(() => { FLAGS.forEach((f) => delete process.env[f]); jest.restoreAllMocks() })
+
+describe('trace and evidence', () => {
+  it('write nothing while the flag is off, and the answer is the same with it on', async () => {
+    const { meta: _a, ...off } = (await ask()).data
+    expect(events).toEqual([])
+    process.env.CONCIERGE_TRACE_ENABLED = 'true'
+    const { meta: _b, ...on } = (await ask()).data
+    expect(on).toEqual(off)
+    expect(events.map((e) => e.event_type)).toEqual(['description_received', 'category_detected', 'match_found', 'match_found', 'recommendation_generated'])
+  })
+
+  it('explain exactly the craftsmen on the card, without personal data', async () => {
+    process.env.CONCIERGE_TRACE_ENABLED = process.env.CONCIERGE_EVIDENCE_ENABLED = 'true'
+    const { data } = await ask()
+    const { status, body } = await evidence(data.meta.request_id)
+    expect(status).toBe(200)
+    const { recommendations } = body.data
+    expect(recommendations.map((r: any) => r.masterId)).toEqual(data.cards.find((c: any) => c.type === 'providers').providers.map((p: any) => p.id))
+    expect(recommendations[0]).toMatchObject({ rank: 1, masterId: 'b', price: 30, availability: 'available', distance: null })
+    expect(recommendations[0].reasons).toContain('Isti kraj: Koper')
+    expect(recommendations[1].reasons.join()).not.toContain('Isti kraj')
+    expect(JSON.stringify(events)).not.toMatch(/Pušča|skrivno|040000000/)
+  })
+
+  it('are only for the owner when the visitor is signed in', async () => {
+    process.env.CONCIERGE_TRACE_ENABLED = process.env.CONCIERGE_EVIDENCE_ENABLED = 'true'
+    signIn('u1')
+    const { data } = await ask()
+    expect((await evidence(data.meta.request_id)).status).toBe(200)
+    signIn('u2')
+    expect((await evidence(data.meta.request_id)).status).toBe(404)
+  })
+
+  it('never break the answer when the write fails', async () => {
+    process.env.CONCIERGE_TRACE_ENABLED = 'true'
+    traceDown = true
+    const { status, data } = await ask()
+    expect(status).toBe(200)
+    expect(data.reply).toContain('Zaprite ventil.')
+  })
+})
+
+describe('LLM pool', () => {
+  beforeEach(() => { signIn('u1'); create.mockRejectedValue(new Error('down')) })
+
+  it('is not used while the flag is off', async () => {
+    expect((await ask()).data.reply).toBe(FALLBACK_REPLY.sl)
+    expect(chat).not.toHaveBeenCalled()
+  })
+
+  it('answers after a Claude failure and counts towards the quota', async () => {
+    process.env.LLM_POOL_ENABLED = 'true'
+    const { data } = await ask()
+    expect(data.reply).toContain('Zaprite ventil.')
+    expect(data.cards.map((c: any) => c.type)).toContain('providers')
+    expect(usage).toEqual([expect.objectContaining({ user_id: 'u1', model_used: 'other-model', tokens_input: 7, cost_usd: 0.01 })])
+  })
+
+  it('answers without an Anthropic key', async () => {
+    process.env.LLM_POOL_ENABLED = 'true'
+    delete process.env.ANTHROPIC_API_KEY
+    expect((await ask()).data.reply).toContain('Zaprite ventil.')
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('is not asked when Claude answers', async () => {
+    process.env.LLM_POOL_ENABLED = 'true'
+    create.mockResolvedValue({ content: [{ type: 'text', text: JSON.stringify(output) }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } })
+    await ask()
+    expect(chat).not.toHaveBeenCalled()
+  })
+
+  it.each([['not JSON', 'Živjo'], ['an internal label', JSON.stringify({ ...output, reply: 'Povzetek: general_help.' })]])(
+    'falls back safely on %s, and still counts the cost', async (_name, content) => {
+      process.env.LLM_POOL_ENABLED = 'true'
+      chat.mockResolvedValue({ content, model: 'other-model', usage: { inputTokens: 7, outputTokens: 3 }, costUsd: 0.01 })
+      const { status, data } = await ask()
+      expect(status).toBe(200)
+      expect(data.reply).toBe(FALLBACK_REPLY.sl)
+      expect(usage).toHaveLength(1)
+    })
+
+  it('falls back when every provider fails', async () => {
+    process.env.LLM_POOL_ENABLED = 'true'
+    chat.mockRejectedValue(new Error('down'))
+    expect((await ask()).data.reply).toBe(FALLBACK_REPLY.sl)
+  })
+
+  it('does not go around the quota, and is not for guests', async () => {
+    process.env.LLM_POOL_ENABLED = 'true'
+    ;(assertAgentAllowed as jest.Mock).mockRejectedValueOnce(new QuotaExceededError('x'))
+    expect((await ask()).status).toBe(429)
+    getUser.mockResolvedValue({ data: { user: null } })
+    expect((await ask()).data.reply).toBe(FALLBACK_REPLY.sl)
+    expect(chat).not.toHaveBeenCalled()
+  })
+})

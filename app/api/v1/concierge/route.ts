@@ -21,6 +21,7 @@ import {
 import { fail, ok } from '@/lib/api/response'
 import { conciergeBodySchema } from '@/lib/api/schemas/v1'
 import { buildCards } from '@/lib/concierge/cards'
+import { isFlagOn } from '@/lib/concierge/flags'
 import {
   buildConciergeInput,
   buildConciergePrompt,
@@ -38,6 +39,9 @@ import {
 } from '@/lib/concierge/reply'
 import { loadSession, saveSession, setSessionCookie } from '@/lib/concierge/session'
 import { parseSlot } from '@/lib/concierge/slots'
+import { generateStructuredFromPool } from '@/lib/concierge/structured-pool'
+import { logExplorationEvent } from '@/lib/concierge/trace'
+import { logMatches } from '@/lib/concierge/worker'
 import { getActiveCategoriesPublic } from '@/lib/dal/categories'
 import { Logger } from '@/lib/logger/logger'
 import {
@@ -51,6 +55,8 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { createClient } from '@/lib/supabase/server'
 
 export const maxDuration = 60
+// Leaves time to save the session after the last provider.
+const POOL_DEADLINE_MS = 50_000
 
 const logger = new Logger('api/v1/concierge')
 
@@ -78,14 +84,14 @@ const slotsHash = (slots: ConciergeSlots) =>
   createHash('sha256').update(JSON.stringify(Object.entries(slots).sort())).digest('hex').slice(0, 16)
 
 /** Counts towards the daily quota, which is read from this table. */
-async function logUsage(userId: string, tokensIn: number, tokensOut: number, costUsd: number, durationMs: number) {
+async function logUsage(userId: string, tokensIn: number, tokensOut: number, costUsd: number, durationMs: number, model: string = CLAUDE_SONNET) {
   const { error } = await supabaseAdmin.from('ai_usage_logs').insert({
     user_id: userId,
     agent_type: mapLegacyAgentType(QUOTA_AGENT),
     tokens_input: tokensIn,
     tokens_output: tokensOut,
     cost_usd: costUsd,
-    model_used: CLAUDE_SONNET,
+    model_used: model,
     response_time_ms: durationMs,
   })
   if (error) console.error('[api/v1/concierge] Usage was not logged:', error.message)
@@ -118,6 +124,10 @@ export async function POST(req: NextRequest) {
     const language = message ? detectLanguage(message, usual) : usual ?? 'sl'
     const intent = message ? determineRouting(message, false).intent : 'fill_slot'
 
+    // The trace is a no-op while CONCIERGE_TRACE_ENABLED is off. It never holds the customer's text.
+    const owner = user ? { user_id: user.id } : {}
+    let servedBy: string = model
+
     const usage = { tokens_in: 0, tokens_out: 0, cost_usd: 0 }
     const toReply = (
       answer: ConciergeAnswer,
@@ -126,7 +136,7 @@ export async function POST(req: NextRequest) {
       const cached = outcome.cached ?? false
       logger.info('concierge_reply', {
         request_id: requestId,
-        model: message ? model : null, // a chip does not use a model
+        model: message ? servedBy : null, // a chip does not use a model
         intent,
         language,
         ...usage,
@@ -161,10 +171,20 @@ export async function POST(req: NextRequest) {
     const tooFast = await checkAIRateLimit(req, user?.id)
     if (tooFast) return limited(TOO_FAST_REPLY, 'minute', tooFast.headers.get('Retry-After') ?? 60)
 
+    await logExplorationEvent(requestId, 'description_received', {
+      ...owner,
+      language,
+      messageLength: message?.length ?? 0,
+      slot: slot?.name ?? null,
+    })
+
     /** Saves the new details and answers with the next question and the cards. */
     const respond = async (answer: Pick<ModelAnswer, 'reply' | 'topic' | 'actions'>, slots: ConciergeSlots, cached = false) => {
-      const { cards, warning } =
-        answer.topic === 'other' ? { cards: [], warning: '' } : await buildCards(slots, categories, language)
+      if (answer.topic !== 'other' && slots.category) {
+        await logExplorationEvent(requestId, 'category_detected', { ...owner, intent, category: slots.category })
+      }
+      const { cards, warning, matches } =
+        answer.topic === 'other' ? { cards: [], warning: '', matches: [] } : await buildCards(slots, categories, language)
       // The warning is shown once per job. The question stays last.
       const warned = answer.topic === 'new_job' ? null : state.warned
       const reply = warning && warned !== slots.category ? `${answer.reply}\n\n${warning}` : answer.reply
@@ -181,6 +201,11 @@ export async function POST(req: NextRequest) {
       const saved = await saveSession(session)
       // Without the session the next tap would start from nothing.
       if (!saved && !message) return fallback()
+
+      if (matches.length && slots.category) {
+        await logMatches(requestId, owner, slots.category, matches)
+        await logExplorationEvent(requestId, 'recommendation_generated', { ...owner, source: 'v1', matches: matches.length })
+      }
 
       const res = ok(toReply(composed, { cached, cards }))
       if (saved && session.isNew) setSessionCookie(res, session)
@@ -212,7 +237,10 @@ export async function POST(req: NextRequest) {
       return limited(DAILY_LIMIT_REPLY, 'guest_daily', secondsToUtcMidnight())
     }
 
-    if (!isAIAvailable() || !process.env.ANTHROPIC_API_KEY) return fallback()
+    // Signed-in only: the shared guest budget is reserved at the price of one known model.
+    const usePool = Boolean(user) && isFlagOn('LLM_POOL_ENABLED')
+    const claudeReady = isAIAvailable() && Boolean(process.env.ANTHROPIC_API_KEY)
+    if (!claudeReady && !usePool) return fallback()
 
     const request = {
       model,
@@ -232,16 +260,32 @@ export async function POST(req: NextRequest) {
 
     let costUsd = maxCostUsd
     let answer: ModelAnswer | null = null
-    try {
-      const result = await generateStructured(getAnthropicClient(), request)
-      costUsd = result.costUsd
-      answer = result.data
-      Object.assign(usage, { tokens_in: result.tokensIn, tokens_out: result.tokensOut, cost_usd: costUsd })
-    } finally {
-      if (!user) await settleGuestBudget(requestId, costUsd)
+    if (claudeReady) {
+      try {
+        const result = await generateStructured(getAnthropicClient(), request)
+        costUsd = result.costUsd
+        answer = result.data
+        Object.assign(usage, { tokens_in: result.tokensIn, tokens_out: result.tokensOut, cost_usd: costUsd })
+      } finally {
+        if (!user) await settleGuestBudget(requestId, costUsd)
+      }
     }
     if (user && usage.tokens_in > 0) {
       await logUsage(user.id, usage.tokens_in, usage.tokens_out, costUsd, Date.now() - startedAt)
+    }
+
+    if (!answer && user && usePool) {
+      const poolStartedAt = Date.now()
+      const pooled = await generateStructuredFromPool(request, POOL_DEADLINE_MS - (poolStartedAt - startedAt))
+      if (pooled) {
+        const { inputTokens, outputTokens } = pooled.usage
+        answer = pooled.data
+        servedBy = pooled.model
+        usage.tokens_in += inputTokens
+        usage.tokens_out += outputTokens
+        usage.cost_usd += pooled.costUsd
+        await logUsage(user.id, inputTokens, outputTokens, pooled.costUsd, Date.now() - poolStartedAt, pooled.model)
+      }
     }
 
     if (!answer) return fallback()

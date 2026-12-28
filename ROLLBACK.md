@@ -13,7 +13,7 @@ Najhitreje: nastavi flag na `false` (ali ga izbriši) in znova deployaj.
 
 Zadržana povpraševanja: `SELECT id, created_at FROM povprasevanja WHERE approval_state = 'pending';`
 
-Celotna koda je v enem commitu: `git revert <commit>`.
+Prvotna koda je v commitu `8f1c402`, povezava z `/api/v1/concierge` pa v ločenem. Kasnejše spremembe gradijo na prvem, zato povrni samo drugega: `git log --oneline -- lib/concierge/structured-pool.ts`, nato `git revert <commit>`.
 
 Baza (neobvezno, izbriše podatke; šele ko sta flaga za trace in odobritev izklopljena):
 
