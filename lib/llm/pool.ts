@@ -1,6 +1,7 @@
-import { chat, type ChatMessage } from '@/lib/ai/providers'
+import { CLAUDE_COSTS, claudeParams } from '@/lib/ai/models'
+import { calculateCost, chat, type ChatMessage } from '@/lib/ai/providers'
 import { hasAnthropicAI, hasGemini, hasOpenAI } from '@/lib/env'
-import { selectModel } from '@/lib/model-router'
+import { estimateCost, selectModel } from '@/lib/model-router'
 
 export type PoolProvider = 'anthropic' | 'openai' | 'gemini' | 'ollama'
 
@@ -12,6 +13,20 @@ export interface PoolOptions {
   timeoutMs?: number
   /** Cancels the running request and stops the pool. Providers get their own per-attempt signal here. */
   signal?: AbortSignal
+  /** False sends the question on to the next provider, for example when the JSON is not valid. */
+  validate?: (content: string) => boolean
+  /** Limit for all attempts together, in USD. A provider that could exceed what is left is skipped. */
+  maxCostUsd?: number
+  /** Receives the total of all attempts, also of those that failed. Stays readable after an abort. */
+  spent?: PoolSpending
+  /** Providers that were already asked. */
+  exclude?: PoolProvider[]
+}
+
+export interface PoolSpending {
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
 }
 
 export interface PoolResult {
@@ -23,7 +38,13 @@ export interface PoolResult {
 }
 
 export type ProviderCall = (messages: ChatMessage[], options: PoolOptions) => Promise<PoolResult>
-export type ProviderMap = Partial<Record<PoolProvider, { available: () => boolean; call: ProviderCall }>>
+interface Provider {
+  available: () => boolean
+  call: ProviderCall
+  /** The most that one attempt can cost, in USD. */
+  maxCost?: (messages: ChatMessage[], options: PoolOptions) => number
+}
+export type ProviderMap = Partial<Record<PoolProvider, Provider>>
 
 export class LLMPoolError extends Error {
   constructor(public readonly failures: Array<{ provider: string; reason: string }>) {
@@ -35,12 +56,29 @@ export class LLMPoolError extends Error {
 const DEFAULT_ORDER = 'anthropic,openai'
 const DEFAULT_TIMEOUT_MS = 10_000
 
-function viaExistingClient(provider: 'anthropic' | 'openai' | 'gemini'): ProviderCall {
-  return async (messages, { systemPrompt, maxTokens, temperature, signal }) => {
-    const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content ?? ''
-    const model = provider === 'anthropic' ? selectModel(lastUser).modelId : undefined
-    const result = await chat(messages, { provider, model, systemPrompt, maxTokens, temperature, signal })
-    return { ...result, provider }
+const DEFAULT_MAX_TOKENS = 2048
+
+function viaExistingClient(provider: 'anthropic' | 'openai' | 'gemini'): Pick<Provider, 'call' | 'maxCost'> {
+  // The same models that chat() takes by default
+  const modelFor = (messages: ChatMessage[]) => {
+    if (provider === 'openai') return 'gpt-4o-mini'
+    if (provider === 'gemini') return 'gemini-1.5-flash'
+    return selectModel([...messages].reverse().find((m) => m.role === 'user')?.content ?? '').modelId
+  }
+  return {
+    call: async (messages, { systemPrompt, maxTokens, temperature, signal }) => {
+      const result = await chat(messages, { provider, model: modelFor(messages), systemPrompt, maxTokens, temperature, signal })
+      return { ...result, provider }
+    },
+    maxCost: (messages, { systemPrompt, maxTokens = DEFAULT_MAX_TOKENS }) => {
+      const model = modelFor(messages)
+      // A token is at least one byte. Claude may also think, which counts as output.
+      const input = Buffer.byteLength(JSON.stringify(messages) + (systemPrompt ?? ''))
+      const output = model in CLAUDE_COSTS ? claudeParams(model, maxTokens).max_tokens : maxTokens
+      return provider === 'anthropic' && !(model in CLAUDE_COSTS)
+        ? estimateCost(model, input, output)
+        : calculateCost(provider, model, input, output)
+    },
   }
 }
 
@@ -53,7 +91,7 @@ const callOllama: ProviderCall = async (messages, options) => {
       model,
       stream: false,
       messages: options.systemPrompt ? [{ role: 'system', content: options.systemPrompt }, ...messages] : messages,
-      options: { num_predict: options.maxTokens ?? 2048, temperature: options.temperature },
+      options: { num_predict: options.maxTokens ?? DEFAULT_MAX_TOKENS, temperature: options.temperature },
     }),
     signal: options.signal,
   })
@@ -69,9 +107,9 @@ const callOllama: ProviderCall = async (messages, options) => {
 }
 
 const PROVIDERS: ProviderMap = {
-  anthropic: { available: hasAnthropicAI, call: viaExistingClient('anthropic') },
-  openai: { available: hasOpenAI, call: viaExistingClient('openai') },
-  gemini: { available: hasGemini, call: viaExistingClient('gemini') },
+  anthropic: { available: hasAnthropicAI, ...viaExistingClient('anthropic') },
+  openai: { available: hasOpenAI, ...viaExistingClient('openai') },
+  gemini: { available: hasGemini, ...viaExistingClient('gemini') },
   ollama: { available: () => Boolean(process.env.OLLAMA_BASE_URL), call: callOllama },
 }
 
@@ -99,8 +137,9 @@ async function runAttempt<T>(attempt: (signal: AbortSignal) => Promise<T>, ms: n
 }
 
 /**
- * Tries providers in LLM_PROVIDER_ORDER, moving on after an error, timeout or
- * empty answer. Unknown and unconfigured providers are skipped.
+ * Tries providers in LLM_PROVIDER_ORDER, moving on after an error, timeout, empty
+ * answer or one that `validate` refuses. Unknown and unconfigured providers are skipped.
+ * `signal` limits the time of all attempts together, `maxCostUsd` their cost.
  * @throws LLMPoolError when none succeeds, or the abort reason when options.signal aborts
  */
 export async function callLLM(
@@ -110,20 +149,35 @@ export async function callLLM(
 ): Promise<PoolResult> {
   const order = (process.env.LLM_PROVIDER_ORDER || DEFAULT_ORDER).split(',').map((p) => p.trim().toLowerCase())
   const failures: Array<{ provider: string; reason: string }> = []
+  const spent: PoolSpending = options.spent ?? { inputTokens: 0, outputTokens: 0, costUsd: 0 }
 
   for (const name of new Set(order)) {
     const provider = Object.hasOwn(providers, name) ? providers[name as PoolProvider] : undefined
-    if (!provider?.available()) continue
+    if (!provider?.available() || options.exclude?.includes(name as PoolProvider)) continue
     options.signal?.throwIfAborted()
+
+    const maxCost = options.maxCostUsd === undefined ? 0 : provider.maxCost?.(messages, options) ?? 0
+    if (options.maxCostUsd !== undefined && spent.costUsd + maxCost > options.maxCostUsd) {
+      failures.push({ provider: name, reason: 'over the cost limit' })
+      continue
+    }
+    let answered = false
     try {
       const result = await runAttempt(
         (signal) => provider.call(messages, { ...options, signal }),
         options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         options.signal
       )
+      answered = true
+      spent.inputTokens += result.usage.inputTokens
+      spent.outputTokens += result.usage.outputTokens
+      spent.costUsd += result.costUsd
       if (!result.content.trim()) throw new Error('empty response')
+      if (options.validate && !options.validate(result.content)) throw new Error('invalid response')
       return result
     } catch (err) {
+      // A call that was cut off may still be billed, so its full cost is counted.
+      if (!answered) spent.costUsd += maxCost
       options.signal?.throwIfAborted()
       const reason = err instanceof Error ? err.message : 'unknown'
       failures.push({ provider: name, reason })

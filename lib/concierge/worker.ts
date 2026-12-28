@@ -26,15 +26,14 @@ export interface ConciergeMatch extends MatchEvidence {
 const MAX_MATCHES = 3
 const CATALOG_LIMIT = 100 // the DAL's maximum; applied after the category filter
 
-function score(master: ObrtnikiPublic, intent: ConciergeIntent): ConciergeMatch {
+export function explainMatch(master: ObrtnikiPublic, categoryName: string, sameCity: boolean): ConciergeMatch {
   const city = master.profiles.location_city
-  const sameCity = Boolean(intent.location && city?.toLowerCase() === intent.location.toLowerCase())
   const rating = Number(master.avg_rating) || 0
   const reviews = master.total_reviews || 0
   // Same rating curve and weights as smartMatchingAgent.
   const ratingScore = rating < 3 ? 0 : Math.min(20, ((rating - 3) / 2) * 20)
 
-  const reasons = ['Preverjen mojster', `Ustreza kategoriji ${intent.category.name}`]
+  const reasons = ['Preverjen mojster', `Ustreza kategoriji ${categoryName}`]
   if (sameCity) reasons.push(`Isti kraj: ${city}`)
   if (reviews > 0) reasons.push(`Ocena ${rating.toFixed(1)}/5 (${reviews})`)
   if (master.is_available) reasons.push('Na voljo za nova dela')
@@ -61,15 +60,30 @@ export async function findMatches(intent: ConciergeIntent): Promise<ConciergeMat
 
   const matches = masters
     .filter((m) => m.is_verified === true) // business rule: never recommend an unverified craftsman
-    .map((m) => score(m, intent))
+    .map((m) => {
+      const sameCity = Boolean(intent.location && m.profiles.location_city?.toLowerCase() === intent.location.toLowerCase())
+      return explainMatch(m, intent.category.name, sameCity)
+    })
     .sort((a, b) => b.score - a.score)
     .slice(0, MAX_MATCHES)
 
+  await logMatches(intent.requestId, { user_id: intent.userId }, intent.category.slug, matches)
+
+  return matches
+}
+
+/** One match_found per craftsman, in the order in which they are shown. */
+export async function logMatches(
+  requestId: string,
+  owner: { user_id?: string },
+  category: string,
+  matches: MatchEvidence[]
+): Promise<void> {
   await Promise.all(
     matches.map(({ masterId, score, price, availability, distance, reasons }, i) =>
-      logExplorationEvent(intent.requestId, 'match_found', {
-        user_id: intent.userId,
-        category: intent.category.slug,
+      logExplorationEvent(requestId, 'match_found', {
+        ...owner,
+        category,
         rank: i + 1,
         masterId,
         score,
@@ -80,6 +94,4 @@ export async function findMatches(intent: ConciergeIntent): Promise<ConciergeMat
       })
     )
   )
-
-  return matches
 }

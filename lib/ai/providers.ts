@@ -671,7 +671,7 @@ const COSTS: Record<string, Record<string, { input: number; output: number }>> =
   },
 }
 
-function calculateCost(
+export function calculateCost(
   provider: string,
   model: string,
   inputTokens: number,
