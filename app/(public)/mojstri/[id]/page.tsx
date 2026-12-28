@@ -7,6 +7,7 @@ import Link from 'next/link'
 import { Star, MapPin, Globe, Facebook, Instagram, Calendar, Clock, Badge, AlertCircle } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import type { ServiceAreaDisplay, ServiceAreaRow, ReviewDisplay } from '@/lib/types'
+import { PictureCount, ProjectGallery } from '@/components/portfolio/project-gallery'
 import { toServiceAreaDisplayList } from '@/lib/types'
 
 interface PageProps {
@@ -32,7 +33,7 @@ export default function MojsterDetailPage({ params }: PageProps) {
             total_reviews, is_available, subscription_tier, hourly_rate,
             service_radius_km, years_experience, working_since, response_time_hours,
             website_url, facebook_url, instagram_url, ajpes_id,
-            portfolio_items(id, title, description, image_urls, category, completed_at, price_approx, is_featured, sort_order),
+            portfolio_items(id, title, description, image_urls, category, completed_at, price_approx, location_city, is_featured, sort_order),
             ocene(id, rating, quality_rating, punctuality_rating, price_rating, comment, photos,
                   obrtnik_reply, replied_at, created_at,
                   narocnik:profiles!ocene_narocnik_id_fkey(first_name, last_name)),
@@ -250,15 +251,22 @@ export default function MojsterDetailPage({ params }: PageProps) {
                   {portfolio
                     .sort((a: any) => (a.is_featured ? -1 : 1))
                     .map((item: any) => (
-                      <div key={item.id} className="bg-background rounded-lg overflow-hidden border border-border hover:shadow-md transition-shadow">
+                      <ProjectGallery
+                        key={item.id}
+                        project={item}
+                        className="block w-full text-left bg-background rounded-lg overflow-hidden border border-border hover:shadow-md transition-shadow"
+                      >
                         {item.image_urls?.[0] && (
-                          <Image
-                            src={item.image_urls[0]}
-                            alt={item.title}
-                            width={400}
-                            height={300}
-                            className="w-full h-48 object-cover"
-                          />
+                          <div className="relative">
+                            <Image
+                              src={item.image_urls[0]}
+                              alt={item.title}
+                              width={400}
+                              height={300}
+                              className="w-full h-48 object-cover"
+                            />
+                            <PictureCount project={item} />
+                          </div>
                         )}
                         <div className="p-4">
                           <h3 className="font-semibold text-foreground mb-2">{item.title}</h3>
@@ -270,7 +278,7 @@ export default function MojsterDetailPage({ params }: PageProps) {
                             )}
                           </div>
                         </div>
-                      </div>
+                      </ProjectGallery>
                     ))}
                 </div>
               ) : (

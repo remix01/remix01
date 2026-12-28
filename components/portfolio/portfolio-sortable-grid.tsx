@@ -180,7 +180,13 @@ function PortfolioGridItemCard({
         )}
 
         {/* Move buttons */}
-        <div className="flex gap-1 mt-2">
+        <div className="flex flex-wrap gap-1 mt-2">
+          <button
+            onClick={() => onEdit(item)}
+            className="text-xs px-3 py-1 bg-gray-100 hover:bg-gray-200 rounded"
+          >
+            Uredi
+          </button>
           <button
             onClick={onMoveUp}
             disabled={idx === 0}
