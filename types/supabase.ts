@@ -2252,6 +2252,105 @@ export type Database = {
         }
         Relationships: []
       }
+      external_providers: {
+        Row: {
+          id: string
+          registration_number: string
+          business_name: string
+          legal_form: string
+          skd_code: string
+          category_slugs: string[]
+          city: string
+          postal_code: string | null
+          lat: number
+          lng: number
+          status: string
+          source: string
+          source_url: string
+          source_version: string
+          checked_at: string
+          suppressed_at: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          registration_number: string
+          business_name: string
+          legal_form: string
+          skd_code: string
+          category_slugs: string[]
+          city: string
+          postal_code?: string | null
+          lat: number
+          lng: number
+          status: string
+          source: string
+          source_url: string
+          source_version: string
+          checked_at: string
+          suppressed_at?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          registration_number?: string
+          business_name?: string
+          legal_form?: string
+          skd_code?: string
+          category_slugs?: string[]
+          city?: string
+          postal_code?: string | null
+          lat?: number
+          lng?: number
+          status?: string
+          source?: string
+          source_url?: string
+          source_version?: string
+          checked_at?: string
+          suppressed_at?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      external_provider_sync_runs: {
+        Row: {
+          id: string
+          source: string
+          source_version: string | null
+          status: string
+          imported: number
+          skipped: number
+          retired: number
+          error: string | null
+          started_at: string
+          finished_at: string | null
+        }
+        Insert: {
+          id?: string
+          source: string
+          source_version?: string | null
+          status?: string
+          imported?: number
+          skipped?: number
+          retired?: number
+          error?: string | null
+          started_at?: string
+          finished_at?: string | null
+        }
+        Update: {
+          id?: string
+          source?: string
+          source_version?: string | null
+          status?: string
+          imported?: number
+          skipped?: number
+          retired?: number
+          error?: string | null
+          started_at?: string
+          finished_at?: string | null
+        }
+        Relationships: []
+      }
       event_processing_log: {
         Row: {
           consumer: string

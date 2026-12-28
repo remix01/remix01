@@ -18,3 +18,12 @@ Nastavitve za pool: `LLM_PROVIDER_ORDER` (privzeto `anthropic,openai`; možna st
 | Spremenljivka | Privzeto | Učinek |
 |---|---|---|
 | `NEXT_PUBLIC_CONCIERGE_V1` | vklopljeno | Widget kliče `/api/v1/concierge`. Samo vrednost `false` ga vrne na `/api/ai/concierge`. Vrednost se vgradi ob gradnji, zato je po spremembi potreben nov deploy. |
+
+## Zunanji izvajalci
+
+Opis, viri in postopek vklopa: `docs/EXTERNAL_PROVIDERS.md`. Vklopi samo vrednost `true`.
+
+| Flag | Privzeto | Učinek | Pogoj |
+|---|---|---|---|
+| `EXTERNAL_PROVIDERS_SYNC_ENABLED` | `false` | Tedenski prevzem podjetij iz registra AJPES | migracija `migrations_after_release/20261228120000_external_providers.sql` in `AJPES_HVD_API_KEY` |
+| `EXTERNAL_PROVIDERS_ENABLED` | `false` | Pri manj kot 3 ustreznih partnerjih prikaže ločeno skupino zunanjih izvajalcev | uspešen prevzem |

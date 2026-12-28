@@ -28,6 +28,7 @@ ohlapnejše pravice od sedanjih.
 | `migrations/20261228080000_inquiry_retention` | ob objavi v `main` | Funkciji za dnevno opravilo `data-retention`: `run_inquiry_retention` (roki iz politike zasebnosti) in `unused_inquiry_files`. Sama uvedba ne briše ničesar; opravilo briše šele z `RETENTION_DELETE_ENABLED=true`. |
 | `migrations_after_release/20261225100000_exploration_events` | pred vklopom `CONCIERGE_TRACE_ENABLED` | Tabela za sled AI Concierge. |
 | `migrations_after_release/20261225100100_povprasevanja_approval_state` | pred vklopom `CONCIERGE_APPROVAL_ENABLED` (samo demo) | Stolpec `povprasevanja.approval_state`. |
+| `migrations_after_release/20261228120000_external_providers` | pred vklopom `EXTERNAL_PROVIDERS_SYNC_ENABLED` | Tabeli `external_providers` in `external_provider_sync_runs` za izvajalce iz javnega registra. Dostop ima samo strežnik. |
 
 Po uvedbi vrstico iz tabele izbrišite.
 

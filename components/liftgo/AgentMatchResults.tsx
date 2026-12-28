@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -16,10 +16,12 @@ interface MatchResult {
 
 interface AgentMatchResultsProps {
   povprasevanjeId: string
+  /** Shown below the partners once the search has finished */
+  afterResults?: ReactNode
   onSelectObrtnik?: (obrtknikId: string) => void
 }
 
-export function AgentMatchResults({ povprasevanjeId, onSelectObrtnik }: AgentMatchResultsProps) {
+export function AgentMatchResults({ povprasevanjeId, onSelectObrtnik, afterResults }: AgentMatchResultsProps) {
   const [loading, setLoading] = useState(false)
   const [results, setResults] = useState<MatchResult[] | null>(null)
   const [reasoning, setReasoning] = useState<string>('')
@@ -194,6 +196,8 @@ export function AgentMatchResults({ povprasevanjeId, onSelectObrtnik }: AgentMat
           </p>
         </div>
       )}
+
+      {results && !loading && afterResults}
     </div>
   )
 }
