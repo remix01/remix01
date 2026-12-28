@@ -9,6 +9,7 @@ export function fakeSupabase(tables: Record<string, Row[]>, unique: Record<strin
     let op = 'select'
     let payload: any
     let max = Infinity
+    let first = 0
 
     const conflicts = () => {
       const column = unique[table]
@@ -30,7 +31,11 @@ export function fakeSupabase(tables: Record<string, Row[]>, unique: Record<strin
         hits.forEach((row) => Object.assign(row, payload))
       }
       // Copies, as from a real database: later updates must not change them
-      return hits.slice(0, max).map((row) => ({ ...row }))
+      return hits.slice(first, max).map((row) => ({ ...row }))
+    }
+    const result = () => {
+      const data = run()
+      return { data, error: null, count: data.length }
     }
     const one = (required: boolean) => {
       if (conflicts()) return Promise.resolve(duplicate)
@@ -50,12 +55,15 @@ export function fakeSupabase(tables: Record<string, Row[]>, unique: Record<strin
       lte: (c: string, v: any) => (filters.push((r) => r[c] <= v), q),
       gt: (c: string, v: any) => (filters.push((r) => r[c] > v), q),
       not: (c: string) => (filters.push((r) => r[c] !== null && r[c] !== undefined), q),
+      gte: (c: string, v: any) => (filters.push((r) => r[c] >= v), q),
+      contains: (c: string, v: any[]) => (filters.push((r) => v.every((x) => r[c]?.includes(x))), q),
+      range: (from: number, to: number) => ((first = from), (max = to + 1), q),
       or: () => q,
       order: () => q,
       limit: (n: number) => ((max = n), q),
       single: () => one(true),
       maybeSingle: () => one(false),
-      then: (ok: any, bad: any) => Promise.resolve(conflicts() ? duplicate : { data: run(), error: null }).then(ok, bad),
+      then: (ok: any, bad: any) => Promise.resolve(conflicts() ? duplicate : result()).then(ok, bad),
     }
     return q
   }
