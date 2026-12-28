@@ -3,9 +3,6 @@ import { Breadcrumb } from '@/components/seo/breadcrumb'
 import { CatalogFilters } from '@/components/mojstri/CatalogFilters'
 import { MojsterCard } from '@/components/mojstri/MojsterCard'
 import { listVerifiedObrtniki, getActiveSpecialnosti, getActiveLokacije } from '@/lib/dal/obrtniki'
-import { ExternalProviders } from '@/components/external-providers/ExternalProviders'
-import { getCategoryBySlugPublic } from '@/lib/dal/categories.read'
-import { isExternalProvidersEnabled } from '@/lib/external-providers/flags'
 import { getCityBySlug } from '@/lib/seo/locations'
 
 export const revalidate = 60 // ISR — osveži vsakih 60 sekund
@@ -44,10 +41,6 @@ export default async function MojstriCatalogPage(props: PageProps) {
     getActiveSpecialnosti(),
     getActiveLokacije(),
   ])
-
-  const externalCategory = isExternalProvidersEnabled() && kategorija && lokacija
-    ? await getCategoryBySlugPublic(kategorija)
-    : null
 
   return (
     <main className="min-h-screen bg-muted">
@@ -114,7 +107,6 @@ export default async function MojstriCatalogPage(props: PageProps) {
                   </a>
                 </div>
               )}
-              <ExternalProviders categoryId={externalCategory?.id} city={lokacija} />
             </section>
           </div>
         </div>

@@ -8,7 +8,6 @@ import { Star, MapPin, Calendar, DollarSign, Shield } from 'lucide-react'
 import { AcceptOfferButton } from '@/components/dashboard/stranka/AcceptOfferButton'
 import { ReviewModal } from '@/components/dashboard/stranka/ReviewModal'
 import { MarkCompleteButton } from '@/components/dashboard/stranka/MarkCompleteButton'
-import { ExternalProviders } from '@/components/external-providers/ExternalProviders'
 import { InstantMatchPanel } from '@/components/dashboard/stranka/InstantMatchPanel'
 
 export const metadata = {
@@ -272,10 +271,7 @@ export default async function InquiryDetailPage({
       {/* Instant Match — shown when open and no offers yet */}
       {showInstantMatch && (
         <div className="mb-8">
-          <InstantMatchPanel
-            povprasevanjeId={id}
-            afterResults={<ExternalProviders categoryId={povprasevanje.category_id} city={povprasevanje.location_city} />}
-          />
+          <InstantMatchPanel povprasevanjeId={id} />
         </div>
       )}
 

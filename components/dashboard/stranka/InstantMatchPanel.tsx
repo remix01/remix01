@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Zap, Star, MapPin, Shield, Loader2, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 
@@ -17,11 +17,9 @@ interface Match {
 
 interface InstantMatchPanelProps {
   povprasevanjeId: string
-  /** Shown below the partners once the search has finished */
-  afterResults?: ReactNode
 }
 
-export function InstantMatchPanel({ povprasevanjeId, afterResults }: InstantMatchPanelProps) {
+export function InstantMatchPanel({ povprasevanjeId }: InstantMatchPanelProps) {
   const [matches, setMatches] = useState<Match[]>([])
   const [reasoning, setReasoning] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -182,7 +180,6 @@ export function InstantMatchPanel({ povprasevanjeId, afterResults }: InstantMatc
           ))}
         </div>
       )}
-      {afterResults && <div className="px-5 pb-5 empty:hidden">{afterResults}</div>}
     </div>
   )
 }

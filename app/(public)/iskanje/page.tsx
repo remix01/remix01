@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Search, MapPin, Star, Filter } from 'lucide-react'
 import Link from 'next/link'
-import { ExternalProviders } from '@/components/external-providers/ExternalProviders'
 import { CRAFTSMAN_PUBLIC_COLUMNS } from '@/lib/dal/craftsman-columns'
 
 interface SearchFilters {
@@ -32,7 +31,6 @@ export default function SearchPage() {
   const [loading, setLoading] = useState(false)
   const [totalCount, setTotalCount] = useState(0)
   const [categories, setCategories] = useState<any[]>([])
-  const [searched, setSearched] = useState({ category: '', city: '' })
 
   useEffect(() => {
     loadCategories()
@@ -55,7 +53,6 @@ export default function SearchPage() {
 
   async function handleSearch() {
     setLoading(true)
-    setSearched({ category: filters.category, city: filters.city })
     try {
       let query = supabase
         .from('obrtnik_profiles')
@@ -255,7 +252,6 @@ export default function SearchPage() {
             </Button>
           </div>
         )}
-        {!loading && <ExternalProviders categoryId={searched.category} city={searched.city} />}
       </div>
     </main>
   )

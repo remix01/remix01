@@ -60,10 +60,6 @@
     {
       "path": "/api/cron/data-retention",
       "schedule": "0 5 * * *"
-    },
-    {
-      "path": "/api/cron/external-providers-sync",
-      "schedule": "20 2 * * 0"
     }
   ]
 }

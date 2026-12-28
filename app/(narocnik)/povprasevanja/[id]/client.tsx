@@ -4,7 +4,6 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import PonudbeList from '@/components/narocnik/ponudbe-list'
-import { ExternalProviders } from '@/components/external-providers/ExternalProviders'
 import { AgentMatchResults } from '@/components/liftgo/AgentMatchResults'
 import { AgentDialog } from '@/components/agents/AgentDialog'
 import { Card } from '@/components/ui/card'
@@ -147,10 +146,7 @@ export function PovprasevanjeDetailClient({
         {/* Section 2: Agent Matches (only if status is odprto) */}
         {povprasevanje.status === 'odprto' && (
           <div className="mb-8">
-            <AgentMatchResults
-              povprasevanjeId={id}
-              afterResults={<ExternalProviders categoryId={povprasevanje.category_id} city={povprasevanje.location_city} />}
-            />
+            <AgentMatchResults povprasevanjeId={id} />
           </div>
         )}
 
