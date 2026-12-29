@@ -2,6 +2,7 @@ import type Stripe from 'stripe'
 import { stripe } from '@/lib/stripe/client'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { getEscrowByPaymentIntent, getEscrowTransaction, writeAuditLog, type EscrowStatus } from '@/lib/escrow'
+import { reopenDispute, syncDispute } from '@/lib/services/escrowDispute'
 import { sendNotification } from '@/lib/notifications'
 import { eventBus } from '@/lib/events/eventBus'
 
@@ -26,6 +27,8 @@ export interface SettlementContext {
   actor: Actor
   actorId?: string
   reason?: string
+  /** Saved on the dispute record */
+  adminNotes?: string
 }
 
 export interface SettlementResult {
@@ -91,7 +94,17 @@ async function settle(escrowId: string, op: Operation, from: 'paid' | 'disputed'
     const current = (await getEscrowTransaction(escrowId))?.status
     throw new EscrowError(`Transakcija je v stanju '${current}', zato operacija ni mogoča.`, 409)
   }
+  // The dispute, if there is one, shows the decision while Stripe works on it
+  if (ctx.actor === 'admin') {
+    await followDispute(escrowId, { adminId: ctx.actorId, notes: ctx.adminNotes })
+  }
   return run(claimed, op, from, ctx)
+}
+
+/** The record must not stop or fail a settlement; the cron repeats what could not be saved. */
+async function followDispute(escrowId: string, decision?: Parameters<typeof syncDispute>[1]) {
+  await syncDispute(escrowId, decision).catch((err: unknown) =>
+    console.error(`[ESCROW] dispute of ${escrowId} not updated:`, message(err)))
 }
 
 /** Finishes a settlement whose process died or whose Stripe outcome was unknown. */
@@ -178,6 +191,8 @@ async function run(escrow: any, op: Operation, from: 'paid' | 'disputed', ctx: S
       console.error(`[ESCROW] ${op} of ${escrow.id} interrupted, left for recovery:`, message(err))
     }
     throw err
+  } finally {
+    await followDispute(escrow.id)
   }
 }
 
@@ -367,6 +382,61 @@ export async function confirmedRefund(escrow: any): Promise<{ refundId: string |
   return undefined
 }
 
+/**
+ * A refund that failed. While its settlement is waiting, that settlement ends and an admin
+ * decides again. Banks can also reject a refund days after Stripe called it succeeded; then
+ * the closed escrow is opened again. No money moves here.
+ */
+export async function refundFailed(escrow: any, refund: Pick<Stripe.Refund, 'id' | 'metadata'>): Promise<void> {
+  if (['releasing', 'resolving'].includes(escrow.status)) {
+    // Another refund says nothing about the settlement that is waiting now
+    if (escrow.stripe_release_status !== 'refund' || refund.metadata?.escrow_id !== escrow.id ||
+      refund.metadata?.lock_version !== String(escrow.lock_version)) return
+    try {
+      await resumeSettlement(escrow.id)
+    } catch (err) {
+      const now = await getEscrowTransaction(escrow.id)
+      // Expected: the claim was given back. If not, Stripe has to send the event again.
+      if (now?.status === escrow.status && now?.lock_version === escrow.lock_version) throw err
+    }
+    return
+  }
+
+  const interrupted = ['paid', 'disputed'].includes(escrow.status) && escrow.stripe_release_status === 'review'
+  if (escrow.status !== 'refunded' && !interrupted) return
+  const pi = await stripe.paymentIntents.retrieve(escrow.stripe_payment_intent_id)
+  if (pi.status !== 'succeeded' || (await refundsOf(pi)).confirmed) return
+
+  if (escrow.status === 'refunded') {
+    const { data: disputes, error: disputeError } = await supabaseAdmin
+      .from('escrow_disputes').select('id').eq('escrow_id', escrow.id).limit(1)
+    if (disputeError) throw new Error(`[ESCROW] failed refund: ${disputeError.message}`)
+    const status: EscrowStatus = disputes?.length ? 'disputed' : 'paid'
+    // Not an allowed transition, so that nothing else can open a closed escrow
+    const { data, error } = await supabaseAdmin
+      .from('escrow_transactions')
+      .update({ status, stripe_release_status: 'review', refunded_at: null, notes: `Vračilo ${refund.id} pri banki ni uspelo. Stranka denarja ni prejela.` })
+      .eq('id', escrow.id)
+      .eq('status', 'refunded')
+      .eq('lock_version', escrow.lock_version)
+      .select('id')
+    if (error) throw new Error(`[ESCROW] failed refund: ${error.message}`)
+    if (!data?.length) return
+    console.error(`[ESCROW] refund ${refund.id} of ${escrow.id} failed after it had succeeded`)
+    await writeAuditLog({
+      transactionId: escrow.id,
+      eventType: status === 'disputed' ? 'dispute_opened' : 'paid',
+      actor: 'system',
+      statusBefore: 'refunded',
+      statusAfter: status,
+      amountCents: escrow.amount_total_cents,
+      metadata: { reason: 'refund_failed', refundId: refund.id },
+    })
+  }
+  // Also when an earlier delivery of the event died after the update above
+  await reopenDispute(escrow.id)
+}
+
 /** Cancels the authorisation, or refunds the charge if it was already captured. */
 async function returnMoney(escrow: any): Promise<{ refundId: string | null; confirmed: boolean }> {
   const pi = await stripe.paymentIntents.retrieve(escrow.stripe_payment_intent_id)
@@ -427,6 +497,8 @@ async function finalize(escrow: any, status: 'released' | 'refunded', from: Escr
     // Stripe's webhook for the same money can be faster than this response
     const current = (await getEscrowTransaction(escrow.id))?.status
     if (current !== status) throw new Error(`[ESCROW] finalize: ${escrow.id} is '${current}', expected '${status}'`)
+    // It is in the audit log already; only a person's decision adds something
+    if (ctx.actor === 'system') return
   }
 
   await writeAuditLog({

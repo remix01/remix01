@@ -7,6 +7,7 @@ import { validateStringLength, collectErrors } from '@/lib/validation'
 import { apiSuccess, badRequest, conflict, internalError, unauthorized } from '@/lib/api-response'
 import { enqueue } from '@/lib/jobs/queue'
 import { withIdempotency } from '@/lib/idempotency/withIdempotency'
+import { syncDispute, UNRESOLVED_DISPUTE } from '@/lib/services/escrowDispute'
 import { escrowParty } from '@/lib/services/escrowAccess'
 
 /** True when the insert went through although its response was lost. */
@@ -15,10 +16,22 @@ async function disputeWasSaved(escrowId: string): Promise<boolean> {
     .from('escrow_disputes')
     .select('id')
     .eq('escrow_id', escrowId)
-    .in('status', ['open', 'investigating', 'escalated'])
+    .in('status', UNRESOLVED_DISPUTE)
     .limit(1)
   if (error) throw new Error(error.message)
   return !!data?.length
+}
+
+/** A new objection while the payout of the last decision was still waiting: the same record is open again. */
+async function reopenWaiting(escrowId: string, reason: string) {
+  await syncDispute(escrowId)
+  const disputes = () => supabaseAdmin.from('escrow_disputes')
+  const { data, error } = await disputes().select('id, description').eq('escrow_id', escrowId).in('status', UNRESOLVED_DISPUTE).limit(1)
+  if (error) throw new Error(error.message)
+  if (!data?.length) return
+  const description = [data[0].description, `Ponovno odprto: ${reason}`].filter(Boolean).join('\n\n')
+  const { error: saveError } = await disputes().update({ description }).eq('id', data[0].id)
+  if (saveError) throw new Error(saveError.message)
 }
 
 /** Stops the payout until an admin decides. Only for the two parties. */
@@ -74,8 +87,10 @@ async function handler(request: NextRequest) {
       description: description?.trim() || null,
       status: 'open',
     })
-    if (disputeErr?.code === '23505') return conflict('A dispute is already open for this transaction.')
-    if (disputeErr && !(await disputeWasSaved(escrow.id))) {
+    if (disputeErr?.code === '23505') {
+      if (escrow.status !== 'paid') return conflict('A dispute is already open for this transaction.')
+      await reopenWaiting(escrow.id, reason.trim())
+    } else if (disputeErr && !(await disputeWasSaved(escrow.id))) {
       if (escrow.status === 'paid') await undoUnsavedDispute(escrow)
       throw new Error(disputeErr.message)
     }

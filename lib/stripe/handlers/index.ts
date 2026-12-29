@@ -6,7 +6,8 @@ import { handleSubscriptionUpdated } from './subscriptionUpdated'
 import { handleConnectAccount } from './connectAccount'
 import { handleInvoicePaymentFailed, handleInvoicePaymentSucceeded } from './invoiceEvents'
 import { applyStripePaymentEvent } from '@/lib/services/paymentStateService'
-import { confirmedRefund, verifiedTransfer } from '@/lib/services/escrowSettlement'
+import { syncDispute } from '@/lib/services/escrowDispute'
+import { confirmedRefund, refundFailed, verifiedTransfer } from '@/lib/services/escrowSettlement'
 import { getEscrowByPaymentIntent } from '@/lib/escrow'
 
 /** States in which LiftGO still holds the money or is moving it. */
@@ -87,13 +88,17 @@ async function handleChargeRefunded(event: Stripe.Event) {
   }
 }
 
-/** A pending refund was confirmed or has failed. A failed one is left to the cron, which gives the money back to an admin's decision. */
+/** A pending refund was confirmed, or it failed and an admin has to decide again. */
 async function handleRefundUpdated(event: Stripe.Event) {
-  const { payment_intent } = event.data.object as Stripe.Refund
-  const piId = typeof payment_intent === 'string' ? payment_intent : payment_intent?.id
+  const object = event.data.object as Stripe.Refund
+  const piId = typeof object.payment_intent === 'string' ? object.payment_intent : object.payment_intent?.id
   if (!piId) return
   const escrow = await getEscrowByPaymentIntent(piId)
-  if (!escrow || !HOLDING.includes(escrow.status)) return
+  if (!escrow) return
+  if (object.status === 'failed' || object.status === 'canceled') return refundFailed(escrow, object)
+  // Closed already: finish what an interrupted delivery may have left behind
+  if (!HOLDING.includes(escrow.status)) return syncDispute(escrow.id)
+
   const refund = await confirmedRefund(escrow)
   if (!refund) return
 
