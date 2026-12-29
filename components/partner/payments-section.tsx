@@ -6,6 +6,14 @@ import { Button } from '@/components/ui/button'
 import { CheckCircle, AlertCircle, Clock, ExternalLink } from 'lucide-react'
 import type { EarningsResponseDto } from '@/lib/craftsman/earnings/types'
 
+const BANK_STATUS: Record<string, string> = {
+  paid: 'Izplačano na banko',
+  in_transit: 'Na poti na banko',
+  pending: 'V pripravi',
+  failed: 'Ni uspelo',
+  canceled: 'Preklicano',
+}
+
 interface PaymentsSectionProps {
   partnerId: string
 }
@@ -155,7 +163,7 @@ export function PaymentsSection({ partnerId }: PaymentsSectionProps) {
           </p>
         </Card>
         <Card className="p-6">
-          <p className="text-sm text-muted-foreground">Čakajoča izplačila</p>
+          <p className="text-sm text-muted-foreground">V hrambi pri LiftGO</p>
           <p className="text-2xl font-bold mt-2">
             {formatCurrency(data.statistics.pendingPayouts)}
           </p>
@@ -164,10 +172,10 @@ export function PaymentsSection({ partnerId }: PaymentsSectionProps) {
 
       {/* Recent Payouts Table */}
       <Card className="p-6">
-        <h3 className="text-lg font-semibold mb-4">Zadnja izplačila</h3>
+        <h3 className="text-lg font-semibold mb-4">Nakazila na vaš Stripe račun</h3>
         {data.recentPayouts.length === 0 ? (
           <p className="text-muted-foreground text-center py-8">
-            Še nimate izplačil.
+            Še nimate nakazil.
           </p>
         ) : (
           <div className="overflow-x-auto">
@@ -197,7 +205,7 @@ export function PaymentsSection({ partnerId }: PaymentsSectionProps) {
                     <td className="py-3 px-4">
                       <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-1 text-xs font-medium text-green-700 dark:bg-green-900/20 dark:text-green-400">
                         <CheckCircle className="h-3 w-3" />
-                        Izplačano
+                        Nakazano na Stripe
                       </span>
                     </td>
                   </tr>
@@ -205,6 +213,26 @@ export function PaymentsSection({ partnerId }: PaymentsSectionProps) {
               </tbody>
             </table>
           </div>
+        )}
+      </Card>
+
+      {/* Stripe pays out to the bank on its own schedule */}
+      <Card className="p-6">
+        <h3 className="text-lg font-semibold mb-4">Izplačila na bančni račun</h3>
+        {!data.bankPayouts?.length ? (
+          <p className="text-muted-foreground text-center py-8">
+            {data.bankPayouts ? 'Stripe še ni izvedel izplačila na vaš bančni račun.' : 'Podatkov Stripe trenutno ni mogoče prebrati.'}
+          </p>
+        ) : (
+          <ul>
+            {data.bankPayouts.map((payout) => (
+              <li key={payout.id} className="flex flex-wrap justify-between gap-2 border-b py-3 px-4 text-sm last:border-0">
+                <span>{formatDate(payout.arrival_date)}</span>
+                <span className="font-medium">{formatCurrency(payout.amount)}</span>
+                <span className="text-muted-foreground">{BANK_STATUS[payout.status] ?? payout.status}</span>
+              </li>
+            ))}
+          </ul>
         )}
       </Card>
     </div>

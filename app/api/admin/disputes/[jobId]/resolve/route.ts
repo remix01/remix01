@@ -74,6 +74,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
     }
 
     const payment = job.payment
+    if (payment.stripe_transfer_id) {
+      return NextResponse.json({ error: 'Craftworker was already paid, check the transfer in Stripe' }, { status: 409 })
+    }
     const netAmount = Number(payment.amount) - Number(payment.platform_fee)
 
     let customerRefund = 0
@@ -99,7 +102,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
         await stripe.refunds.create({
           payment_intent: payment.stripe_payment_intent_id,
           amount: Math.round(customerRefund * 100), // Convert to cents
-        })
+        }, { idempotencyKey: `dispute-refund:${payment.id}` })
       }
 
       // Transfer to craftworker if applicable
@@ -112,7 +115,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
             jobId: job.id,
             resolution: 'dispute_resolved',
           }
-        })
+        }, { idempotencyKey: `dispute-transfer:${payment.id}` })
 
         await supabaseAdmin
           .from('payment')

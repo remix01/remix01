@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { Download } from 'lucide-react'
+import { isMoneyIn, PAYMENT_STAGE_LABELS, type PaymentStage } from '@/lib/payments/stage'
 
 interface Transaction {
   id: string
@@ -12,7 +13,7 @@ interface Transaction {
   stranka_name: string
   obrtnik_name: string
   amount: number
-  payment_status: string
+  payment_status: PaymentStage
 }
 
 interface Payout {
@@ -61,8 +62,8 @@ export function PaymentsTable() {
       setTransactions(txns)
       setPayouts(pyts)
 
-      const totalRev = txns.reduce((sum, tx) => sum + (tx.payment_status === 'succeeded' ? tx.amount : 0), 0)
-      const pendingEsc = txns.reduce((sum, tx) => sum + (tx.payment_status === 'pending' ? tx.amount : 0), 0)
+      const totalRev = txns.reduce((sum, tx) => sum + (isMoneyIn(tx.payment_status) ? tx.amount : 0), 0)
+      const pendingEsc = txns.reduce((sum, tx) => sum + (['held', 'waiting'].includes(tx.payment_status) ? tx.amount : 0), 0)
       const totalPay = pyts.reduce((sum, p) => sum + p.amount, 0)
 
       setStats({
@@ -84,7 +85,7 @@ export function PaymentsTable() {
       // Create CSV content
       let csv = 'Date,Customer,Craftsman,Amount,Status\n'
       transactions.forEach(tx => {
-        csv += `"${new Date(tx.created_at).toLocaleDateString('sl-SI')}","${tx.stranka_name}","${tx.obrtnik_name}","${tx.amount}","${tx.payment_status}"\n`
+        csv += `"${new Date(tx.created_at).toLocaleDateString('sl-SI')}","${tx.stranka_name}","${tx.obrtnik_name}","${tx.amount}","${PAYMENT_STAGE_LABELS[tx.payment_status]}"\n`
       })
 
       const blob = new Blob([csv], { type: 'text/csv' })
@@ -101,14 +102,13 @@ export function PaymentsTable() {
     }
   }
 
-  const getStatusBadge = (status: string) => {
-    const variants: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
-      succeeded: 'default',
-      pending: 'secondary',
-      failed: 'destructive',
+  const getStatusBadge = (status: PaymentStage) => {
+    const variants: Partial<Record<PaymentStage, 'default' | 'secondary' | 'destructive' | 'outline'>> = {
+      transferred: 'default',
+      disputed: 'destructive',
       refunded: 'outline',
     }
-    return <Badge variant={variants[status] || 'secondary'}>{status}</Badge>
+    return <Badge variant={variants[status] || 'secondary'}>{PAYMENT_STAGE_LABELS[status]}</Badge>
   }
 
   if (loading) {
@@ -128,15 +128,15 @@ export function PaymentsTable() {
           <div className="text-3xl font-bold">{stats.totalTransactions}</div>
         </Card>
         <Card className="p-6">
-          <div className="text-sm font-medium text-muted-foreground mb-1">Skupaj prihodkov</div>
+          <div className="text-sm font-medium text-muted-foreground mb-1">Prejeta plačila</div>
           <div className="text-3xl font-bold">€{stats.totalRevenue.toFixed(2)}</div>
         </Card>
         <Card className="p-6">
-          <div className="text-sm font-medium text-muted-foreground mb-1">Čakajočih escrow</div>
+          <div className="text-sm font-medium text-muted-foreground mb-1">V hrambi pri LiftGO</div>
           <div className="text-3xl font-bold">€{stats.pendingEscrow.toFixed(2)}</div>
         </Card>
         <Card className="p-6">
-          <div className="text-sm font-medium text-muted-foreground mb-1">Izplačanih obrtnikov</div>
+          <div className="text-sm font-medium text-muted-foreground mb-1">Nakazano na Stripe račune</div>
           <div className="text-3xl font-bold">€{stats.totalPayouts.toFixed(2)}</div>
         </Card>
       </div>
@@ -190,11 +190,11 @@ export function PaymentsTable() {
 
       {/* Payouts Table */}
       <div>
-        <h3 className="text-lg font-semibold mb-4">Izplačila obrtnikov</h3>
+        <h3 className="text-lg font-semibold mb-4">Nakazila na Stripe račune obrtnikov</h3>
         <div className="rounded-lg border bg-card overflow-hidden">
           {payouts.length === 0 ? (
             <div className="p-8 text-center text-muted-foreground">
-              Ni izplačil
+              Ni nakazil
             </div>
           ) : (
             <div className="overflow-x-auto">

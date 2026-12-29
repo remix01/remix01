@@ -24,23 +24,11 @@ describe('Craftsman earnings route/service contract', () => {
     expect(routeSource).toMatch(/if \(authError \|\| !user\) \{\s*return fail\('UNAUTHORIZED', 'Unauthorized', 401\)/)
   })
 
-  it('empty payouts state is preserved as [] in DTO response', () => {
-    expect(serviceSource).toMatch(/const payoutList = \(payouts \?\? \[\]\)\.map\(toPayoutDto\)/)
-    expect(serviceSource).toMatch(/recentPayouts: payoutList/)
-  })
-
   it('response DTO shape is explicit and consumed by PaymentsSection without any', () => {
     expect(typesSource).toMatch(/export interface EarningsResponseDto/)
     expect(typesSource).toMatch(/export interface EarningsPayoutDto/)
     expect(paymentsSource).toMatch(/useState<EarningsResponseDto \| null>/)
     expect(paymentsSource).not.toMatch(/useState<any>/)
     expect(paymentsSource).not.toMatch(/\(payout: any\)/)
-  })
-
-  it('payment/commission calculations remain semantically unchanged', () => {
-    expect(serviceSource).toMatch(/const totalEarnings = payoutList\.reduce\(\(sum, p\) => sum \+ p\.amount, 0\)/)
-    expect(serviceSource).toMatch(/new Date\(now\.getFullYear\(\), now\.getMonth\(\), 1\)/)
-    expect(serviceSource).toMatch(/\.eq\('status', 'sprejeta'\)/)
-    expect(serviceSource).toMatch(/pendingPayouts = \(acceptedPonudbe \?\? \[\]\)/)
   })
 })

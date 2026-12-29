@@ -74,7 +74,7 @@ async function handler(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: 'Sredstva sproščena. Izplačilo bo obdelano v 2–5 delovnih dneh.',
+      message: 'Sredstva so nakazana na Stripe račun izvajalca. Izplačilo na bančni račun izvede Stripe.',
       payoutCents: escrow.payout_cents,
     })
   } catch (err) {

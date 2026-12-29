@@ -14,10 +14,12 @@ import { OfferComparisonAgent } from '@/components/agent/OfferComparisonAgent'
 import { SchedulingAssistant } from '@/components/agent/SchedulingAssistant'
 import { PovprasevanjeActions } from '@/components/narocnik/povprasevanje-actions'
 import Link from 'next/link'
+import { canRelease, PAYMENT_STAGE_CUSTOMER_TEXT, type PaymentStage } from '@/lib/payments/stage'
 
 export function PovprasevanjeDetailClient({
   povprasevanje,
   ponudbe,
+  paymentStage,
   id,
   createdDate,
   urgencyLabels,
@@ -52,7 +54,7 @@ export function PovprasevanjeDetailClient({
   }, [id, ponudbe, router])
 
   const handleReleasePayment = async () => {
-    if (!confirm('Ste prepričani da je delo opravljeno? Plačilo bo sproščeno mojstru.')) return
+    if (!confirm('Ste prepričani da je delo opravljeno? Sredstva bodo nakazana mojstru.')) return
     setReleasing(true)
     try {
       const res = await fetch('/api/escrow/release', {
@@ -64,8 +66,9 @@ export function PovprasevanjeDetailClient({
         // Confirmed, but the craftsman cannot be paid yet
         const data = await res.json().catch(() => null)
         alert(data?.message ?? 'Delo je potrjeno, izplačilo še čaka.')
+        router.refresh()
       } else if (res.ok) {
-        alert('✅ Plačilo uspešno sproščeno!')
+        alert('✅ Sredstva so nakazana na Stripe račun mojstra.')
         router.refresh()
       } else {
         const data = await res.json().catch(() => null)
@@ -220,17 +223,21 @@ export function PovprasevanjeDetailClient({
         {/* Section 5: Payment Release UI */}
         {activePonudba?.status === 'sprejeta' && (
           <div className="border border-green-200 bg-green-50 rounded-xl p-6">
-            <h3 className="font-semibold text-green-900 mb-2">✅ Je mojster opravil delo?</h3>
-            <p className="text-sm text-green-700 mb-4">
-              Ko potrdite opravljeno delo, se plačilo sprosti mojstru.
+            <h3 className="font-semibold text-green-900 mb-2">
+              {canRelease(paymentStage) ? '✅ Je mojster opravil delo?' : 'Plačilo'}
+            </h3>
+            <p className="text-sm text-green-700">
+              {paymentStage
+                ? PAYMENT_STAGE_CUSTOMER_TEXT[paymentStage as PaymentStage]
+                : 'Stanja plačila trenutno ni mogoče preveriti. Osvežite stran.'}
             </p>
-            <button
+            {canRelease(paymentStage) && <button
               onClick={handleReleasePayment}
               disabled={releasing}
-              className="bg-green-600 text-white px-6 py-3 rounded-lg font-medium hover:bg-green-700 disabled:opacity-50 w-full"
+              className="bg-green-600 text-white px-6 py-3 rounded-lg font-medium hover:bg-green-700 disabled:opacity-50 w-full mt-4"
             >
               {releasing ? 'Sproščam plačilo...' : '✅ Potrdi opravljeno delo'}
-            </button>
+            </button>}
           </div>
         )}
       </div>
