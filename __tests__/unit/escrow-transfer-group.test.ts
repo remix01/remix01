@@ -47,7 +47,7 @@ beforeEach(() => {
     paymentIntents: { retrieve: jest.fn(async (id: string) => pi(id)) },
     charges: { retrieve: jest.fn(async () => ({ transfer_group: OFFER })) },
     accounts: { retrieve: async () => ({ id: 'acct_1', payouts_enabled: true }) },
-    refunds: { create: jest.fn(async () => ({ id: 're_1', status: 'succeeded' })) },
+    refunds: { list: jest.fn(async () => ({ data: [] })), create: jest.fn(async () => ({ id: 're_1', status: 'succeeded' })) },
     transfers: {
       // Newest first, in pages
       list: jest.fn(async ({ transfer_group, limit, starting_after }: any) => {

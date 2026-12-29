@@ -33,6 +33,8 @@ export interface SettlementResult {
   status: EscrowStatus
   /** Money is captured, but the craftsman cannot be paid yet (no Stripe account) */
   payoutPending?: boolean
+  /** Stripe accepted the refund but has not confirmed it; the escrow stays claimed until it does */
+  refundPending?: boolean
 }
 
 export class EscrowError extends Error {
@@ -121,7 +123,19 @@ export async function resumeSettlement(escrowId: string): Promise<SettlementResu
 async function run(escrow: any, op: Operation, from: 'paid' | 'disputed', ctx: SettlementContext): Promise<SettlementResult> {
   try {
     if (op === 'refund') {
-      const refundId = await returnMoney(escrow)
+      const { refundId, confirmed } = await returnMoney(escrow)
+      if (!confirmed) {
+        // The claim stays: nobody can release or refund meanwhile. The refund webhook
+        // or the cron finishes it.
+        const { error } = await supabaseAdmin
+          .from('escrow_transactions')
+          .update({ notes: 'Vračilo čaka na potrditev Stripa.', ...(refundId && { stripe_refund_id: refundId }) })
+          .eq('id', escrow.id)
+          .eq('status', CLAIMED[from])
+        // Only information: the next step asks Stripe again
+        if (error) console.error(`[ESCROW] pending refund of ${escrow.id} not recorded:`, error.message)
+        return { escrowId: escrow.id, status: CLAIMED[from], refundPending: true }
+      }
       await finalize(escrow, 'refunded', from, ctx, {
         refunded_at: new Date().toISOString(),
         ...(refundId ? { stripe_refund_id: refundId } : {}),
@@ -130,6 +144,8 @@ async function run(escrow: any, op: Operation, from: 'paid' | 'disputed', ctx: S
     }
 
     const { pi, chargeId } = await captureFunds(escrow)
+    const { live } = await refundsOf(pi)
+    if (live.length) throw new ReviewRequiredError(`za plačilo že obstaja vračilo ${live[0].id}.`)
     const account = await payoutAccount(escrow.partner_id)
     // Before asking whether the account can be paid: it may have been paid already
     const existing = await findTransfer(escrow, pi, account, ctx.actor === 'admin')
@@ -310,31 +326,87 @@ async function payCraftsman(escrow: any, chargeId: string, destination: string):
   return transfer.id
 }
 
+/** Refunds that returned money or still may, and whether Stripe confirmed the whole amount. */
+async function refundsOf(pi: Stripe.PaymentIntent) {
+  const all: Stripe.Refund[] = []
+  let after: string | undefined
+  for (let more = pi.status === 'succeeded'; more;) {
+    const page = await stripe.refunds.list({ payment_intent: pi.id, limit: 100, ...(after && { starting_after: after }) })
+    all.push(...page.data)
+    after = page.data.at(-1)?.id
+    more = page.has_more && !!after
+  }
+  const live = all.filter((r) => r.status !== 'failed' && r.status !== 'canceled')
+  const total = (refunds: Stripe.Refund[]) => refunds.reduce((sum, r) => sum + r.amount, 0)
+  return {
+    all,
+    live,
+    requested: live.length > 0 && total(live) >= pi.amount_received,
+    confirmed: live.length > 0 && total(live.filter((r) => r.status === 'succeeded')) >= pi.amount_received,
+  }
+}
+
+/**
+ * For the refund webhooks: whether the customer has the whole amount back. The event alone
+ * does not say so, a refund can be pending. A refund that is under way outside our own
+ * settlement stops automation, so that the money is not paid out as well.
+ */
+export async function confirmedRefund(escrow: any): Promise<{ refundId: string | null } | undefined> {
+  const pi = await stripe.paymentIntents.retrieve(escrow.stripe_payment_intent_id)
+  if (pi.status === 'canceled') return { refundId: null }
+  const { live, confirmed } = await refundsOf(pi)
+  if (confirmed) return { refundId: live[0].id }
+  if (live.length) {
+    const { error } = await supabaseAdmin
+      .from('escrow_transactions')
+      .update({ stripe_release_status: 'review', notes: `Vračilo ${live[0].id} v Stripu še ni potrjeno ali ni celotno.` })
+      .eq('id', escrow.id)
+      .in('status', ['paid', 'disputed'])
+    if (error) throw new Error(`[ESCROW] review: ${error.message}`)
+  }
+  return undefined
+}
+
 /** Cancels the authorisation, or refunds the charge if it was already captured. */
-async function returnMoney(escrow: any): Promise<string | null> {
+async function returnMoney(escrow: any): Promise<{ refundId: string | null; confirmed: boolean }> {
   const pi = await stripe.paymentIntents.retrieve(escrow.stripe_payment_intent_id)
   // Money that was taken back in full is no obstacle to a refund
   if (await findTransfer(escrow, pi, await payoutAccount(escrow.partner_id), true)) {
     throw new EscrowError('Izvajalec je že izplačan. Najprej je treba v Stripu razveljaviti izplačilo.', 409)
   }
 
-  if (pi.status === 'canceled') return null
+  if (pi.status === 'canceled') return { refundId: null, confirmed: true }
   if (pi.status !== 'succeeded') {
-    await stripe.paymentIntents.cancel(pi.id, { cancellation_reason: 'requested_by_customer' })
-    return null
+    const cancelled = await stripe.paymentIntents.cancel(pi.id, { cancellation_reason: 'requested_by_customer' })
+    return { refundId: null, confirmed: cancelled.status === 'canceled' }
   }
+
+  const before = await refundsOf(pi)
+  if (before.requested) return { refundId: before.live[0].id, confirmed: before.confirmed }
+
+  // The refund of this very claim did not arrive. Stripe would replay its old answer for
+  // the same key, so an admin decides again, with a new claim.
+  const lost = before.all.find((r) => !before.live.includes(r) &&
+    r.metadata?.escrow_id === escrow.id && r.metadata?.lock_version === String(escrow.lock_version))
+  if (lost) throw new EscrowError(`Vračilo ni uspelo (Stripe: ${lost.failure_reason ?? lost.status}).`, 402)
 
   try {
     const refund = await stripe.refunds.create(
-      { payment_intent: pi.id, reason: 'requested_by_customer' },
+      {
+        payment_intent: pi.id,
+        reason: 'requested_by_customer',
+        metadata: { escrow_id: escrow.id, lock_version: String(escrow.lock_version) },
+      },
       { idempotencyKey: `escrow-refund:${escrow.id}:${escrow.lock_version}` },
     )
     if (refund.status === 'failed' || refund.status === 'canceled') {
       throw new EscrowError(`Vračilo ni uspelo (Stripe: ${refund.failure_reason ?? refund.status}).`, 402)
     }
-    return refund.id
+    // Together with earlier partial refunds, which may still be pending
+    return { refundId: refund.id, confirmed: refund.status === 'succeeded' && before.live.every((r) => r.status === 'succeeded') }
   } catch (err: any) {
-    if (err?.code === 'charge_already_refunded') return null
+    // Somebody was faster; the next check reads whether that refund succeeded
+    if (err?.code === 'charge_already_refunded') return { refundId: null, confirmed: false }
     throw err
   }
 }
@@ -491,7 +563,6 @@ export async function syncEscrowWithPaymentIntent(
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
-/** True when it is certain that Stripe did not carry the operation out. */
 /** The first request with this key has no answer yet. */
 const isStillRunning = (err: unknown) => (err as { code?: string } | null)?.code === 'idempotency_key_in_use'
 
@@ -500,6 +571,7 @@ function isKeyReusedDifferently(err: unknown): boolean {
   return (err as { type?: string } | null)?.type === 'StripeIdempotencyError' && !isStillRunning(err)
 }
 
+/** True when it is certain that Stripe did not carry the operation out. */
 function isDefinitive(err: unknown): boolean {
   if (err instanceof EscrowError) return true
   if (isStillRunning(err)) return false

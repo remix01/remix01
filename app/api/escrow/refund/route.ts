@@ -30,7 +30,14 @@ async function handler(request: NextRequest) {
       return badRequest(`Status '${escrow.status}' does not allow refunds.`)
     }
 
-    await refundEscrow(escrow.id, 'paid', { actor: 'admin', actorId: admin.userId, reason: reason ?? 'Admin refund' })
+    const result = await refundEscrow(escrow.id, 'paid', { actor: 'admin', actorId: admin.userId, reason: reason ?? 'Admin refund' })
+    if (result.refundPending) {
+      return apiSuccess({
+        refundId: null,
+        refundPending: true,
+        message: 'Stripe has accepted the refund but not confirmed it yet. Do not repeat it; the status changes when Stripe confirms.',
+      }, 202)
+    }
 
     Promise.all([
       enqueue('send_refund_email', {
