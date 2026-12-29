@@ -2067,6 +2067,7 @@ export type Database = {
           description: string | null
           notes: string | null
           lock_version: number
+          metadata: Json | null
         }
         Insert: {
           id?: string
@@ -2097,6 +2098,7 @@ export type Database = {
           description?: string | null
           notes?: string | null
           lock_version?: number
+          metadata?: Json | null
         }
         Update: {
           id?: string
@@ -2127,6 +2129,7 @@ export type Database = {
           description?: string | null
           notes?: string | null
           lock_version?: number
+          metadata?: Json | null
         }
         Relationships: [
           {
