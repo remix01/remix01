@@ -3,6 +3,7 @@ import { stripe } from '@/lib/stripe/client'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { getEscrowByPaymentIntent, getEscrowTransaction, writeAuditLog, type EscrowStatus } from '@/lib/escrow'
 import { syncDispute, type DisputeDecision } from '@/lib/services/escrowDispute'
+import { REFUND_FAILED } from '@/lib/payments/stage'
 import { sendNotification } from '@/lib/notifications'
 import { eventBus } from '@/lib/events/eventBus'
 
@@ -418,21 +419,33 @@ export async function refundFailed(escrow: any, refund: Pick<Stripe.Refund, 'id'
     const { data: disputes, error: disputeError } = await supabaseAdmin
       .from('escrow_disputes').select('id').eq('escrow_id', escrow.id).limit(1)
     if (disputeError) throw new Error(`[ESCROW] failed refund: ${disputeError.message}`)
-    const status: EscrowStatus = disputes?.length ? 'disputed' : 'paid'
+    let status: EscrowStatus = disputes?.length ? 'disputed' : 'paid'
+    const notes = `Vračilo ${refund.id} pri banki ni uspelo. Stranka denarja ni prejela.`
     // Not an allowed transition, so that nothing else can open a closed escrow
-    const { data, error } = await supabaseAdmin
-      .from('escrow_transactions')
-      .update({ status, stripe_release_status: 'review', refunded_at: null, notes: `Vračilo ${refund.id} pri banki ni uspelo. Stranka denarja ni prejela.` })
-      .eq('id', escrow.id)
-      .eq('status', 'refunded')
-      .eq('lock_version', escrow.lock_version)
-      .select('id')
+    const save = (fields: { status?: EscrowStatus; stripe_release_status: string; refunded_at?: null; notes: string }) =>
+      supabaseAdmin
+        .from('escrow_transactions')
+        .update(fields)
+        .eq('id', escrow.id)
+        .eq('status', 'refunded')
+        .eq('lock_version', escrow.lock_version)
+        .select('id')
+    let { data, error } = await save({ status, stripe_release_status: 'review', refunded_at: null, notes })
+    if (error?.code === '23505') {
+      // The customer has paid the offer again meanwhile, and only one payment of an offer can be open
+      if (escrow.stripe_release_status === REFUND_FAILED) return syncDispute(escrow.id)
+      status = 'refunded'
+      ;({ data, error } = await save({
+        stripe_release_status: REFUND_FAILED,
+        notes: `${notes} Ponudba ima že novo plačilo, zato vračilo ponovite v Stripu.`,
+      }))
+    }
     if (error) throw new Error(`[ESCROW] failed refund: ${error.message}`)
     if (!data?.length) return
     console.error(`[ESCROW] refund ${refund.id} of ${escrow.id} failed after it had succeeded`)
     await writeAuditLog({
       transactionId: escrow.id,
-      eventType: status === 'disputed' ? 'dispute_opened' : 'paid',
+      eventType: status === 'disputed' ? 'dispute_opened' : status,
       actor: 'system',
       statusBefore: 'refunded',
       statusAfter: status,
@@ -441,6 +454,22 @@ export async function refundFailed(escrow: any, refund: Pick<Stripe.Refund, 'id'
     })
   }
   // Also when an earlier delivery of the event died after the update above
+  await syncDispute(escrow.id)
+}
+
+/** An admin has repeated the failed refund of a closed escrow in Stripe. */
+export async function refundRepeated(escrow: any): Promise<void> {
+  if (escrow.status === 'refunded' && escrow.stripe_release_status === REFUND_FAILED) {
+    const refund = await confirmedRefund(escrow)
+    if (!refund) return
+    const { error } = await supabaseAdmin
+      .from('escrow_transactions')
+      .update({ stripe_release_status: 'refund', stripe_refund_id: refund.refundId, refunded_at: new Date().toISOString(), notes: null })
+      .eq('id', escrow.id)
+      .eq('status', 'refunded')
+      .eq('stripe_release_status', REFUND_FAILED)
+    if (error) throw new Error(`[ESCROW] repeated refund: ${error.message}`)
+  }
   await syncDispute(escrow.id)
 }
 
