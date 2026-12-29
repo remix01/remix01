@@ -10,7 +10,6 @@ const CURRENT_CACHES = [
   `liftgo-precache-${CACHE_VERSION}`,
   `liftgo-static-${CACHE_VERSION}`,
   `liftgo-api-lists-${CACHE_VERSION}`,
-  `liftgo-user-data-${CACHE_VERSION}`,
 ]
 
 // CRITICAL: prevent page reload when coming back online - this prevents losing form data
@@ -19,7 +18,7 @@ workbox.core.clientsClaim()
 workbox.navigationPreload.enable()
 
 const { registerRoute } = workbox.routing
-const { CacheFirst, NetworkFirst, StaleWhileRevalidate } = workbox.strategies
+const { CacheFirst, NetworkOnly, StaleWhileRevalidate } = workbox.strategies
 const { ExpirationPlugin } = workbox.expiration
 const { Queue } = workbox.backgroundSync
 
@@ -58,22 +57,13 @@ registerRoute(
   })
 )
 
-// ─── 3. NETWORK FIRST — Critical user data ──────────────────────────────────
+// ─── 3. NETWORK ONLY — Account responses must never cross sessions ──────────
 registerRoute(
   ({ url }) =>
     url.pathname.startsWith('/api/profile') ||
     url.pathname.startsWith('/api/povprasevanje') ||
     url.pathname.startsWith('/api/partner'),
-  new NetworkFirst({
-    cacheName: `liftgo-user-data-${CACHE_VERSION}`,
-    networkTimeoutSeconds: 3,
-    plugins: [
-      new ExpirationPlugin({
-        maxEntries: 30,
-        maxAgeSeconds: 60, // 1 minute fallback
-      })
-    ]
-  })
+  new NetworkOnly()
 )
 
 // ─── 4. BACKGROUND SYNC — Queue failed povprasevanje submissions ────────────
@@ -172,10 +162,12 @@ self.addEventListener('activate', (event) => {
 
 // ─── 8. PUSH NOTIFICATIONS ──────────────────────────────────────────────────
 self.addEventListener('push', (event) => {
-  const data = event.data?.json() || {}
+  let data = {}
+  try { const payload = event.data?.json(); if (payload && typeof payload === 'object' && !Array.isArray(payload)) data = payload }
+  catch { console.warn('[SW] Invalid push payload') }
   event.waitUntil(
-    self.registration.showNotification(data.title || 'LiftGO obvestilo', {
-      body: data.body || '',
+    self.registration.showNotification(typeof data.title === 'string' ? data.title : 'LiftGO obvestilo', {
+      body: typeof data.body === 'string' ? data.body : '',
       icon: '/icons/icon-192x192.png',
       badge: '/icons/icon-72x72.png',
       data: { url: data.data?.link || data.url || '/' },
@@ -191,7 +183,9 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(clientList => {
-      const url = event.notification.data?.url || '/'
+      let url
+      try { url = new URL(event.notification.data?.url || '/', self.location.origin).href }
+      catch { url = self.location.origin + '/' }
       for (const client of clientList) {
         if (client.url === url && 'focus' in client) return client.focus()
       }

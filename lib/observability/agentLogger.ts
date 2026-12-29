@@ -96,6 +96,9 @@ class AgentLogger {
           console.error('[AGENT LOGGER] Auto-flush error:', err)
         )
       }, FLUSH_INTERVAL_MS)
+      // Operational telemetry must not retain an otherwise idle Node process.
+      // HTTP workers still run the timer; explicit flush() remains available.
+      this.flushTimer.unref?.()
     }
   }
 

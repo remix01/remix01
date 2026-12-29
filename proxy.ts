@@ -1,9 +1,13 @@
 import { createServerClient } from '@supabase/ssr'
-import { supabaseAdmin } from '@/lib/supabase-admin'
 import { type NextRequest, NextResponse } from 'next/server'
 import { getSafeNextPath } from '@/lib/auth/oauth'
 import { validateCsrfOrigin, isCsrfExempt, csrfForbidden } from '@/lib/csrf'
 import type { User } from '@supabase/supabase-js'
+
+async function getAdminClient() {
+  const { supabaseAdmin } = await import('@/lib/supabase-admin')
+  return supabaseAdmin
+}
 
 const DYNAMIC_ROUTE_EXCLUSIONS = new Set([
   'api', '_next', 'icons', 'images', 'fonts', 'admin', 'dashboard',
@@ -145,7 +149,7 @@ export async function proxy(request: NextRequest) {
       } else if (!profile?.role) {
         // Legacy session: role not set. Check obrtnik_profiles as fallback.
         // (The auth callback will backfill the role on the user's next full login.)
-        const { data: obrtnikRow } = await supabaseAdmin
+        const { data: obrtnikRow } = await (await getAdminClient())
           .from('obrtnik_profiles').select('id').eq('id', user.id).maybeSingle()
         if (!obrtnikRow) {
           return NextResponse.redirect(new URL('/prijava?error=not_obrtnik', request.url))
@@ -169,7 +173,7 @@ export async function proxy(request: NextRequest) {
       return NextResponse.redirect(loginUrl)
     }
     try {
-      const { data: adminUser } = await supabaseAdmin
+      const { data: adminUser } = await (await getAdminClient())
         .from('admin_users')
         .select('id, vloga, aktiven')
         .eq('auth_user_id', user.id)
@@ -207,7 +211,7 @@ export async function proxy(request: NextRequest) {
     // Admin ima prednost; use service role and aktiven=true so admin RLS cannot
     // cause /admin ↔ /prijava redirect loops.
     try {
-      const { data: adminUser } = await supabaseAdmin
+      const { data: adminUser } = await (await getAdminClient())
         .from('admin_users')
         .select('id')
         .eq('auth_user_id', user.id)
@@ -224,14 +228,14 @@ export async function proxy(request: NextRequest) {
     // Obrtnik ali naročnik. Skip if already resolved as admin.
     if (!isAdmin) {
       try {
-        const { data: profile } = await supabaseAdmin
+        const { data: profile } = await (await getAdminClient())
           .from('profiles').select('role').eq('id', user.id).maybeSingle()
         if (profile?.role === 'obrtnik') {
           isObrtnik = true
           destination = '/partner-dashboard'
         } else if (!profile?.role) {
           // Legacy: null role — preverimo obrtnik_profiles kot fallback
-          const { data: obrtnikRow } = await supabaseAdmin
+          const { data: obrtnikRow } = await (await getAdminClient())
             .from('obrtnik_profiles').select('id').eq('id', user.id).maybeSingle()
           if (obrtnikRow) {
             isObrtnik = true

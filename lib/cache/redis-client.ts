@@ -23,10 +23,16 @@ export function redisCredentials(): { url: string; token: string } | null {
     [process.env.KV_REST_API_URL, process.env.KV_REST_API_TOKEN],
     [process.env.UPSTASH_REDIS_REST_URL, process.env.UPSTASH_REDIS_REST_TOKEN],
   ]
-  for (const [url, token] of pairs) if (url && token) return { url, token }
+  for (const [rawUrl, rawToken] of pairs) {
+    const url=rawUrl?.trim(),token=rawToken?.trim()
+    if (!url || !token) continue
+    try {const parsed=new URL(url);if(parsed.protocol!=='https:'||parsed.username||parsed.password||parsed.search||parsed.hash)continue;return {url,token}}catch{continue}
+  }
   return null
 }
 
+let readyUntil = 0
+let probe: Promise<boolean> | null = null
 let _redis: Redis | null = null
 let _initialized = false
 
@@ -64,13 +70,15 @@ export function getRedis(): Redis | null {
  * Check if Redis is available
  */
 export function isRedisAvailable(): boolean {
-  return getRedis() !== null
+  return Date.now() < readyUntil
 }
 
 /**
  * Reset Redis client (for testing)
  */
 export function resetRedis(): void {
+  readyUntil = 0
+  probe = null
   _redis = null
   _initialized = false
 }
@@ -92,7 +100,25 @@ export async function executeRedisOperation<T>(
   try {
     return await operation(client)
   } catch (err) {
-    console.warn(`[Redis] Operation failed (${operationName}):`, err)
+    readyUntil = 0
+    console.warn('[Redis] Operation failed', {operationName})
     return fallbackValue
   }
+}
+
+/** Readiness is earned by a recent successful PING, never by constructing an object. */
+export async function checkRedisReadiness(): Promise<boolean> {
+ if (probe) return probe
+ probe = (async () => {
+  const client=getRedis()
+  if (!client) return false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+   const reply=await Promise.race([client.ping(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('Redis probe timeout')),1500)})])
+   readyUntil=reply==='PONG'?Date.now()+10000:0
+   return isRedisAvailable()
+  } catch {readyUntil=0;console.warn('[Redis] Readiness probe failed');return false}
+  finally {clearTimeout(timer)}
+ })().finally(()=>{probe=null})
+ return probe
 }

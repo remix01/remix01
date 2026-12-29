@@ -5,6 +5,7 @@ const createJestConfig = nextJest({ dir: './' })
 /** @type {import('jest').Config} */
 const config = {
   testEnvironment: 'node',
+  modulePathIgnorePatterns: ['<rootDir>/.next/'],
   setupFiles: ['<rootDir>/__tests__/marketplace/setup.ts'],
   testMatch: ['**/__tests__/marketplace/**/*.test.ts'],
   moduleNameMapper: {

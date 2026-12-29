@@ -1,3 +1,4 @@
+import { requireIsolatedSupabase } from '../helpers/isolatedEnvironment'
 import { config } from 'dotenv'
 import path from 'path'
 
@@ -11,15 +12,13 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? ''
 // Exclude localhost (Supabase dev default) and placeholder values.
 const hasSupabase =
   !!url &&
-  !url.includes('localhost') &&
-  !url.includes('127.0.0.1') &&
   url !== 'https://your-project-ref.supabase.co' &&
   !!key &&
   key !== 'development-service-role-key'
 
 if (hasSupabase) {
-  console.log('✅ Remote Supabase detected — live DB assertions enabled')
-  console.log(`   URL: ${url}`)
+  requireIsolatedSupabase()
+  console.log('Isolated Supabase target validated — database assertions enabled')
 } else {
   console.log('ℹ️  No remote Supabase env — running mock-only path')
 }

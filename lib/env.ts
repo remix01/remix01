@@ -1,8 +1,5 @@
-// URL and token must come from the same pair; same order as lib/cache/redis-client.ts
-const redis = [
-  { url: process.env.KV_REST_API_URL, token: process.env.KV_REST_API_TOKEN },
-  { url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN },
-].find((pair) => pair.url && pair.token)
+import { redisCredentials } from './cache/redis-client'
+const redis = redisCredentials()
 
 export const env = {
   NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
@@ -140,7 +137,10 @@ function getFeatureMissing(feature: FeatureName): string[] {
   }
 
   const keys = FEATURE_ENV_REQUIREMENTS[feature] as readonly string[]
-  return keys.filter((k) => !(process.env[k] ?? '').trim())
+  return keys.filter((k) => {
+    const value = (process.env[k] ?? '').trim()
+    return !value || (feature === 'supabase' && ['development-anon-key','development-service-role-key'].includes(value))
+  })
 }
 
 export function getReadinessReport() {
@@ -157,6 +157,8 @@ export function getReadinessReport() {
 
   const appUrlInvalid = !isValidHttpUrl(env.NEXT_PUBLIC_APP_URL)
   const invalidRules = appUrlInvalid ? ['NEXT_PUBLIC_APP_URL must be valid http(s) URL'] : []
+  if(env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY && !/^pk_(test|live)_[A-Za-z0-9]+$/.test(env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY)) invalidRules.push('NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY has invalid format')
+  if(env.NEXT_PUBLIC_SUPABASE_URL && !isValidHttpUrl(env.NEXT_PUBLIC_SUPABASE_URL))invalidRules.push('NEXT_PUBLIC_SUPABASE_URL must be valid http(s) URL')
 
   return {
     environment: env.NODE_ENV,
