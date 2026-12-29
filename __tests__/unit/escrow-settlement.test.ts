@@ -5,7 +5,7 @@ const mockDb: { current: any } = { current: null }
 const mockStripe: any = {
   paymentIntents: { retrieve: jest.fn(), capture: jest.fn(), cancel: jest.fn(), create: jest.fn() },
   transfers: { list: jest.fn(), create: jest.fn() },
-  refunds: { create: jest.fn() },
+  refunds: { list: jest.fn(), create: jest.fn() },
   accounts: { retrieve: jest.fn() },
   charges: { retrieve: jest.fn() },
 }
@@ -55,7 +55,9 @@ beforeEach(() => {
   mockStripe.accounts.retrieve.mockResolvedValue({ id: 'acct_1', payouts_enabled: true })
   mockStripe.transfers.list.mockResolvedValue({ data: [] })
   mockStripe.transfers.create.mockResolvedValue({ id: 'tr_1' })
+  mockStripe.refunds.list.mockResolvedValue({ data: [] })
   mockStripe.refunds.create.mockResolvedValue({ id: 're_1', status: 'succeeded' })
+  mockStripe.paymentIntents.cancel.mockResolvedValue({ id: 'pi_1', status: 'canceled' })
   const { sendNotification } = require('@/lib/notifications')
   sendNotification.mockResolvedValue(undefined)
 })
