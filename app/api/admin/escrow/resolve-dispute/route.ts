@@ -48,6 +48,10 @@ export async function POST(request: NextRequest) {
         payoutPending: true,
         message: 'Odločitev je shranjena. Izplačilo bo izvedeno, ko izvajalec uredi svoj Stripe račun.',
       }),
+      ...(result.refundPending && {
+        refundPending: true,
+        message: 'Odločitev je shranjena. Stripe vračila še ni potrdil; ne ponavljajte ga.',
+      }),
       ...(error && { warning: 'Denar je urejen, zapisa spora pa ni bilo mogoče posodobiti.' }),
     })
   } catch (err) {

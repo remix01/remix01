@@ -10,6 +10,7 @@ import { calculateEscrow } from '@/lib/stripe/escrow'
 import { stripe } from '@/lib/stripe/client'
 import { writeAuditLog } from '@/lib/escrow'
 import { sendNotification } from '@/lib/notifications'
+import { canAcceptNewEscrowPayment } from '@/lib/payments/liveGuard'
 import { ServiceError } from './serviceError'
 
 export interface EscrowPayment {
@@ -59,6 +60,11 @@ export const paymentService = {
 
     const open = previous?.find((e: any) => !['cancelled', 'refunded'].includes(e.status))
     if (open) return existingPayment(open)
+
+    // The only place where an escrow payment is created
+    if (!canAcceptNewEscrowPayment()) {
+      throw new ServiceError('Plačilo prek LiftGO še ni na voljo.', 'PAYMENTS_DISABLED', 503)
+    }
 
     const { data: craftsman, error: craftsmanError } = await supabaseAdmin
       .from('obrtnik_profiles')

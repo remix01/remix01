@@ -6,6 +6,11 @@ import { handleSubscriptionUpdated } from './subscriptionUpdated'
 import { handleConnectAccount } from './connectAccount'
 import { handleInvoicePaymentFailed, handleInvoicePaymentSucceeded } from './invoiceEvents'
 import { applyStripePaymentEvent } from '@/lib/services/paymentStateService'
+import { confirmedRefund, verifiedTransfer } from '@/lib/services/escrowSettlement'
+import { getEscrowByPaymentIntent } from '@/lib/escrow'
+
+/** States in which LiftGO still holds the money or is moving it. */
+const HOLDING = ['paid', 'disputed', 'releasing', 'resolving']
 
 export type StripeWebhookHandler = (event: Stripe.Event) => Promise<void>
 
@@ -19,6 +24,13 @@ async function handleTransferCreated(event: Stripe.Event) {
   const transfer = event.data.object as Stripe.Transfer
   const piId = transfer.metadata?.payment_intent_id
   if (!piId) return
+
+  // The event alone does not prove that the craftsman got the whole amount
+  const escrow = await getEscrowByPaymentIntent(piId)
+  if (escrow && HOLDING.includes(escrow.status)) {
+    const paid = await verifiedTransfer(escrow)
+    if (paid?.id !== transfer.id) return
+  }
 
   const { applied, reason, currentStatus } = await applyStripePaymentEvent({
     stripeEvent: event,
@@ -50,11 +62,17 @@ async function handleChargeRefunded(event: Stripe.Event) {
     return
   }
 
+  // Also sent while the refund is still pending
+  const escrow = await getEscrowByPaymentIntent(piId)
+  const holding = !!escrow && HOLDING.includes(escrow.status)
+  const refund = holding ? await confirmedRefund(escrow) : undefined
+  if (holding && !refund) return
+
   const { applied, reason, currentStatus } = await applyStripePaymentEvent({
     stripeEvent: event,
     paymentIntentId: piId,
     eventKind: 'charge_refunded',
-    extraFields: { refunded_at: new Date().toISOString() },
+    extraFields: { refunded_at: new Date().toISOString(), ...(refund?.refundId && { stripe_refund_id: refund.refundId }) },
     metadata: { refundAmount: charge.amount_refunded },
   })
 
@@ -67,6 +85,24 @@ async function handleChargeRefunded(event: Stripe.Event) {
       `[WEBHOOK] charge.refunded out-of-order for ${piId} (${reason}, status=${currentStatus ?? 'none'}), needs Stripe retry`
     )
   }
+}
+
+/** A pending refund was confirmed or has failed. A failed one is left to the cron, which gives the money back to an admin's decision. */
+async function handleRefundUpdated(event: Stripe.Event) {
+  const { payment_intent } = event.data.object as Stripe.Refund
+  const piId = typeof payment_intent === 'string' ? payment_intent : payment_intent?.id
+  if (!piId) return
+  const escrow = await getEscrowByPaymentIntent(piId)
+  if (!escrow || !HOLDING.includes(escrow.status)) return
+  const refund = await confirmedRefund(escrow)
+  if (!refund) return
+
+  await applyStripePaymentEvent({
+    stripeEvent: event,
+    paymentIntentId: piId,
+    eventKind: 'charge_refunded',
+    extraFields: { refunded_at: new Date().toISOString(), ...(refund.refundId && { stripe_refund_id: refund.refundId }) },
+  })
 }
 
 /** The customer's bank reversed the payment: stop the payout until it is resolved. */
@@ -97,6 +133,7 @@ export const stripeWebhookHandlers: Record<string, StripeWebhookHandler> = {
   'invoice.payment_failed': handleInvoicePaymentFailed,
   'transfer.created': handleTransferCreated,
   'charge.refunded': handleChargeRefunded,
+  'charge.refund.updated': handleRefundUpdated,
   'v2.core.account[requirements].updated': handleConnectAccount,
   'v2.core.account[identity].updated': handleConnectAccount,
   'v2.core.account[configuration.merchant].capability_status_updated': handleConnectAccount,
