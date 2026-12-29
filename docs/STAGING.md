@@ -113,7 +113,7 @@ app starts, but the server has only the rights of a visitor. Check: `/api/stats/
 
 ## Results, Vercel staging
 
-29 December 2026, Smart Discovery off:
+29 December 2026. Smart Discovery off first, then on (`EXTERNAL_PROVIDERS_ENABLED=true` in `staging` only, made-up companies):
 
 | Test | Result |
 |---|---|
@@ -121,6 +121,10 @@ app starts, but the server has only the rights of a visitor. Check: `/api/stats/
 | Health; server and browser use `liftgo-staging`; no production ref in the scripts of the search page | PASS |
 | Main pages 200; guest is sent to sign-in; test customer signs in, desktop and mobile; no request to production | PASS |
 | Smart Discovery: API empty, group hidden, cron refused without the secret, disabled with it | PASS |
+| Smart Discovery on, 0, 1, 2 partners: separate group shown; 4: not shown (API and browser, desktop and mobile) | PASS |
+| Inactive company and company that objected are hidden; other town and unknown town | PASS |
+| Import of an edition, run in the database and rolled back: second run, reused run and small edition refused | PASS |
+| Real AJPES import by the cron job on staging | NOT RUN |
 | Inquiry stored; repeated inquiry limited; no e-mail sent | PASS |
 | Webhook, signed test events: wrong signature refused, second and parallel deliveries processed once | PASS |
 | Matching of craftsmen after an inquiry | NOT RUN, starts only with an e-mail key |
