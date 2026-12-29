@@ -3,7 +3,7 @@ import { fakeSupabase } from '../helpers/fakeSupabase'
 
 /** The dispute record must say what Stripe confirmed, whoever learns it first. */
 const mockStripe: any = {}
-const mockFail: { update: ((table: string, payload: any) => boolean) | null } = { update: null }
+const mockFail: { update: ((table: string, payload: any) => boolean | string) | null } = { update: null }
 let mockDb: any
 jest.mock('@/lib/supabase-admin', () => ({
   supabaseAdmin: {
@@ -11,10 +11,12 @@ jest.mock('@/lib/supabase-admin', () => ({
       const query = mockDb.client.from(table)
       const update = query.update
       query.update = (payload: any) => {
-        if (!mockFail.update?.(table, payload)) return update(payload)
+        const failure = mockFail.update?.(table, payload)
+        if (!failure) return update(payload)
+        const error = { message: 'connection lost', ...(typeof failure === 'string' && { code: failure }) }
         const broken: any = new Proxy({}, {
           get: (_t, key) => key === 'then'
-            ? (ok: any) => Promise.resolve({ data: null, error: { message: 'connection lost' } }).then(ok)
+            ? (ok: any) => Promise.resolve({ data: null, error }).then(ok)
             : () => broken,
         })
         return broken
@@ -38,6 +40,7 @@ import { POST as resolve } from '@/app/api/admin/escrow/resolve-dispute/route'
 import { POST as openDispute } from '@/app/api/escrow/dispute/route'
 import { GET as cronRoute } from '@/app/api/cron/escrow-auto-release/route'
 import { stripeWebhookHandlers } from '@/lib/stripe/handlers'
+import { paymentStage } from '@/lib/payments/stage'
 import { syncDispute } from '@/lib/services/escrowDispute'
 import { releaseEscrow } from '@/lib/services/escrowSettlement'
 
@@ -323,6 +326,27 @@ describe('a refund that fails after it had succeeded', () => {
     await refundEvent(0)
     await cron()
     expect(mockDb.tables.escrow_disputes.map((d: any) => d.status).sort()).toEqual(['open', 'resolved_narocnik'])
+  })
+
+  it('the offer has a new payment: the case is shown again, and closed after a refund by hand', async () => {
+    // uq_escrow_open_per_ponudba
+    mockFail.update = (table, payload) => table === 'escrow_transactions' && payload.status === 'disputed' && '23505'
+    await refundEvent(0)
+    await refundEvent(0)
+    await cron()
+    expect(escrow()).toMatchObject({ status: 'refunded', stripe_release_status: 'refund_failed' })
+    expect(paymentStage(escrow())).toBe('review')
+    expect(dispute()).toMatchObject({ status: 'open', resolution: null, resolved_at: null })
+    expect(mockDb.tables.escrow_audit_log.filter((a: any) => a.new_state.reason === 'refund_failed')).toHaveLength(1)
+
+    refunds.push({ id: 're_hand', status: 'pending', amount: 12000, metadata: {} })
+    await chargeEvent()
+    expect(dispute().status).toBe('open')
+    refunds[1].status = 'succeeded'
+    await refundEvent(1)
+    await refundEvent(0)
+    expect(escrow()).toMatchObject({ stripe_release_status: 'refund', stripe_refund_id: 're_hand' })
+    expect(dispute()).toMatchObject({ status: 'resolved_narocnik', resolution: 'full_refund' })
   })
 
   it('without a dispute: held for review, nobody but an admin can release it', async () => {

@@ -15,6 +15,9 @@ export type PaymentStage =
   | 'transferred' // on the craftsman's Stripe account
   | 'refunded'
 
+/** stripe_release_status of a refunded escrow whose refund failed later and which cannot be opened again. */
+export const REFUND_FAILED = 'refund_failed'
+
 export interface EscrowState {
   status: string
   stripe_capture_status?: string | null
@@ -35,7 +38,7 @@ export function paymentStage(escrow: EscrowState | null | undefined): PaymentSta
     case 'released':
       return 'transferred'
     case 'refunded':
-      return 'refunded'
+      return escrow.stripe_release_status === REFUND_FAILED ? 'review' : 'refunded'
     default:
       return 'accepted'
   }

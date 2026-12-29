@@ -1,11 +1,10 @@
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { getEscrowTransaction } from '@/lib/escrow'
+import { REFUND_FAILED } from '@/lib/payments/stage'
 
 /** Records that are not settled; the database allows one per escrow. */
 export const UNRESOLVED_DISPUTE = ['open', 'investigating', 'escalated']
 
-/** Escrows that must have an unresolved record. */
-const DISPUTED = ['disputed', 'resolving']
 
 /** An admin's decision, saved on the escrow (metadata.dispute_decision) together with the claim. */
 export type DisputeDecision = {
@@ -13,6 +12,13 @@ export type DisputeDecision = {
   by: string | null
   notes: string | null
 }
+
+type EscrowState = { status: string; stripe_release_status: string | null }
+
+/** Such an escrow must have an unresolved record. */
+const isDisputed = (e: EscrowState) =>
+  ['disputed', 'resolving'].includes(e.status) || (e.status === 'refunded' && e.stripe_release_status === REFUND_FAILED)
+const DISPUTED_FILTER = `status.in.(disputed,resolving),and(status.eq.refunded,stripe_release_status.eq.${REFUND_FAILED})`
 
 type State = { status: string; resolution: string | null }
 
@@ -23,9 +29,9 @@ type State = { status: string; resolution: string | null }
  *   resolved_*    = the whole refund or transfer is confirmed
  *   open          = an admin has to decide, also again after a failure
  */
-function wantedState(escrow: { status: string; stripe_release_status: string | null }): State {
+function wantedState(escrow: EscrowState): State {
   const { status, stripe_release_status: op } = escrow
-  if (status === 'refunded') return { status: 'resolved_narocnik', resolution: 'full_refund' }
+  if (status === 'refunded' && op !== REFUND_FAILED) return { status: 'resolved_narocnik', resolution: 'full_refund' }
   if (status === 'released') return { status: 'resolved_obrtnik', resolution: 'release_to_obrtnik' }
   // 'paid' with a release: decided, the payout cron repeats it until the craftsman can be paid
   if (status === 'releasing' || status === 'resolving' || (status === 'paid' && op === 'release')) {
@@ -59,7 +65,7 @@ export async function syncDispute(escrowId: string): Promise<void> {
     const wanted = wantedState(escrow)
     if (!dispute) {
       // Also the check after our own write below: the escrow may have been opened again just before it
-      if (!DISPUTED.includes(escrow.status) || !(await reopenDispute(escrowId))) return
+      if (!isDisputed(escrow) || !(await reopenDispute(escrowId))) return
       continue
     }
     if (matches(dispute as State, wanted)) return
@@ -154,7 +160,7 @@ async function syncUnresolved(onError: OnError): Promise<void> {
 async function syncWronglyClosed(onError: OnError): Promise<void> {
   let after: string | undefined
   for (;;) {
-    let query = supabaseAdmin.from('escrow_transactions').select('id').in('status', DISPUTED)
+    let query = supabaseAdmin.from('escrow_transactions').select('id').or(DISPUTED_FILTER)
     if (after) query = query.gt('id', after)
     const { data: escrows, error } = await query.order('id').limit(100)
     if (error) throw new Error(`[DISPUTE] disputed escrows: ${error.message}`)

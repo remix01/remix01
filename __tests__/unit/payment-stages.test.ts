@@ -23,6 +23,7 @@ describe('paymentStage', () => {
     [{ status: 'disputed', stripe_capture_status: 'captured' }, 'disputed', false],
     [{ status: 'released' }, 'transferred', false],
     [{ status: 'refunded' }, 'refunded', false],
+    [{ status: 'refunded', stripe_release_status: 'refund_failed' }, 'review', false],
   ])('%j is %s', (escrow, stage, release) => {
     expect(paymentStage(escrow)).toBe(stage)
     expect(canRelease(paymentStage(escrow))).toBe(release)
