@@ -9,6 +9,7 @@ export type PaymentStage =
   | 'authorised'  // reserved on the customer's card
   | 'held'        // collected, LiftGO holds it
   | 'waiting'     // the work is confirmed, the transfer has not succeeded yet
+  | 'review'      // Stripe and our records disagree, an admin decides
   | 'processing'
   | 'disputed'
   | 'transferred' // on the craftsman's Stripe account
@@ -23,6 +24,7 @@ export interface EscrowState {
 export function paymentStage(escrow: EscrowState | null | undefined): PaymentStage {
   switch (escrow?.status) {
     case 'paid':
+      if (escrow.stripe_release_status === 'review') return 'review'
       if (escrow.stripe_release_status === 'release') return 'waiting'
       return escrow.stripe_capture_status === 'captured' ? 'held' : 'authorised'
     case 'releasing':
@@ -44,6 +46,7 @@ export const PAYMENT_STAGE_LABELS: Record<PaymentStage, string> = {
   authorised: 'Rezervirano na kartici',
   held: 'V hrambi pri LiftGO',
   waiting: 'Potrjeno, čaka na nakazilo',
+  review: 'Potreben pregled',
   processing: 'V obdelavi',
   disputed: 'Spor',
   transferred: 'Nakazano na Stripe',
@@ -56,6 +59,7 @@ export const PAYMENT_STAGE_CUSTOMER_TEXT: Record<PaymentStage, string> = {
   authorised: 'Znesek je rezerviran na vaši kartici. Ko potrdite opravljeno delo, ga prevzamemo in nakažemo mojstru.',
   held: 'Plačilo je prejeto, sredstva hrani LiftGO. Ko potrdite opravljeno delo, jih nakažemo mojstru.',
   waiting: 'Delo ste potrdili. Sredstva hrani LiftGO, nakazilo mojstru še čaka.',
+  review: 'Plačilo ročno pregleduje ekipa LiftGO.',
   processing: 'Plačilo je v obdelavi.',
   disputed: 'Odprt je spor. Sredstva ostanejo zadržana do odločitve.',
   transferred: 'Sredstva so nakazana na Stripe račun mojstra.',

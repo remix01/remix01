@@ -16,6 +16,7 @@ interface Transaction {
   payment_status: PaymentStage
   held: boolean
   received: boolean
+  review_note: string | null
 }
 
 interface Payout {
@@ -108,6 +109,7 @@ export function PaymentsTable() {
     const variants: Partial<Record<PaymentStage, 'default' | 'secondary' | 'destructive' | 'outline'>> = {
       transferred: 'default',
       disputed: 'destructive',
+      review: 'destructive',
       refunded: 'outline',
     }
     return <Badge variant={variants[status] || 'secondary'}>{PAYMENT_STAGE_LABELS[status]}</Badge>
@@ -124,21 +126,24 @@ export function PaymentsTable() {
   return (
     <div className="space-y-6">
       {/* KPI Cards */}
+      <p className="text-sm text-muted-foreground">
+        Seštevki niso skupni za vse obdobje: zajemajo zadnjih 100 transakcij in zadnjih 100 nakazil.
+      </p>
       <div className="grid gap-4 md:grid-cols-4">
         <Card className="p-6">
-          <div className="text-sm font-medium text-muted-foreground mb-1">Skupaj transakcij</div>
+          <div className="text-sm font-medium text-muted-foreground mb-1">Transakcije (zadnjih 100)</div>
           <div className="text-3xl font-bold">{stats.totalTransactions}</div>
         </Card>
         <Card className="p-6">
-          <div className="text-sm font-medium text-muted-foreground mb-1">Prejeta plačila</div>
+          <div className="text-sm font-medium text-muted-foreground mb-1">Prejeta plačila (zadnjih 100)</div>
           <div className="text-3xl font-bold">€{stats.totalRevenue.toFixed(2)}</div>
         </Card>
         <Card className="p-6">
-          <div className="text-sm font-medium text-muted-foreground mb-1">V hrambi pri LiftGO</div>
+          <div className="text-sm font-medium text-muted-foreground mb-1">V hrambi pri LiftGO (zadnjih 100)</div>
           <div className="text-3xl font-bold">€{stats.pendingEscrow.toFixed(2)}</div>
         </Card>
         <Card className="p-6">
-          <div className="text-sm font-medium text-muted-foreground mb-1">Nakazano na Stripe račune</div>
+          <div className="text-sm font-medium text-muted-foreground mb-1">Nakazano na Stripe račune (zadnjih 100)</div>
           <div className="text-3xl font-bold">€{stats.totalPayouts.toFixed(2)}</div>
         </Card>
       </div>
@@ -180,7 +185,9 @@ export function PaymentsTable() {
                       <td className="px-6 py-3">{tx.stranka_name}</td>
                       <td className="px-6 py-3">{tx.obrtnik_name}</td>
                       <td className="px-6 py-3 font-medium">€{tx.amount.toFixed(2)}</td>
-                      <td className="px-6 py-3">{getStatusBadge(tx.payment_status)}</td>
+                      <td className="px-6 py-3">{getStatusBadge(tx.payment_status)}
+                        {tx.review_note && <div className="mt-1 text-xs text-red-600">{tx.review_note}</div>}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
