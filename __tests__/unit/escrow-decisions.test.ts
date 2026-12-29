@@ -69,8 +69,8 @@ beforeEach(() => {
   jest.spyOn(console, 'info').mockImplementation(() => {})
   mockDisputeInsert.current = null
   setup()
-  mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', status: 'requires_capture' })
-  mockStripe.paymentIntents.capture.mockResolvedValue({ id: 'pi_1', status: 'succeeded', latest_charge: 'ch_1' })
+  mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', status: 'requires_capture', transfer_group: 'offer-1' })
+  mockStripe.paymentIntents.capture.mockResolvedValue({ id: 'pi_1', status: 'succeeded', latest_charge: 'ch_1', transfer_group: 'offer-1' })
   mockStripe.accounts.retrieve.mockResolvedValue({ id: 'acct_1', payouts_enabled: true })
   mockStripe.transfers.list.mockResolvedValue({ data: [] })
   mockStripe.transfers.create.mockResolvedValue({ id: 'tr_1' })

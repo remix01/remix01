@@ -115,7 +115,7 @@ async function run(escrow: any, op: Operation, from: 'paid' | 'disputed', ctx: S
       return { escrowId: escrow.id, status: 'refunded' }
     }
 
-    const chargeId = await captureFunds(escrow)
+    const { pi, chargeId } = await captureFunds(escrow)
     const destination = await payoutAccount(escrow.partner_id)
     if (!destination) {
       // The customer's money is safe with us, but nobody has been paid: not 'released'
@@ -125,7 +125,7 @@ async function run(escrow: any, op: Operation, from: 'paid' | 'disputed', ctx: S
       return { escrowId: escrow.id, status: 'paid', payoutPending: true }
     }
 
-    const transferId = await payCraftsman(escrow, chargeId, destination)
+    const transferId = await payCraftsman(escrow, pi, chargeId, destination)
     await finalize(escrow, 'released', from, ctx, {
       stripe_transfer_id: transferId,
       stripe_release_completed_at: new Date().toISOString(),
@@ -147,7 +147,7 @@ async function run(escrow: any, op: Operation, from: 'paid' | 'disputed', ctx: S
 }
 
 /** Collects the authorised amount. Returns the charge that funds the transfer. */
-async function captureFunds(escrow: any): Promise<string> {
+async function captureFunds(escrow: any): Promise<{ pi: Stripe.PaymentIntent; chargeId: string }> {
   let pi = await stripe.paymentIntents.retrieve(escrow.stripe_payment_intent_id)
   if (pi.status === 'requires_capture') {
     pi = await stripe.paymentIntents.capture(escrow.stripe_payment_intent_id)
@@ -155,7 +155,7 @@ async function captureFunds(escrow: any): Promise<string> {
   if (pi.status !== 'succeeded') {
     throw new EscrowError(`Plačila ni mogoče prevzeti (Stripe: ${pi.status}).`, 409)
   }
-  const chargeId = typeof pi.latest_charge === 'string' ? pi.latest_charge : pi.latest_charge?.id
+  const chargeId = idOf(pi.latest_charge)
   if (!chargeId) throw new EscrowError('Stripe plačilo nima bremenitve.', 409)
 
   if (escrow.stripe_capture_status !== 'captured') {
@@ -170,7 +170,7 @@ async function captureFunds(escrow: any): Promise<string> {
     // Only information: the next step asks Stripe again
     if (error) console.error(`[ESCROW] capture of ${escrow.id} not recorded:`, error.message)
   }
-  return chargeId
+  return { pi, chargeId }
 }
 
 /**
@@ -197,21 +197,33 @@ async function payoutAccount(partnerId: string | null): Promise<string | null> {
   return account.payouts_enabled ? account.id : null
 }
 
-async function findTransfer(escrowId: string): Promise<Stripe.Transfer | undefined> {
-  const { data } = await stripe.transfers.list({ transfer_group: escrowId, limit: 10 })
-  return data.find((t) => !t.reversed)
+/**
+ * The transfer that already paid this escrow. Stripe gives a transfer the group of
+ * the payment that funds it, which is the offer. An offer can have an earlier,
+ * refunded payment, so the group alone does not say which escrow was paid.
+ */
+async function findTransfer(escrow: any, pi: Stripe.PaymentIntent): Promise<Stripe.Transfer | undefined> {
+  const chargeId = idOf(pi.latest_charge)
+  const group = pi.transfer_group ?? (chargeId ? (await stripe.charges.retrieve(chargeId)).transfer_group : null)
+  if (!group) return undefined // Stripe sets it with the first transfer
+
+  const { data } = await stripe.transfers.list({ transfer_group: group, limit: 100 })
+  return data.find((t) => !t.reversed &&
+    (t.metadata?.escrow_id === escrow.id || (!!chargeId && idOf(t.source_transaction) === chargeId)))
 }
 
-async function payCraftsman(escrow: any, chargeId: string, destination: string): Promise<string> {
-  const existing = await findTransfer(escrow.id)
+const idOf = (ref: string | { id: string } | null | undefined) => (typeof ref === 'string' ? ref : ref?.id)
+
+async function payCraftsman(escrow: any, pi: Stripe.PaymentIntent, chargeId: string, destination: string): Promise<string> {
+  const existing = await findTransfer(escrow, pi)
   if (existing) return existing.id
 
   const transfer = await stripe.transfers.create({
     amount: escrow.payout_cents,
     currency: 'eur',
     destination,
+    // No transfer_group: Stripe takes it from the charge and refuses another one
     source_transaction: chargeId,
-    transfer_group: escrow.id,
     metadata: { escrow_id: escrow.id, payment_intent_id: escrow.stripe_payment_intent_id },
     description: `LiftGO izplačilo ${escrow.id}`,
     // Per claim: Stripe replays a stored failure when a key is reused. A repeat
@@ -222,11 +234,11 @@ async function payCraftsman(escrow: any, chargeId: string, destination: string):
 
 /** Cancels the authorisation, or refunds the charge if it was already captured. */
 async function returnMoney(escrow: any): Promise<string | null> {
-  if (await findTransfer(escrow.id)) {
+  const pi = await stripe.paymentIntents.retrieve(escrow.stripe_payment_intent_id)
+  if (await findTransfer(escrow, pi)) {
     throw new EscrowError('Izvajalec je že izplačan. Najprej je treba v Stripu razveljaviti izplačilo.', 409)
   }
 
-  const pi = await stripe.paymentIntents.retrieve(escrow.stripe_payment_intent_id)
   if (pi.status === 'canceled') return null
   if (pi.status !== 'succeeded') {
     await stripe.paymentIntents.cancel(pi.id, { cancellation_reason: 'requested_by_customer' })
@@ -348,8 +360,8 @@ function announceRelease(escrow: any, transferId: string) {
   sendNotification({
     userId: escrow.partner_id,
     type: 'placilo_prejeto',
-    title: 'Plačilo prejeto! 💶',
-    message: `Izplačilo €${(escrow.payout_cents / 100).toFixed(2)} bo obdelano v 2–5 delovnih dneh.`,
+    title: 'Sredstva nakazana na vaš Stripe račun 💶',
+    message: `Na vaš Stripe račun smo nakazali €${(escrow.payout_cents / 100).toFixed(2)}. Izplačilo na bančni račun izvede Stripe.`,
     link: '/obrtnik/ponudbe',
     metadata: { escrowId: escrow.id, payoutCents: escrow.payout_cents },
   }).catch((err: unknown) => console.error('[ESCROW] placilo_prejeto notification failed:', err))

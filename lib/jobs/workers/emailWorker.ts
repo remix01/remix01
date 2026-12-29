@@ -226,7 +226,7 @@ export async function handleEmailJob(job: Job<EmailJobPayload> & { type?: string
       )
       notificationType = 'escrow_released'
       notificationTitle = 'Payment Released'
-      notificationBody = `Your payment of $${((amount || escrow.amount_total_cents) / 100).toFixed(2)} has been released.`
+      notificationBody = `Your payment of €${((amount || escrow.amount_total_cents) / 100).toFixed(2)} has been released.`
       break
 
     case 'send_refund_email':
@@ -238,7 +238,7 @@ export async function handleEmailJob(job: Job<EmailJobPayload> & { type?: string
       )
       notificationType = 'escrow_released'
       notificationTitle = 'Refund Processed'
-      notificationBody = `Your refund of $${((amount || escrow.amount_total_cents) / 100).toFixed(2)} has been processed.`
+      notificationBody = `Your refund of €${((amount || escrow.amount_total_cents) / 100).toFixed(2)} has been processed.`
       break
 
     case 'send_dispute_email':
@@ -261,7 +261,7 @@ export async function handleEmailJob(job: Job<EmailJobPayload> & { type?: string
       )
       notificationType = 'escrow_captured'
       notificationTitle = 'Payment Confirmed'
-      notificationBody = `Your payment of $${((amount || escrow.amount_total_cents) / 100).toFixed(2)} has been confirmed.`
+      notificationBody = `Your payment of €${((amount || escrow.amount_total_cents) / 100).toFixed(2)} has been confirmed.`
       break
 
     default:
@@ -622,7 +622,7 @@ function buildReleaseEmail(customerName: string, partnerName: string, amountCent
   return `
     <h2>Payment Released</h2>
     <p>Hi ${customerName},</p>
-    <p>Great news! Your payment of <strong>$${amount}</strong> has been released to ${partnerName}.</p>
+    <p>Great news! Your payment of <strong>€${amount}</strong> has been released to ${partnerName}.</p>
     <p>The transaction is now complete. Thank you for using LiftGO!</p>
   `
 }
@@ -632,7 +632,7 @@ function buildRefundEmail(customerName: string, amountCents: number, reason: str
   return `
     <h2>Refund Processed</h2>
     <p>Hi ${customerName},</p>
-    <p>Your refund of <strong>$${amount}</strong> has been processed.</p>
+    <p>Your refund of <strong>€${amount}</strong> has been processed.</p>
     <p>Reason: ${reason}</p>
     <p>The funds should appear in your account within 5-10 business days.</p>
   `
@@ -652,7 +652,7 @@ function buildPaymentConfirmedEmail(customerName: string, partnerName: string, a
   return `
     <h2>Payment Received</h2>
     <p>Hi ${customerName},</p>
-    <p>Your payment of <strong>$${amount}</strong> to ${partnerName} has been confirmed and is being held securely.</p>
+    <p>Your payment of <strong>€${amount}</strong> to ${partnerName} has been confirmed and is being held securely.</p>
     <p>The payment will be released once both parties confirm completion.</p>
   `
 }

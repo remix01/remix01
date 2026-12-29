@@ -60,6 +60,7 @@ export function fakeSupabase(tables: Record<string, Row[]>, unique: Record<strin
       range: (from: number, to: number) => ((first = from), (max = to + 1), q),
       or: () => q,
       order: () => q,
+      returns: () => q,
       limit: (n: number) => ((max = n), q),
       single: () => one(true),
       maybeSingle: () => one(false),

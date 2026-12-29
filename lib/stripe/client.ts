@@ -42,6 +42,9 @@ export const stripe = {
     retrieve: (...args: [id: any, params?: any, options?: any]) => getStripeClient().transfers.retrieve(...args),
     list: (...args: [params?: any, options?: any]) => getStripeClient().transfers.list(...args),
   },
+  payouts: {
+    list: (...args: [params?: any, options?: any]) => getStripeClient().payouts.list(...args),
+  },
   accounts: {
     retrieve: (...args: [id: any, params?: any, options?: any]) => getStripeClient().accounts.retrieve(...args),
   },
