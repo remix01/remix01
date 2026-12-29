@@ -235,6 +235,8 @@ BEGIN
     INSERT INTO public.retention_file_claims AS c (name)
     SELECT u.name FROM public.unused_inquiry_files(p_limit) u
     ON CONFLICT ON CONSTRAINT retention_file_claims_pkey DO UPDATE SET claimed_at = now()
+      -- Another run is still removing this file; its release must not free ours
+      WHERE c.claimed_at <= now() - interval '10 minutes'
     RETURNING c.name;
 END $$;
 
