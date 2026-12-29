@@ -1,6 +1,6 @@
 # Staging
 
-Status, 28 December 2026: the Supabase project `liftgo-staging` exists, ref `pvjzrfvwaoajcycdcgtq` (Micro,
+Status, 29 December 2026: the Supabase project `liftgo-staging` exists, ref `pvjzrfvwaoajcycdcgtq` (Micro,
 eu-central-2, Postgres 17.12). It has the 61 migrations, `finish.sql`, the table of Smart Discovery and the made-up data.
 The Vercel environment `staging` follows the branch `staging` and has its own Supabase and Stripe variables. Redis and
 QStash of staging do not exist yet. Preview no longer gets the production keys, see "Isolation of Preview".
@@ -111,6 +111,23 @@ app starts, but the server has only the rights of a visitor. Check: `/api/stats/
 | Stripe test mode | $0 |
 | Redis, QStash, Vercel custom environment | not verified; confirm in the dashboards |
 
+## Results, Vercel staging
+
+29 December 2026, Smart Discovery off:
+
+| Test | Result |
+|---|---|
+| Without the Vercel login: no access | PASS |
+| Health; server and browser use `liftgo-staging`; no production ref in the scripts of the search page | PASS |
+| Main pages 200; guest is sent to sign-in; test customer signs in, desktop and mobile; no request to production | PASS |
+| Smart Discovery: API empty, group hidden, cron refused without the secret, disabled with it | PASS |
+| Inquiry stored; repeated inquiry limited; no e-mail sent | PASS |
+| Webhook, signed test events: wrong signature refused, second and parallel deliveries processed once | PASS |
+| Matching of craftsmen after an inquiry | NOT RUN, starts only with an e-mail key |
+| Stripe API, Redis, QStash, Google login, real e-mail redirect | NOT RUN |
+
+The CSRF check in `lib/csrf` is not called by any route, on `main` as well: `proxy.ts` only imports it.
+
 ## Results, local stack
 
 Migrations ran from the beginning on Postgres 17: 61 of 61. The app ran against the stack, outgoing calls blocked.
@@ -127,7 +144,7 @@ Migrations ran from the beginning on Postgres 17: 61 of 61. The app ran against 
 | Inquiry matches the same craftsmen with the same scores, flags off and on | PASS |
 | Webhook: wrong signature refused, second and parallel deliveries processed once | PASS |
 | Stripe authorisation, capture, refund with test keys | NOT RUN, no test keys |
-| Redis lock, QStash, Google login, real e-mail redirect, Vercel staging | NOT RUN, no resources |
+| Redis lock, QStash, Google login, real e-mail redirect | NOT RUN, no resources |
 
 `jest.config.escrow.cjs` with placeholder keys: 70 passed, 18 failed. No failure comes from a fault in the
 application:
