@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { AlertCircle, CheckCircle } from 'lucide-react'
 import Link from 'next/link'
 import { AvatarUpload } from '@/components/partner/avatar-upload'
+import { PublicPhoneSetting } from '@/components/partner/public-phone-setting'
 import { CRAFTSMAN_PUBLIC_COLUMNS } from '@/lib/dal/craftsman-columns'
 
 type PartnerProfile = {
@@ -510,6 +511,8 @@ export default function AccountPage() {
               </form>
             </CardContent>
           </Card>
+
+          {partner && <PublicPhoneSetting craftsmanId={partner.id} className="mb-8" />}
 
           {/* Subscription Info */}
           <Card>
