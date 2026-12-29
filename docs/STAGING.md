@@ -135,7 +135,7 @@ app starts, but the server has only the rights of a visitor. Check: `/api/stats/
 | Stripe sandbox, payment: only the customer pays, two clicks give one payment, declined card, authorisation, unpaid is never released | PASS |
 | Stripe sandbox, refund before and after collection: whole amount once, partial and repeated refund refused, admin only | PASS |
 | Stripe sandbox, release: craftsman cannot start it; without a Stripe account the payout waits | PASS |
-| Stripe sandbox, payout to the craftsman (transfer) | **FAIL**, see below |
+| Stripe sandbox, payout to the craftsman (transfer) | **FAIL** on `main`; PASS with #864, see below |
 | Stripe sandbox, PRO: checkout opens with 29 EUR; subscription created, paid, cancelled; late repeat of an event changes nothing | PASS |
 | Paying on the hosted checkout page of Stripe | NOT RUN |
 | Redis, QStash and the e-mails sent through it, Google login, real e-mail redirect | NOT RUN |
@@ -144,6 +144,7 @@ Payout fault, on `main` as well: the payment gets `transfer_group` = offer (`pay
 `transfer_group` = escrow (`escrowSettlement.ts`). Stripe refuses the transfer: "You cannot use `transfer_group` if the
 `source_transaction` already has one set." The money stays collected and the escrow `paid`; nothing is paid twice.
 `findTransfer` searches by the same group, so both must change together. Production had no escrow payments on 29 December 2026.
+The fix is in #864 and is merged into the branch `staging` for testing.
 
 The CSRF check applies to the five handlers wrapped in `withCsrf`: `POST /api/povprasevanje`, `POST /api/ponudbe`, and
 `POST`, `PATCH`, `DELETE` of `/api/partner/offers`. The public inquiry form (`/api/povprasevanje/public`) is not among them.
