@@ -99,6 +99,8 @@ production keys until they are deleted or the keys are replaced. They are behind
 Do not give a new integration or variable of production the target Preview again.
 When the staging database was connected in Vercel, its variables (`STAGING_*`) got the targets Production and Preview.
 They were moved to the environment `staging`. The app does not read them; it reads the names without the prefix.
+`SUPABASE_SERVICE_ROLE_KEY` must be the secret key of the staging project (`sb_secret_...`). With the publishable key the
+app starts, but the server has only the rights of a visitor. Check: `/api/stats/public` logs the number of verified craftsmen.
 
 ## Cost
 
