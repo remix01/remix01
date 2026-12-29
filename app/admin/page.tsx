@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic'
 
+import { UNRESOLVED_DISPUTE } from '@/lib/services/escrowDispute'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { toLegacyInquiryStatus } from '@/lib/lead-status'
 import { StatsCards } from '@/components/admin/StatsCards'
@@ -135,7 +136,7 @@ async function getStats() {
     const { count } = await supabaseAdmin
       .from('escrow_disputes')
       .select('*', { count: 'exact', head: true })
-      .eq('status', 'open')
+      .in('status', UNRESOLVED_DISPUTE)
     disputedJobs = count ?? 0
   } catch (e) {
     console.error('[admin] disputed jobs query failed:', e instanceof Error ? e.message : String(e))
