@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState, type ChangeEvent } from 'react'
+import Link from 'next/link'
 import { FileText, Trash2, Upload } from 'lucide-react'
 import {
   ALLOWED_CERTIFICATE_MIME_TYPES,
@@ -62,7 +63,7 @@ export function Certificates({ userId, readOnly = false }: CertificatesProps) {
       setBusy(true)
       const failed: string[] = []
       for (const file of files) {
-        const { error: uploadError } = await uploadFile(BUCKET, certificatePath(userId, file.name), file)
+        const { error: uploadError } = await uploadFile(BUCKET, certificatePath(userId, file.name), file, undefined, 0)
         if (uploadError) {
           console.error('[certificates] Upload failed:', uploadError)
           failed.push(file.name)
@@ -142,6 +143,17 @@ export function Certificates({ userId, readOnly = false }: CertificatesProps) {
       )}
       {!readOnly && (
         <>
+          <div className="space-y-2 rounded-lg bg-muted p-3 text-sm text-muted-foreground">
+            <p className="font-medium text-foreground">Preden naložite certifikat</p>
+            <ul className="list-outside list-disc space-y-1 pl-5">
+              <li>Potrebujemo ga, da preverimo vašo usposobljenost in preprečimo zlorabe (naš zakoniti interes).</li>
+              <li>Vidite ga samo vi in pooblaščeni skrbniki LiftGO. Ne objavimo ga in ga ne pošiljamo umetni inteligenci.</li>
+              <li>Prekrijte osebne podatke, ki niso potrebni, na primer EMŠO, rojstni datum ali domači naslov.</li>
+              <li>Hranimo ga med veljavnostjo in sodelovanjem, nato praviloma največ 30 dni. Izbrišete ga lahko kadar koli.</li>
+              <li>Obdelavi lahko ugovarjate na info@liftgo.net.</li>
+            </ul>
+            <Link href="/privacy" target="_blank" className="inline-block text-primary underline">Politika zasebnosti</Link>
+          </div>
           <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border px-4 py-2 text-sm hover:bg-muted focus-within:ring-2 focus-within:ring-primary">
             <Upload className="h-4 w-4" />
             {busy ? 'Počakajte ...' : 'Dodaj certifikat'}
@@ -155,7 +167,7 @@ export function Certificates({ userId, readOnly = false }: CertificatesProps) {
             />
           </label>
           <p className="text-xs text-muted-foreground">
-            PDF, JPG ali PNG do 5 MB, največ {MAX_CERTIFICATES}. Vidite jih samo vi in skrbniki LiftGO.
+            PDF, JPG ali PNG do 5 MB, največ {MAX_CERTIFICATES}.
           </p>
         </>
       )}

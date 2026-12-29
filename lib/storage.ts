@@ -8,14 +8,15 @@ export async function uploadFile(
   bucket: string,
   path: string,
   file: File,
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  cacheSeconds = 3600
 ): Promise<{ url: string | null; error: string | null }> {
   try {
     const supabase = createClient() // with the user's session: some buckets allow only the owner's folder
     const { data, error } = await supabase.storage
       .from(bucket)
       .upload(path, await removeImageMetadata(file), {
-        cacheControl: '3600',
+        cacheControl: String(cacheSeconds),
         upsert: false,
       })
 
