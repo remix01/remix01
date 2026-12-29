@@ -43,11 +43,12 @@ AS $$
   SELECT EXISTS (SELECT 1 FROM public.escrow_transactions e WHERE p_id IN (e.user_id, e.partner_id))
     OR EXISTS (SELECT 1 FROM public.commission_logs c WHERE c.partner_id = p_id)
     OR EXISTS (SELECT 1 FROM public.ocene r WHERE p_id IN (r.narocnik_id, r.obrtnik_id))
+    OR EXISTS (SELECT 1 FROM public.obrtnik_reviews r WHERE p_id IN (r.reviewer_id, r.obrtnik_id))
     OR EXISTS (SELECT 1 FROM public.job_reports j WHERE j.obrtnik_id = p_id)
     OR EXISTS (SELECT 1 FROM public.agent_job_reports j WHERE j.obrtnik_id = p_id)
     OR EXISTS (
       SELECT 1 FROM public.povprasevanja q
-      WHERE p_id IN (q.narocnik_id, q.assigned_to)
+      WHERE p_id IN (q.narocnik_id, q.obrtnik_id, q.assigned_to)
         AND (q.status NOT IN ('odprto', 'preklicano', 'arhivirano') OR public.inquiry_must_stay(q.id)))
     OR EXISTS (SELECT 1 FROM public.ponudbe o WHERE o.obrtnik_id = p_id AND (o.status = 'sprejeta' OR o.accepted_at IS NOT NULL))
     OR EXISTS (
@@ -74,6 +75,14 @@ SET search_path = ''
 AS $$
 BEGIN
   PERFORM pg_advisory_xact_lock(7201);  -- same order as holds and the retention job
+  -- Wait for whoever is changing these rows, for example accepting an offer, and keep the next one out
+  PERFORM 1 FROM public.profiles WHERE id = OLD.id FOR UPDATE;
+  PERFORM 1 FROM public.obrtnik_profiles WHERE id = OLD.id FOR UPDATE;
+  PERFORM 1 FROM public.povprasevanja q WHERE OLD.id IN (q.narocnik_id, q.obrtnik_id, q.assigned_to) ORDER BY q.id FOR UPDATE;
+  PERFORM 1 FROM public.ponudbe o
+    WHERE o.obrtnik_id = OLD.id
+      OR o.povprasevanje_id IN (SELECT q.id FROM public.povprasevanja q WHERE q.narocnik_id = OLD.id)
+    ORDER BY o.id FOR UPDATE;
   IF public.account_must_stay(OLD.id) THEN
     RAISE EXCEPTION 'Account has data that must stay' USING ERRCODE = '23503';
   END IF;
