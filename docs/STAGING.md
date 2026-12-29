@@ -2,8 +2,8 @@
 
 Status, 28 December 2026: the Supabase project `liftgo-staging` exists, ref `pvjzrfvwaoajcycdcgtq` (Micro,
 eu-central-2, Postgres 17.12). It has the 61 migrations, `finish.sql`, the table of Smart Discovery and the made-up data.
-Vercel, Redis, QStash and Stripe of staging do not exist yet. Preview no longer gets the production keys,
-see "Isolation of Preview".
+The Vercel environment `staging` follows the branch `staging` and has its own Supabase and Stripe variables. Redis and
+QStash of staging do not exist yet. Preview no longer gets the production keys, see "Isolation of Preview".
 
 ## How the environments connect
 
@@ -31,7 +31,8 @@ No arrow may lead from staging to a production resource.
 5. Stripe test mode: webhook endpoint `<staging>/api/webhooks/stripe`.
 6. Vercel: create the custom environment `staging` for the branch `staging` and enter the variables below.
 7. Only now create the branch `staging`. Vercel builds a new branch at once, and before step 6 it would
-   use the variables of Preview.
+   use the variables of Preview. Vercel does not build a commit that it has already built for another branch: push to
+   `staging` first, or give the branch a commit of its own.
 
 Vercel runs cron jobs only in production. On staging, call `/api/cron/...` by hand with `CRON_SECRET`.
 
@@ -96,6 +97,8 @@ the target Production only. Their values were not changed.
 A deployment keeps the variables it was built with. Preview deployments from before this change still hold the
 production keys until they are deleted or the keys are replaced. They are behind the Vercel login.
 Do not give a new integration or variable of production the target Preview again.
+When the staging database was connected in Vercel, its variables (`STAGING_*`) got the targets Production and Preview.
+They were moved to the environment `staging`. The app does not read them; it reads the names without the prefix.
 
 ## Cost
 
