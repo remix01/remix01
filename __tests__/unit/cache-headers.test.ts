@@ -94,6 +94,8 @@ describe('service worker', () => {
     backgroundSync: { Queue: Plugin },
   }
   const self = {
+    workbox,
+    skipWaiting() {},
     location: { origin: 'https://liftgo.net' },
     clients: { claim() {} },
     addEventListener: (type: string, listener: (event: any) => void) => (listeners[type] ??= []).push(listener),
@@ -124,6 +126,16 @@ describe('service worker', () => {
     expect(image(`/_next/image?url=${encodeURIComponent(signed)}&w=64&q=75`)).toBeUndefined()
     expect(image('/api/storage/a.png')).toBeUndefined()
     expect(image('/images/100%.png')).toBe('liftgo-static-v3')
+  })
+
+  it('still installs when the Content-Security-Policy blocks Workbox', () => {
+    const types: string[] = []
+    vm.runInNewContext(fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8'), {
+      importScripts() { throw new Error('NetworkError') },
+      self: { addEventListener: (type: string) => types.push(type) },
+      console: { warn() {} },
+    })
+    expect(types).toEqual(expect.arrayContaining(['install', 'activate', 'push', 'notificationclick']))
   })
 
   it('deletes the personal responses stored by the previous version', async () => {
