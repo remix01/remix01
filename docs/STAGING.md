@@ -127,10 +127,12 @@ app starts, but the server has only the rights of a visitor. Check: `/api/stats/
 | Real AJPES import by the cron job on staging | NOT RUN |
 | Inquiry stored; repeated inquiry limited; no e-mail sent | PASS |
 | Webhook, signed test events: wrong signature refused, second and parallel deliveries processed once | PASS |
+| CSRF check of the five handlers that use it: foreign or missing origin refused, staging origin accepted | PASS |
 | Matching of craftsmen after an inquiry | NOT RUN, starts only with an e-mail key |
 | Stripe API, Redis, QStash, Google login, real e-mail redirect | NOT RUN |
 
-The CSRF check in `lib/csrf` is not called by any route, on `main` as well: `proxy.ts` only imports it.
+The CSRF check applies to the five handlers wrapped in `withCsrf`: `POST /api/povprasevanje`, `POST /api/ponudbe`, and
+`POST`, `PATCH`, `DELETE` of `/api/partner/offers`. The public inquiry form (`/api/povprasevanje/public`) is not among them.
 
 ## Results, local stack
 
