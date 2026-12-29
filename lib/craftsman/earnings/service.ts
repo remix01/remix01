@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { EarningsBankPayoutDto, EarningsPayoutDto, EarningsResponseDto } from './types'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { stripe } from '@/lib/stripe/client'
-import { isMoneyIn, paymentStage } from '@/lib/payments/stage'
+import { isHeld, isReceived } from '@/lib/payments/stage'
 
 interface PartnerRow {
   id: string
@@ -87,9 +87,9 @@ export const earningsService = {
       throw new EarningsServiceError('PAYOUTS_FETCH_FAILED', 'Failed to fetch payouts', 500)
     }
 
-    const rows = (escrows ?? []).map((e) => ({ ...e, stage: paymentStage(e) }))
+    const rows = escrows ?? []
     const payoutList = rows
-      .filter((e) => e.stage === 'transferred')
+      .filter((e) => e.status === 'released')
       .map(toPayoutDto)
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
 
@@ -103,7 +103,7 @@ export const earningsService = {
 
     // Collected from the customer, not yet on the craftsman's Stripe account
     const pendingPayouts = rows
-      .filter((e) => e.stage === 'held' || e.stage === 'waiting')
+      .filter(isHeld)
       .reduce((sum, e) => sum + e.payout_cents / 100, 0)
 
     return {
@@ -113,7 +113,7 @@ export const earningsService = {
       statistics: {
         thisMonthEarnings,
         totalEarnings,
-        paidOrdersCount: rows.filter((e) => isMoneyIn(e.stage)).length,
+        paidOrdersCount: rows.filter(isReceived).length,
         pendingPayouts,
       },
       recentPayouts: payoutList.slice(0, 10),

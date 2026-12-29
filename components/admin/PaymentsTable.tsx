@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { Download } from 'lucide-react'
-import { isMoneyIn, PAYMENT_STAGE_LABELS, type PaymentStage } from '@/lib/payments/stage'
+import { PAYMENT_STAGE_LABELS, type PaymentStage } from '@/lib/payments/stage'
 
 interface Transaction {
   id: string
@@ -14,6 +14,8 @@ interface Transaction {
   obrtnik_name: string
   amount: number
   payment_status: PaymentStage
+  held: boolean
+  received: boolean
 }
 
 interface Payout {
@@ -62,8 +64,8 @@ export function PaymentsTable() {
       setTransactions(txns)
       setPayouts(pyts)
 
-      const totalRev = txns.reduce((sum, tx) => sum + (isMoneyIn(tx.payment_status) ? tx.amount : 0), 0)
-      const pendingEsc = txns.reduce((sum, tx) => sum + (['held', 'waiting'].includes(tx.payment_status) ? tx.amount : 0), 0)
+      const totalRev = txns.reduce((sum, tx) => sum + (tx.received ? tx.amount : 0), 0)
+      const pendingEsc = txns.reduce((sum, tx) => sum + (tx.held ? tx.amount : 0), 0)
       const totalPay = pyts.reduce((sum, p) => sum + p.amount, 0)
 
       setStats({

@@ -1,21 +1,31 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { paymentStage } from '@/lib/payments/stage'
+import { isHeld, isReceived, paymentStage } from '@/lib/payments/stage'
 import { requireAdmin, toAdminAuthFailure } from '@/lib/admin-auth'
 
 export async function GET() {
   try {
     await requireAdmin()
 
-    const { data: escrows, error: escrowError } = await supabaseAdmin
-      .from('escrow_transactions')
-      .select('id, created_at, released_at, partner_id, amount_total_cents, payout_cents, status, stripe_capture_status, stripe_release_status, stripe_transfer_id')
-      .order('created_at', { ascending: false })
-      .limit(100)
+    const [{ data: escrows, error: escrowError }, { data: released, error: releasedError }] = await Promise.all([
+      supabaseAdmin
+        .from('escrow_transactions')
+        .select('id, created_at, partner_id, amount_total_cents, status, stripe_capture_status, stripe_release_status')
+        .order('created_at', { ascending: false })
+        .limit(100),
+      // On its own: the escrow of a new transfer can be older than the latest 100
+      supabaseAdmin
+        .from('escrow_transactions')
+        .select('id, created_at, released_at, partner_id, payout_cents, stripe_transfer_id')
+        .eq('status', 'released')
+        .order('released_at', { ascending: false, nullsFirst: false })
+        .limit(100),
+    ])
 
     if (escrowError) throw escrowError
+    if (releasedError) throw releasedError
 
-    const partnerIds = [...new Set((escrows ?? []).map((e) => e.partner_id).filter((id): id is string => !!id))]
+    const partnerIds = [...new Set([...(escrows ?? []), ...(released ?? [])].map((e) => e.partner_id).filter((id): id is string => !!id))]
     const { data: partners, error: partnersError } = partnerIds.length
       ? await supabaseAdmin.from('obrtnik_profiles').select('id, business_name').in('id', partnerIds)
       : { data: [], error: null }
@@ -30,10 +40,12 @@ export async function GET() {
       obrtnik_name: nameOf(e.partner_id),
       amount: e.amount_total_cents / 100,
       payment_status: paymentStage(e),
+      held: isHeld(e),
+      received: isReceived(e),
     }))
 
     // Transfers to the craftsmen's Stripe accounts, not payouts to their banks
-    const payouts = (escrows ?? []).filter((e) => paymentStage(e) === 'transferred').map((e) => ({
+    const payouts = (released ?? []).map((e) => ({
       id: e.id,
       created_at: e.released_at ?? e.created_at,
       craftsman_name: nameOf(e.partner_id),
