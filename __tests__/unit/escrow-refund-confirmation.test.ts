@@ -159,3 +159,25 @@ it('the webhook of a cancelled authorisation still closes the escrow', async () 
   await event()
   expect(row().status).toBe('refunded')
 })
+
+it('does not take our refund of the rest for the whole amount when the earlier partial one fails', async () => {
+  refunds.push({ id: 're_part', status: 'pending', amount: 2000 })
+  nextStatus = 'succeeded'
+  await refundEscrow('a', 'paid', admin)
+  refunds[0].status = 'failed'
+
+  await event('charge.refund.updated', { payment_intent: 'pi_1' })
+  expect(row().status).toBe('releasing')
+  await expect(resumeSettlement('a')).rejects.toMatchObject({ status: 402 })
+  expect(row().status).toBe('paid')
+  expect(created()).toBe(1)
+
+  await expect(refundEscrow('a', 'paid', admin)).resolves.toMatchObject({ status: 'refunded' })
+  expect(refunds.map((r) => [r.amount, r.status])).toEqual([[2000, 'failed'], [10000, 'succeeded'], [2000, 'succeeded']])
+})
+
+it('a succeeded refund of a smaller amount does not confirm the whole', async () => {
+  mockStripe.refunds.create.mockResolvedValueOnce({ id: 're_small', status: 'succeeded', amount: 5000 })
+  await expect(refundEscrow('a', 'paid', admin)).resolves.toMatchObject({ refundPending: true })
+  expect(row().status).toBe('releasing')
+})
