@@ -41,9 +41,15 @@ export async function GET(request: NextRequest) {
       )
       .order('created_at', { ascending: false })
 
-    // If not admin, only show user's own disputes
+    // Others see the disputes of their own payments, also when the other party opened them:
+    // both can object in the same dispute. The policies of the database decide which ones.
     if (!isAdmin) {
-      query = query.eq('opened_by', user.id)
+      const { data: visible, error: visibleError } = await supabase.from('escrow_disputes').select('id')
+      if (visibleError) {
+        console.error('[DISPUTES API] Query error:', visibleError)
+        return NextResponse.json({ success: false, error: 'Failed to fetch disputes' }, { status: 500 })
+      }
+      query = query.in('id', (visible ?? []).map((d) => d.id))
     }
 
     const { data: disputes, error: queryError } = await query
@@ -66,7 +72,8 @@ export async function GET(request: NextRequest) {
       resolvedAt: dispute.resolved_at,
       resolution: dispute.resolution,
       adminNotes: dispute.admin_notes,
-      openedBy: dispute.opened_by_profile,
+      // Not the name and e-mail of the other party
+      openedBy: isAdmin || dispute.opened_by === user.id ? dispute.opened_by_profile : null,
       daysOpen: Math.floor(
         (Date.now() - new Date(dispute.created_at).getTime()) / (1000 * 60 * 60 * 24)
       ),

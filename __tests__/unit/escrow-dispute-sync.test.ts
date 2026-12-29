@@ -381,7 +381,7 @@ describe('payout decided by an admin', () => {
     expect(response.status).toBe(200)
     expect(escrow()).toMatchObject({ status: 'disputed', stripe_release_status: null })
     expect(mockDb.tables.escrow_disputes).toHaveLength(1)
-    expect(dispute()).toMatchObject({ status: 'open', resolution: null, description: 'Ponovno odprto: Nova napaka pri delu\n\nPipa pušča' })
+    expect(dispute()).toMatchObject({ status: 'open', resolution: null, description: 'Ponovno odprl naročnik: Nova napaka pri delu\n\nPipa pušča' })
   })
 })
 

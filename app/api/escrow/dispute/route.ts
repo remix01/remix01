@@ -23,13 +23,13 @@ async function disputeWasSaved(escrowId: string): Promise<boolean> {
 }
 
 /** A new objection while the payout of the last decision was still waiting: the same record is open again. */
-async function reopenWaiting(escrowId: string, reason: string, details?: string) {
+async function reopenWaiting(escrowId: string, party: 'customer' | 'partner', reason: string, details?: string) {
   await syncDispute(escrowId)
   const disputes = () => supabaseAdmin.from('escrow_disputes')
   const { data, error } = await disputes().select('id, description').eq('escrow_id', escrowId).in('status', UNRESOLVED_DISPUTE).limit(1)
   if (error) throw new Error(error.message)
   if (!data?.length) return
-  const description = [data[0].description, `Ponovno odprto: ${reason}`, details].filter(Boolean).join('\n\n')
+  const description = [data[0].description, `Ponovno odprl ${party === 'partner' ? 'obrtnik' : 'naročnik'}: ${reason}`, details].filter(Boolean).join('\n\n')
   const { error: saveError } = await disputes().update({ description }).eq('id', data[0].id)
   if (saveError) throw new Error(saveError.message)
 }
@@ -89,7 +89,7 @@ async function handler(request: NextRequest) {
     })
     if (disputeErr?.code === '23505') {
       if (escrow.status !== 'paid') return conflict('A dispute is already open for this transaction.')
-      await reopenWaiting(escrow.id, reason.trim(), description?.trim())
+      await reopenWaiting(escrow.id, openedBy, reason.trim(), description?.trim())
     } else if (disputeErr && !(await disputeWasSaved(escrow.id))) {
       if (escrow.status === 'paid') await undoUnsavedDispute(escrow)
       throw new Error(disputeErr.message)
