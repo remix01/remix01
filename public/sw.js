@@ -5,12 +5,12 @@ importScripts('https://storage.googleapis.com/workbox-cdn/releases/6.5.4/workbox
 // Bump this version any time you need to force-evict all cached assets.
 // On activate the SW deletes every cache not in CURRENT_CACHES, so stale
 // bundles from previous deployments are cleared on the user's next visit.
-const CACHE_VERSION = 'v2'
+// v3 also deletes the personal API responses that v2 stored.
+const CACHE_VERSION = 'v3'
 const CURRENT_CACHES = [
   `liftgo-precache-${CACHE_VERSION}`,
   `liftgo-static-${CACHE_VERSION}`,
   `liftgo-api-lists-${CACHE_VERSION}`,
-  `liftgo-user-data-${CACHE_VERSION}`,
 ]
 
 // CRITICAL: prevent page reload when coming back online - this prevents losing form data
@@ -19,17 +19,21 @@ workbox.core.clientsClaim()
 workbox.navigationPreload.enable()
 
 const { registerRoute } = workbox.routing
-const { CacheFirst, NetworkFirst, StaleWhileRevalidate } = workbox.strategies
+const { CacheFirst, StaleWhileRevalidate } = workbox.strategies
 const { ExpirationPlugin } = workbox.expiration
 const { Queue } = workbox.backgroundSync
 
 // ─── 1. CACHE FIRST — Static assets (JS, CSS, fonts, icons) ────────────────
+// Not files that only one user may open: the cache is shared by everybody who uses this browser.
+const isPrivateFile = (url) =>
+  /\/api\/|\/(sign|authenticated)\/|[?&](token|X-Amz-Signature)=/i.test(
+    // An optimized image has the address of the original in ?url=
+    `${url.href} ${url.searchParams.get('url') || ''}`
+  )
+
 registerRoute(
-  ({ request }) =>
-    request.destination === 'script' ||
-    request.destination === 'style' ||
-    request.destination === 'font' ||
-    request.destination === 'image',
+  ({ request, url }) =>
+    ['script', 'style', 'font', 'image'].includes(request.destination) && !isPrivateFile(url),
   new CacheFirst({
     cacheName: `liftgo-static-${CACHE_VERSION}`,
     plugins: [
@@ -41,12 +45,14 @@ registerRoute(
   })
 )
 
-// ─── 2. STALE WHILE REVALIDATE — API lists ─────────────────────────────────
+// ─── 2. STALE WHILE REVALIDATE — Public list of craftsmen ──────────────────
+// It is the same for everybody, except that ?admin=true adds phone numbers.
+
 registerRoute(
-  ({ url }) => 
-    url.pathname.startsWith('/api/categories') ||
-    url.pathname.startsWith('/api/search') ||
-    url.pathname.startsWith('/api/obrtniki'),
+  ({ url }) =>
+    url.origin === self.location.origin &&
+    url.pathname === '/api/obrtniki' &&
+    !url.searchParams.has('admin'),
   new StaleWhileRevalidate({
     cacheName: `liftgo-api-lists-${CACHE_VERSION}`,
     plugins: [
@@ -58,23 +64,7 @@ registerRoute(
   })
 )
 
-// ─── 3. NETWORK FIRST — Critical user data ──────────────────────────────────
-registerRoute(
-  ({ url }) =>
-    url.pathname.startsWith('/api/profile') ||
-    url.pathname.startsWith('/api/povprasevanje') ||
-    url.pathname.startsWith('/api/partner'),
-  new NetworkFirst({
-    cacheName: `liftgo-user-data-${CACHE_VERSION}`,
-    networkTimeoutSeconds: 3,
-    plugins: [
-      new ExpirationPlugin({
-        maxEntries: 30,
-        maxAgeSeconds: 60, // 1 minute fallback
-      })
-    ]
-  })
-)
+// ─── 3. All other API responses may be personal and are never stored ───────
 
 // ─── 4. BACKGROUND SYNC — Queue failed povprasevanje submissions ────────────
 const bgSyncQueue = new Queue('liftgo-povprasevanje-queue', {
@@ -142,7 +132,6 @@ self.addEventListener('install', (event) => {
         '/offline.html',
         '/cenik',
         '/kako-deluje',
-        '/prijava',
       ])
     )
   )
