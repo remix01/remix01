@@ -34,13 +34,14 @@ const escrow = (id: string, status: string, over = {}) => ({
   id, status, partner_id: 'p1', ponudba_id: `offer-${id}`, created_at: now, released_at: null,
   amount_total_cents: 12000, payout_cents: 10800, stripe_capture_status: 'captured', stripe_release_status: null, ...over,
 })
+let escrowRows: any[]
 beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {})
   mockPayouts.mockReset().mockResolvedValue({ data: [{ id: 'po_1', amount: 5000, status: 'in_transit', arrival_date: 1798675200 }] })
   mockDb = fakeSupabase({
     obrtnik_profiles: [{ id: 'p1', business_name: 'Test', stripe_account_id: 'acct_1', stripe_onboarding_complete: true, subscription_tier: 'pro' }],
     ponudbe: [{ id: 'offer-x', obrtnik_id: 'p1', status: 'sprejeta', price_estimate: 999 }],
-    escrow_transactions: [
+    escrow_transactions: escrowRows = [
       escrow('held', 'paid'), escrow('card', 'paid', { stripe_capture_status: null }), escrow('new', 'pending', { stripe_capture_status: null }),
       escrow('back', 'refunded'), escrow('sent', 'released', { released_at: now, stripe_transfer_id: 'tr_1' }),
     ],
@@ -48,6 +49,14 @@ beforeEach(() => {
 })
 
 describe('craftsman earnings', () => {
+  it.each(['disputed', 'releasing', 'resolving'])('still counts collected money as held while %s', async (status) => {
+    escrowRows[0].status = status
+    const { statistics } = await earningsService.getCraftsmanEarnings(mockDb, 'p1')
+    expect(statistics).toMatchObject({ pendingPayouts: 108, paidOrdersCount: 2 })
+    const { transactions } = await (await adminPayments()).json()
+    expect(transactions.find((t: any) => t.id === 'held')).toMatchObject({ held: true, received: true })
+  })
+
   it('counts only money, not accepted offers, and keeps transfer and bank payout apart', async () => {
     const result = await earningsService.getCraftsmanEarnings(mockDb, 'p1')
     expect(result.statistics).toEqual({ thisMonthEarnings: 108, totalEarnings: 108, pendingPayouts: 108, paidOrdersCount: 2 })
@@ -68,4 +77,11 @@ it('admin payments come from the escrow', async () => {
   expect(Object.fromEntries(body.transactions.map((t: any) => [t.id, t.payment_status])))
     .toEqual({ held: 'held', card: 'authorised', new: 'accepted', back: 'refunded', sent: 'transferred' })
   expect(body.payouts).toEqual([expect.objectContaining({ id: 'sent', craftsman_name: 'Test', amount: 108, stripe_transfer_id: 'tr_1' })])
+})
+
+it('lists a transfer whose escrow is older than the latest 100', async () => {
+  escrowRows.unshift(...Array.from({ length: 100 }, (_, i) => escrow(`n${i}`, 'pending')))
+  const body = await (await adminPayments()).json()
+  expect(body.transactions).toHaveLength(100)
+  expect(body.payouts.map((p: any) => p.id)).toEqual(['sent'])
 })

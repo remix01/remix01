@@ -64,5 +64,8 @@ export const PAYMENT_STAGE_CUSTOMER_TEXT: Record<PaymentStage, string> = {
 
 /** The customer can release only money that exists and is not already on its way. */
 export const canRelease = (stage: PaymentStage) => stage === 'authorised' || stage === 'held'
-/** Money received from customers that was not returned. */
-export const isMoneyIn = (stage: PaymentStage) => ['held', 'waiting', 'transferred'].includes(stage)
+/** Collected from the customer and still with LiftGO, also during a dispute or while it is processed. */
+export const isHeld = (e: EscrowState) =>
+  e.stripe_capture_status === 'captured' && ['paid', 'releasing', 'disputed', 'resolving'].includes(e.status)
+/** Collected from the customer and not returned. */
+export const isReceived = (e: EscrowState) => isHeld(e) || e.status === 'released'
