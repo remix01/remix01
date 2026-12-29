@@ -132,7 +132,18 @@ app starts, but the server has only the rights of a visitor. Check: `/api/stats/
 | Webhook, signed test events: wrong signature refused, second and parallel deliveries processed once | PASS |
 | CSRF check of the five handlers that use it: foreign or missing origin refused, staging origin accepted | PASS |
 | Matching of craftsmen after an inquiry | NOT RUN, starts only with an e-mail key |
-| Stripe API, Redis, QStash, Google login, real e-mail redirect | NOT RUN |
+| Stripe sandbox, payment: only the customer pays, two clicks give one payment, declined card, authorisation, unpaid is never released | PASS |
+| Stripe sandbox, refund before and after collection: whole amount once, partial and repeated refund refused, admin only | PASS |
+| Stripe sandbox, release: craftsman cannot start it; without a Stripe account the payout waits | PASS |
+| Stripe sandbox, payout to the craftsman (transfer) | **FAIL**, see below |
+| Stripe sandbox, PRO: checkout opens with 29 EUR; subscription created, paid, cancelled; late repeat of an event changes nothing | PASS |
+| Paying on the hosted checkout page of Stripe | NOT RUN |
+| Redis, QStash and the e-mails sent through it, Google login, real e-mail redirect | NOT RUN |
+
+Payout fault, on `main` as well: the payment gets `transfer_group` = offer (`paymentService.ts`), the transfer asks for
+`transfer_group` = escrow (`escrowSettlement.ts`). Stripe refuses the transfer: "You cannot use `transfer_group` if the
+`source_transaction` already has one set." The money stays collected and the escrow `paid`; nothing is paid twice.
+`findTransfer` searches by the same group, so both must change together. Production had no escrow payments on 29 December 2026.
 
 The CSRF check applies to the five handlers wrapped in `withCsrf`: `POST /api/povprasevanje`, `POST /api/ponudbe`, and
 `POST`, `PATCH`, `DELETE` of `/api/partner/offers`. The public inquiry form (`/api/povprasevanje/public`) is not among them.
@@ -152,7 +163,7 @@ Migrations ran from the beginning on Postgres 17: 61 of 61. The app ran against 
 | 0, 1, 2 partners: separate group shown; 3 and 4: not shown (0, 1, 2 and 4 in the browser, desktop and mobile) | PASS |
 | Inquiry matches the same craftsmen with the same scores, flags off and on | PASS |
 | Webhook: wrong signature refused, second and parallel deliveries processed once | PASS |
-| Stripe authorisation, capture, refund with test keys | NOT RUN, no test keys |
+| Stripe authorisation, capture, refund with test keys | on Vercel staging, above |
 | Redis lock, QStash, Google login, real e-mail redirect | NOT RUN, no resources |
 
 `jest.config.escrow.cjs` with placeholder keys: 70 passed, 18 failed. No failure comes from a fault in the
