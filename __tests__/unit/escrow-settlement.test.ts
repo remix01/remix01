@@ -5,7 +5,7 @@ const mockDb: { current: any } = { current: null }
 const mockStripe: any = {
   paymentIntents: { retrieve: jest.fn(), capture: jest.fn(), cancel: jest.fn(), create: jest.fn() },
   transfers: { list: jest.fn(), create: jest.fn() },
-  refunds: { create: jest.fn() },
+  refunds: { list: jest.fn(), create: jest.fn() },
   accounts: { retrieve: jest.fn() },
   charges: { retrieve: jest.fn() },
 }
@@ -55,7 +55,9 @@ beforeEach(() => {
   mockStripe.accounts.retrieve.mockResolvedValue({ id: 'acct_1', payouts_enabled: true })
   mockStripe.transfers.list.mockResolvedValue({ data: [] })
   mockStripe.transfers.create.mockResolvedValue({ id: 'tr_1' })
-  mockStripe.refunds.create.mockResolvedValue({ id: 're_1', status: 'succeeded' })
+  mockStripe.refunds.list.mockResolvedValue({ data: [] })
+  mockStripe.refunds.create.mockResolvedValue({ id: 're_1', status: 'succeeded', amount: 10000 })
+  mockStripe.paymentIntents.cancel.mockResolvedValue({ id: 'pi_1', status: 'canceled' })
   const { sendNotification } = require('@/lib/notifications')
   sendNotification.mockResolvedValue(undefined)
 })
@@ -124,13 +126,13 @@ describe('refund', () => {
   })
 
   it('refunds a captured payment', async () => {
-    mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', status: 'succeeded' })
+    mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', status: 'succeeded', amount_received: 10000 })
     await refundEscrow('esc-1', 'paid', ctx)
     expect(escrow()).toMatchObject({ status: 'refunded', stripe_refund_id: 're_1' })
   })
 
   it('does not mark a failed refund as refunded', async () => {
-    mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', status: 'succeeded' })
+    mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', status: 'succeeded', amount_received: 10000 })
     mockStripe.refunds.create.mockResolvedValue({ id: 're_1', status: 'failed' })
     await expect(refundEscrow('esc-1', 'paid', ctx)).rejects.toMatchObject({ status: 402 })
     expect(escrow().status).toBe('paid')
