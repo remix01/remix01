@@ -384,11 +384,13 @@ async function returnMoney(escrow: any): Promise<{ refundId: string | null; conf
   const before = await refundsOf(pi)
   if (before.requested) return { refundId: before.live[0].id, confirmed: before.confirmed }
 
-  // The refund of this very claim did not arrive. Stripe would replay its old answer for
-  // the same key, so an admin decides again, with a new claim.
-  const lost = before.all.find((r) => !before.live.includes(r) &&
+  // This claim already made its refund and the whole amount is still not on its way. Stripe
+  // would replay its old answer for the same key, so an admin decides again, with a new claim.
+  const mine = before.all.find((r) =>
     r.metadata?.escrow_id === escrow.id && r.metadata?.lock_version === String(escrow.lock_version))
-  if (lost) throw new EscrowError(`Vračilo ni uspelo (Stripe: ${lost.failure_reason ?? lost.status}).`, 402)
+  if (mine) {
+    throw new EscrowError(`Celoten znesek ni bil vrnjen (Stripe: vračilo ${mine.id}, ${mine.failure_reason ?? mine.status}).`, 402)
+  }
 
   try {
     const refund = await stripe.refunds.create(
@@ -403,7 +405,8 @@ async function returnMoney(escrow: any): Promise<{ refundId: string | null; conf
       throw new EscrowError(`Vračilo ni uspelo (Stripe: ${refund.failure_reason ?? refund.status}).`, 402)
     }
     // Together with earlier partial refunds, which may still be pending
-    return { refundId: refund.id, confirmed: refund.status === 'succeeded' && before.live.every((r) => r.status === 'succeeded') }
+    const returned = [...before.live, refund].filter((r) => r.status === 'succeeded').reduce((sum, r) => sum + r.amount, 0)
+    return { refundId: refund.id, confirmed: returned >= pi.amount_received }
   } catch (err: any) {
     // Somebody was faster; the next check reads whether that refund succeeded
     if (err?.code === 'charge_already_refunded') return { refundId: null, confirmed: false }
