@@ -5925,6 +5925,21 @@ export type Database = {
         }
         Returns: number
       }
+      claim_unused_inquiry_files: {
+        Args: { p_limit?: number }
+        Returns: { name: string }[]
+      }
+      extend_inquiry: { Args: { p_inquiry_id: string }; Returns: boolean }
+      inquiries_to_notify: {
+        Args: { p_limit?: number }
+        Returns: { inquiry_id: string; title: string; email: string; counted_from: string }[]
+      }
+      orphaned_certificates: {
+        Args: { p_limit?: number }
+        Returns: { name: string }[]
+      }
+      record_expiry_notice: { Args: { p_inquiry_id: string }; Returns: undefined }
+      release_inquiry_file_claims: { Args: { p_names: string[] }; Returns: undefined }
       run_inquiry_retention: {
         Args: { p_delete?: boolean; p_limit?: number }
         Returns: Json

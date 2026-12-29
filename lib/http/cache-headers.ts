@@ -12,6 +12,7 @@ export const PRIVATE_NO_STORE = 'private, no-store'
 /** Pages that show personal data or react to the session (first part of the path). */
 export const PRIVATE_SECTIONS = [
   'admin', 'auth', 'dashboard', 'jobs', 'moj-dom', 'mojster', 'narocnik', 'narocnina', 'novo-povprasevanje', 'obrtnik', 'obvestila',
+  'podaljsanje-povprasevanja',
   'ocena', 'partner-auth', 'partner-dashboard', 'ponudbe', 'posodobi-geslo', 'povprasevanja', 'pozabljeno-geslo',
   'prevzem-povprasevanja', 'prijava', 'profil', 'protected', 'registracija', 'registracija-mojster', 'sporocila',
 ]
