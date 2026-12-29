@@ -338,11 +338,11 @@ describe('payout decided by an admin', () => {
   it('a new objection meanwhile stops the payout and opens the same record', async () => {
     payoutsEnabled = false
     await decide('release_to_partner')
-    const response = await openDispute(post({ escrowId: 'esc-1', reason: 'Nova napaka pri delu' }), undefined as any)
+    const response = await openDispute(post({ escrowId: 'esc-1', reason: 'Nova napaka pri delu', description: 'Pipa pušča' }), undefined as any)
     expect(response.status).toBe(200)
     expect(escrow()).toMatchObject({ status: 'disputed', stripe_release_status: null })
     expect(mockDb.tables.escrow_disputes).toHaveLength(1)
-    expect(dispute()).toMatchObject({ status: 'open', resolution: null, description: 'Ponovno odprto: Nova napaka pri delu' })
+    expect(dispute()).toMatchObject({ status: 'open', resolution: null, description: 'Ponovno odprto: Nova napaka pri delu\n\nPipa pušča' })
   })
 })
 
