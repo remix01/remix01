@@ -437,7 +437,7 @@ export async function refundFailed(escrow: any, refund: Pick<Stripe.Refund, 'id'
       status = 'refunded'
       ;({ data, error } = await save({
         stripe_release_status: REFUND_FAILED,
-        notes: `${notes} Ponudba ima že novo plačilo, zato vračilo ponovite v Stripu.`,
+        notes: `${notes} Ponudba ima že novo plačilo, zato denar vrnite ročno. Stripe drugega vračila na isto kartico morda ne dovoli.`,
       }))
     }
     if (error) throw new Error(`[ESCROW] failed refund: ${error.message}`)

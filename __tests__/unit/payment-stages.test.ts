@@ -7,7 +7,7 @@ jest.mock('@/lib/supabase-admin', () => ({ supabaseAdmin: { from: (t: string) =>
 jest.mock('@/lib/stripe/client', () => ({ stripe: { payouts: { list: (...a: unknown[]) => mockPayouts(...a) } } }))
 jest.mock('@/lib/admin-auth', () => ({ requireAdmin: jest.fn(async () => ({})), toAdminAuthFailure: jest.fn() }))
 
-import { canRelease, isHeld, paymentStage } from '@/lib/payments/stage'
+import { canRelease, isHeld, isReceived, paymentStage } from '@/lib/payments/stage'
 import { earningsService } from '@/lib/craftsman/earnings/service'
 import { GET as adminPayments } from '@/app/api/admin/payments/route'
 
@@ -52,6 +52,14 @@ beforeEach(() => {
 it('a payment under review is held and cannot be released by the customer', () => {
   const e = { status: 'paid', stripe_capture_status: 'captured', stripe_release_status: 'review' }
   expect([paymentStage(e), isHeld(e), canRelease(paymentStage(e))]).toEqual(['review', true, false])
+})
+
+it('a refund that failed late is still held, but not for the craftsman', async () => {
+  const failed = escrow('failed', 'refunded', { stripe_release_status: 'refund_failed' })
+  expect([isHeld(failed), isReceived(failed), isHeld(escrow('back', 'refunded'))]).toEqual([true, true, false])
+  const before = await earningsService.getCraftsmanEarnings(mockDb, 'p1')
+  escrowRows.push(failed)
+  expect((await earningsService.getCraftsmanEarnings(mockDb, 'p1')).statistics).toEqual(before.statistics)
 })
 
 describe('craftsman earnings', () => {
