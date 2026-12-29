@@ -1,6 +1,7 @@
 import { withSentryConfig } from '@sentry/nextjs';
 import type { NextConfig } from 'next'
 import { retiredCategoryRedirects } from './lib/categories/retired'
+import { CACHE_HEADER_RULES } from './lib/http/cache-headers'
 
 // Build-time fallbacks for environments where secrets are not injected
 process.env.NEXT_PUBLIC_SUPABASE_URL ||= 'http://localhost:54321'
@@ -251,10 +252,7 @@ const nextConfig: NextConfig = {
         source: '/_next/image/:path*',
         headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
       },
-      {
-        source: '/:category/:city',
-        headers: [{ key: 'Cache-Control', value: 'public, max-age=60, stale-while-revalidate=120' }],
-      },
+      ...CACHE_HEADER_RULES,
       {
         source: '/api/(.*)',
         headers: [

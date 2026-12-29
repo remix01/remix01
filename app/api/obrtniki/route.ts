@@ -32,7 +32,10 @@ export async function GET(req: Request) {
     })
 
     // The phone number is for admins only; the public list is unauthenticated
-    return NextResponse.json(admin ? data : data.map((item) => ({ ...item, telefon: null })))
+    if (admin) return NextResponse.json(data)
+    return NextResponse.json(data.map((item) => ({ ...item, telefon: null })), {
+      headers: { 'Cache-Control': 'public, s-maxage=60' },
+    })
   } catch (error) {
     console.error('[obrtniki] error:', error)
     return handleServiceError(error)
