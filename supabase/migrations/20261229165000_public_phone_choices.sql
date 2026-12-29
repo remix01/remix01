@@ -12,7 +12,7 @@ CREATE INDEX IF NOT EXISTS idx_public_phone_choices_latest ON public.public_phon
 
 -- Craftsmen read their own rows. Rows are written only by set_public_phone().
 ALTER TABLE public.public_phone_choices ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.public_phone_choices FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.public_phone_choices FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.public_phone_choices TO authenticated;
 GRANT SELECT ON public.public_phone_choices TO service_role;
 DROP POLICY IF EXISTS "Craftsman reads own choices" ON public.public_phone_choices;
