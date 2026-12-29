@@ -29,6 +29,9 @@ No arrow may lead from staging to a production resource.
 3. Supabase Auth: site URL and redirect URLs of staging only; Google login needs its own OAuth client or stays off.
 4. Create a separate Redis database and separate QStash keys.
 5. Stripe test mode: webhook endpoint `<staging>/api/webhooks/stripe`.
+   Use the keys and prices of the Stripe sandbox, not the test mode of the main account: both keys, the prices and the test
+   tools must belong to one account. The Vercel login also stops the webhooks of Stripe; the tests fetch the real event
+   from Stripe and deliver it signed with the secret of staging.
 6. Vercel: create the custom environment `staging` for the branch `staging` and enter the variables below.
 7. Only now create the branch `staging`. Vercel builds a new branch at once, and before step 6 it would
    use the variables of Preview. Vercel does not build a commit that it has already built for another branch: push to
