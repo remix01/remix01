@@ -2,6 +2,7 @@ import { createServerClient } from '@supabase/ssr'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { type NextRequest, NextResponse } from 'next/server'
 import { getSafeNextPath } from '@/lib/auth/oauth'
+import { PRIVATE_NO_STORE } from '@/lib/http/cache-headers'
 import { validateCsrfOrigin, isCsrfExempt, csrfForbidden } from '@/lib/csrf'
 import type { User } from '@supabase/supabase-js'
 
@@ -67,6 +68,8 @@ export async function proxy(request: NextRequest) {
           cookiesToSet.forEach(({ name, value, options }) =>
             supabaseResponse.cookies.set(name, value, options)
           )
+          // It carries the session of one user, also on a public page
+          supabaseResponse.headers.set('Cache-Control', PRIVATE_NO_STORE)
         },
       },
     }
@@ -95,6 +98,7 @@ export async function proxy(request: NextRequest) {
           response.cookies.set(name, '', { maxAge: 0, path: '/' })
         }
       })
+      response.headers.set('Cache-Control', PRIVATE_NO_STORE)
       return response
     }
 
