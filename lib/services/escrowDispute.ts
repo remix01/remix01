@@ -7,9 +7,11 @@ export const UNRESOLVED_DISPUTE = ['open', 'investigating', 'escalated']
 /** Escrows that must have an unresolved record. */
 const DISPUTED = ['disputed', 'resolving']
 
-interface Decision {
-  adminId?: string
-  notes?: string
+/** An admin's decision, saved on the escrow (metadata.dispute_decision) together with the claim. */
+export type DisputeDecision = {
+  resolution: 'full_refund' | 'release_to_obrtnik'
+  by: string | null
+  notes: string | null
 }
 
 type State = { status: string; resolution: string | null }
@@ -41,7 +43,7 @@ const matches = (dispute: State, wanted: State) =>
  * in any order and as often as it likes. A settled record stays, unless the escrow is not settled
  * (any more): a refund can fail after it had succeeded, also while this function is running.
  */
-export async function syncDispute(escrowId: string, decision?: Decision): Promise<void> {
+export async function syncDispute(escrowId: string): Promise<void> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const { data, error } = await supabaseAdmin
       .from('escrow_disputes')
@@ -60,36 +62,46 @@ export async function syncDispute(escrowId: string, decision?: Decision): Promis
       if (!DISPUTED.includes(escrow.status) || !(await reopenDispute(escrowId))) return
       continue
     }
-    if (matches(dispute as State, wanted) && !decision) return
+    if (matches(dispute as State, wanted)) return
+    const made = (escrow.metadata as { dispute_decision?: DisputeDecision } | null)?.dispute_decision
+    // An old decision for the other party does not explain this result
+    const decision = made?.resolution === wanted.resolution ? made : undefined
 
-    const { data: saved, error: saveError } = await supabaseAdmin
+    const { error: saveError } = await supabaseAdmin
       .from('escrow_disputes')
       .update({
         ...wanted,
         ...(wanted.status.startsWith('resolved') && { resolved_at: new Date().toISOString() }),
-        ...(decision && { resolved_by: decision.adminId ?? null }),
-        ...(wanted.status === 'open' && { resolved_by: null }),
-        // Not the notes of an earlier decision
-        ...(decision && { admin_notes: decision.notes || null }),
+        ...(wanted.status === 'open'
+          ? { resolved_by: null }
+          : decision && { resolved_by: decision.by, admin_notes: decision.notes }),
       })
       .eq('id', dispute.id)
       // Nobody else has written it since we read it
       .eq('updated_at', dispute.updated_at)
       .in('status', UNRESOLVED_DISPUTE)
-      .select('id')
     if (saveError) throw new Error(`[DISPUTE] save: ${saveError.message}`)
     // Again, because the escrow or the record may have changed in between
-    if (saved?.length) decision = undefined
   }
   throw new Error(`[DISPUTE] ${escrowId} keeps changing`)
 }
 
 /** The refund that settled the dispute is not valid. Returns false when there was no such dispute. */
 async function reopenDispute(escrowId: string): Promise<boolean> {
+  // Only the last one: older ones may exist, and the database allows one unresolved record
+  const { data: closed, error: readError } = await supabaseAdmin
+    .from('escrow_disputes')
+    .select('id')
+    .eq('escrow_id', escrowId)
+    .eq('status', 'resolved_narocnik')
+    .order('created_at', { ascending: false })
+    .limit(1)
+  if (readError) throw new Error(`[DISPUTE] closed: ${readError.message}`)
+  if (!closed?.length) return false
   const { data, error } = await supabaseAdmin
     .from('escrow_disputes')
     .update({ status: 'open', resolution: null, resolved_by: null, resolved_at: null })
-    .eq('escrow_id', escrowId)
+    .eq('id', closed[0].id)
     .eq('status', 'resolved_narocnik')
     .select('id')
   if (error) throw new Error(`[DISPUTE] reopen: ${error.message}`)

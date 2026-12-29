@@ -225,7 +225,15 @@ describe('interrupted between the escrow and the dispute', () => {
     expect(await decide()).toMatchObject({ status: 200, body: { success: true, warning: expect.any(String) } })
     mockFail.update = null
     await cron()
-    expect(dispute().status).toBe('resolved_narocnik')
+    expect(dispute()).toMatchObject({ status: 'resolved_narocnik', resolved_by: 'admin-1', admin_notes: 'Pregledano' })
+  })
+
+  it('who decided and why survives when only the first write is lost', async () => {
+    nextStatus = 'succeeded'
+    let lost = 0
+    mockFail.update = (table) => table === 'escrow_disputes' && lost++ === 0
+    expect((await decide()).body.warning).toBeUndefined()
+    expect(dispute()).toMatchObject({ status: 'resolved_narocnik', resolved_by: 'admin-1', admin_notes: 'Pregledano' })
   })
 
   it('a failed refund that could not be reopened is reopened by the cron', async () => {
@@ -308,6 +316,13 @@ describe('a refund that fails after it had succeeded', () => {
     expect(dispute().admin_notes).toBe('Pregledano')
     await resolve(post({ escrowId: 'esc-1', resolution: 'full_refund' }))
     expect(dispute()).toMatchObject({ status: 'resolved_narocnik', admin_notes: null })
+  })
+
+  it('opens only one of several closed records', async () => {
+    mockDb.tables.escrow_disputes.push({ ...dispute(), id: 'dis-0' })
+    await refundEvent(0)
+    await cron()
+    expect(mockDb.tables.escrow_disputes.map((d: any) => d.status).sort()).toEqual(['open', 'resolved_narocnik'])
   })
 
   it('without a dispute: held for review, nobody but an admin can release it', async () => {

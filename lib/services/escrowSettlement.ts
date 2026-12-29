@@ -2,7 +2,7 @@ import type Stripe from 'stripe'
 import { stripe } from '@/lib/stripe/client'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { getEscrowByPaymentIntent, getEscrowTransaction, writeAuditLog, type EscrowStatus } from '@/lib/escrow'
-import { syncDispute } from '@/lib/services/escrowDispute'
+import { syncDispute, type DisputeDecision } from '@/lib/services/escrowDispute'
 import { sendNotification } from '@/lib/notifications'
 import { eventBus } from '@/lib/events/eventBus'
 
@@ -76,12 +76,21 @@ async function settle(escrowId: string, op: Operation, from: 'paid' | 'disputed'
     throw new ReviewRequiredError(escrow.notes ?? 'stanje v Stripu ni jasno.')
   }
 
+  const decision: DisputeDecision = {
+    resolution: op === 'refund' ? 'full_refund' : 'release_to_obrtnik',
+    by: ctx.actorId ?? null,
+    notes: ctx.adminNotes || null,
+  }
   const { data: claimed, error } = await supabaseAdmin
     .from('escrow_transactions')
     .update({
       status: CLAIMED[from],
       stripe_release_status: op,
       lock_version: (escrow.lock_version ?? 0) + 1,
+      // In the same write, so that an interruption cannot lose who decided and why
+      ...(ctx.actor === 'admin' && {
+        metadata: { ...(escrow.metadata as object | null), dispute_decision: decision },
+      }),
     })
     .eq('id', escrowId)
     .eq('status', from)
@@ -95,15 +104,13 @@ async function settle(escrowId: string, op: Operation, from: 'paid' | 'disputed'
     throw new EscrowError(`Transakcija je v stanju '${current}', zato operacija ni mogoča.`, 409)
   }
   // The dispute, if there is one, shows the decision while Stripe works on it
-  if (ctx.actor === 'admin') {
-    await followDispute(escrowId, { adminId: ctx.actorId, notes: ctx.adminNotes })
-  }
+  if (ctx.actor === 'admin') await followDispute(escrowId)
   return run(claimed, op, from, ctx)
 }
 
 /** The record must not stop or fail a settlement; the cron repeats what could not be saved. */
-async function followDispute(escrowId: string, decision?: Parameters<typeof syncDispute>[1]) {
-  await syncDispute(escrowId, decision).catch((err: unknown) =>
+async function followDispute(escrowId: string) {
+  await syncDispute(escrowId).catch((err: unknown) =>
     console.error(`[ESCROW] dispute of ${escrowId} not updated:`, message(err)))
 }
 
