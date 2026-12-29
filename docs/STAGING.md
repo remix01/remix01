@@ -75,7 +75,8 @@ Must have their own value on staging:
 - Redis: `KV_REST_API_URL`, `KV_REST_API_TOKEN`; if set, also `KV_URL`, `REDIS_URL`, `UPSTASH_REDIS_REST_*`
 - QStash: `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY`
 - Application: `CRON_SECRET`, `NEXT_PUBLIC_APP_URL`, `APP_ENV=staging`. The last two together let the forms of
-  staging through the CSRF check (`lib/csrf`). Never set `APP_ENV=staging` in production.
+  staging through the CSRF check (`lib/csrf`) and keep its pages from being redirected to liftgo.net (`proxy.ts`).
+  Never set `APP_ENV=staging` in production.
 
 Without **both** of these, staging sends to real addresses: `EMAIL_ALLOWED_RECIPIENTS`, `EMAIL_DEV_REDIRECT_TO`.
 

@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { type NextRequest, NextResponse } from 'next/server'
 import { getSafeNextPath } from '@/lib/auth/oauth'
 import { validateCsrfOrigin, isCsrfExempt, csrfForbidden } from '@/lib/csrf'
+import { stagingUrl } from '@/lib/staging'
 import type { User } from '@supabase/supabase-js'
 
 const DYNAMIC_ROUTE_EXCLUSIONS = new Set([
@@ -40,8 +41,9 @@ export async function proxy(request: NextRequest) {
   const isApiRoute = pathname.startsWith('/api/')
   // RSC navigation requests (_rsc param) are browser fetch() calls — same
   // cross-origin risk as API routes, so exempt them from the canonical redirect.
+  // Staging keeps its own address: its visitors must never end up in production.
   const isRscRequest = request.nextUrl.searchParams.has('_rsc')
-  if ((host === 'www.liftgo.net' || (host.includes('vercel.app') && !host.includes('localhost'))) && !isApiRoute && !isRscRequest) {
+  if ((host === 'www.liftgo.net' || (host.includes('vercel.app') && !host.includes('localhost') && host !== stagingUrl()?.host)) && !isApiRoute && !isRscRequest) {
     const url = request.nextUrl.clone()
     url.host = 'liftgo.net'
     url.protocol = 'https'
