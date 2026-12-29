@@ -38,6 +38,7 @@ import { POST as resolve } from '@/app/api/admin/escrow/resolve-dispute/route'
 import { POST as openDispute } from '@/app/api/escrow/dispute/route'
 import { GET as cronRoute } from '@/app/api/cron/escrow-auto-release/route'
 import { stripeWebhookHandlers } from '@/lib/stripe/handlers'
+import { syncDispute } from '@/lib/services/escrowDispute'
 import { releaseEscrow } from '@/lib/services/escrowSettlement'
 
 const LONG_AGO = '2020-01-01T00:00:00.000Z'
@@ -275,6 +276,38 @@ describe('a refund that fails after it had succeeded', () => {
     mockFail.update = null
     await refundEvent(0)
     expect([escrow().status, dispute().status]).toEqual(['disputed', 'open'])
+  })
+
+  it('finishes by the cron when Stripe does not repeat the event', async () => {
+    mockFail.update = (table) => table === 'escrow_disputes'
+    await expect(refundEvent(0)).rejects.toThrow('connection lost')
+    expect(dispute().status).toBe('resolved_narocnik')
+    mockFail.update = null
+    await cron()
+    expect([escrow().status, dispute().status]).toEqual(['disputed', 'open'])
+  })
+
+  it('a stale repair that closes the record after the failure opens it again', async () => {
+    // The first repair was interrupted; the failure arrives between its read and its write
+    Object.assign(dispute(), { status: 'investigating', resolved_at: null })
+    let failed = false
+    mockFail.update = (table, payload) => {
+      if (table === 'escrow_disputes' && payload.status === 'resolved_narocnik' && !failed) {
+        failed = true
+        Object.assign(escrow(), { status: 'disputed', stripe_release_status: 'review' })
+      }
+      return false
+    }
+    await syncDispute('esc-1')
+    expect(failed).toBe(true)
+    expect(dispute()).toMatchObject({ status: 'open', resolution: null, resolved_at: null })
+  })
+
+  it('a new decision without notes does not keep the old ones', async () => {
+    await refundEvent(0)
+    expect(dispute().admin_notes).toBe('Pregledano')
+    await resolve(post({ escrowId: 'esc-1', resolution: 'full_refund' }))
+    expect(dispute()).toMatchObject({ status: 'resolved_narocnik', admin_notes: null })
   })
 
   it('without a dispute: held for review, nobody but an admin can release it', async () => {

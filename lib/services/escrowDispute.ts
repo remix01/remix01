@@ -4,6 +4,9 @@ import { getEscrowTransaction } from '@/lib/escrow'
 /** Records that are not settled; the database allows one per escrow. */
 export const UNRESOLVED_DISPUTE = ['open', 'investigating', 'escalated']
 
+/** Escrows that must have an unresolved record. */
+const DISPUTED = ['disputed', 'resolving']
+
 interface Decision {
   adminId?: string
   notes?: string
@@ -35,7 +38,8 @@ const matches = (dispute: State, wanted: State) =>
 
 /**
  * Brings the record in line with the escrow. Every path calls it (settlement, webhook, cron),
- * in any order and as often as it likes. A settled record stays; only reopenDispute changes it.
+ * in any order and as often as it likes. A settled record stays, unless the escrow is not settled
+ * (any more): a refund can fail after it had succeeded, also while this function is running.
  */
 export async function syncDispute(escrowId: string, decision?: Decision): Promise<void> {
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -47,11 +51,15 @@ export async function syncDispute(escrowId: string, decision?: Decision): Promis
       .limit(1)
     if (error) throw new Error(`[DISPUTE] read: ${error.message}`)
     const dispute = data?.[0]
-    if (!dispute) return
 
     const escrow = await getEscrowTransaction(escrowId)
     if (!escrow) return
     const wanted = wantedState(escrow)
+    if (!dispute) {
+      // Also the check after our own write below: the escrow may have been opened again just before it
+      if (!DISPUTED.includes(escrow.status) || !(await reopenDispute(escrowId))) return
+      continue
+    }
     if (matches(dispute as State, wanted) && !decision) return
 
     const { data: saved, error: saveError } = await supabaseAdmin
@@ -61,7 +69,8 @@ export async function syncDispute(escrowId: string, decision?: Decision): Promis
         ...(wanted.status.startsWith('resolved') && { resolved_at: new Date().toISOString() }),
         ...(decision && { resolved_by: decision.adminId ?? null }),
         ...(wanted.status === 'open' && { resolved_by: null }),
-        ...(decision?.notes && { admin_notes: decision.notes }),
+        // Not the notes of an earlier decision
+        ...(decision && { admin_notes: decision.notes || null }),
       })
       .eq('id', dispute.id)
       // Nobody else has written it since we read it
@@ -75,8 +84,8 @@ export async function syncDispute(escrowId: string, decision?: Decision): Promis
   throw new Error(`[DISPUTE] ${escrowId} keeps changing`)
 }
 
-/** The refund that settled the dispute has failed in the end. Returns false when there was no such dispute. */
-export async function reopenDispute(escrowId: string): Promise<boolean> {
+/** The refund that settled the dispute is not valid. Returns false when there was no such dispute. */
+async function reopenDispute(escrowId: string): Promise<boolean> {
   const { data, error } = await supabaseAdmin
     .from('escrow_disputes')
     .update({ status: 'open', resolution: null, resolved_by: null, resolved_at: null })
@@ -87,9 +96,15 @@ export async function reopenDispute(escrowId: string): Promise<boolean> {
   return !!data?.length
 }
 
-/** For the cron: records whose escrow moved on although the process or the webhook died in between. */
-export async function syncDisputes(onError: (escrowId: string, err: unknown) => void): Promise<number> {
-  let count = 0
+type OnError = (escrowId: string, err: unknown) => void
+
+/** For the cron: records and escrows that differ because the process or the webhook died in between. */
+export async function syncDisputes(onError: OnError): Promise<void> {
+  await syncUnresolved(onError)
+  await syncWronglyClosed(onError)
+}
+
+async function syncUnresolved(onError: OnError): Promise<void> {
   let after: string | undefined
   for (;;) {
     let query = supabaseAdmin
@@ -100,7 +115,7 @@ export async function syncDisputes(onError: (escrowId: string, err: unknown) => 
     if (after) query = query.gt('id', after)
     const { data: disputes, error } = await query.order('id').limit(100)
     if (error) throw new Error(`[DISPUTE] list: ${error.message}`)
-    if (!disputes?.length) return count
+    if (!disputes?.length) return
 
     const { data: escrows, error: escrowError } = await supabaseAdmin
       .from('escrow_transactions')
@@ -114,12 +129,37 @@ export async function syncDisputes(onError: (escrowId: string, err: unknown) => 
       if (!escrow || matches(dispute as State, wantedState(escrow))) continue
       try {
         await syncDispute(escrow.id)
-        count++
       } catch (err) {
         onError(escrow.id, err)
       }
     }
-    if (disputes.length < 100) return count
+    if (disputes.length < 100) return
     after = disputes[disputes.length - 1].id
+  }
+}
+
+/** Disputed escrows without an unresolved record: a refund failed late and the record stayed closed. */
+async function syncWronglyClosed(onError: OnError): Promise<void> {
+  let after: string | undefined
+  for (;;) {
+    let query = supabaseAdmin.from('escrow_transactions').select('id').in('status', DISPUTED)
+    if (after) query = query.gt('id', after)
+    const { data: escrows, error } = await query.order('id').limit(100)
+    if (error) throw new Error(`[DISPUTE] disputed escrows: ${error.message}`)
+    if (!escrows?.length) return
+
+    const { data: unresolved, error: disputeError } = await supabaseAdmin
+      .from('escrow_disputes')
+      .select('escrow_id')
+      .in('escrow_id', escrows.map((e) => e.id))
+      .in('status', UNRESOLVED_DISPUTE)
+    if (disputeError) throw new Error(`[DISPUTE] unresolved: ${disputeError.message}`)
+    const known = new Set((unresolved ?? []).map((d) => d.escrow_id))
+
+    for (const { id } of escrows) {
+      if (!known.has(id)) await syncDispute(id).catch((err: unknown) => onError(id, err))
+    }
+    if (escrows.length < 100) return
+    after = escrows[escrows.length - 1].id
   }
 }
