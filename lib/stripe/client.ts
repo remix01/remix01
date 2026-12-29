@@ -35,6 +35,7 @@ export const stripe = {
     },
   },
   refunds: {
+    list: (...args: [params?: any, options?: any]) => getStripeClient().refunds.list(...args),
     create: (...args: [params: any, options?: any]) => getStripeClient().refunds.create(...args),
   },
   transfers: {

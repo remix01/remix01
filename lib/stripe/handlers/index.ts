@@ -6,6 +6,8 @@ import { handleSubscriptionUpdated } from './subscriptionUpdated'
 import { handleConnectAccount } from './connectAccount'
 import { handleInvoicePaymentFailed, handleInvoicePaymentSucceeded } from './invoiceEvents'
 import { applyStripePaymentEvent } from '@/lib/services/paymentStateService'
+import { verifiedTransfer } from '@/lib/services/escrowSettlement'
+import { getEscrowByPaymentIntent } from '@/lib/escrow'
 
 export type StripeWebhookHandler = (event: Stripe.Event) => Promise<void>
 
@@ -19,6 +21,13 @@ async function handleTransferCreated(event: Stripe.Event) {
   const transfer = event.data.object as Stripe.Transfer
   const piId = transfer.metadata?.payment_intent_id
   if (!piId) return
+
+  // The event alone does not prove that the craftsman got the whole amount
+  const escrow = await getEscrowByPaymentIntent(piId)
+  if (escrow && ['paid', 'disputed', 'releasing', 'resolving'].includes(escrow.status)) {
+    const paid = await verifiedTransfer(escrow)
+    if (paid?.id !== transfer.id) return
+  }
 
   const { applied, reason, currentStatus } = await applyStripePaymentEvent({
     stripeEvent: event,

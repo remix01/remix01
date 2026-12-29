@@ -7,7 +7,7 @@ jest.mock('@/lib/supabase-admin', () => ({ supabaseAdmin: { from: (t: string) =>
 jest.mock('@/lib/stripe/client', () => ({ stripe: { payouts: { list: (...a: unknown[]) => mockPayouts(...a) } } }))
 jest.mock('@/lib/admin-auth', () => ({ requireAdmin: jest.fn(async () => ({})), toAdminAuthFailure: jest.fn() }))
 
-import { canRelease, paymentStage } from '@/lib/payments/stage'
+import { canRelease, isHeld, paymentStage } from '@/lib/payments/stage'
 import { earningsService } from '@/lib/craftsman/earnings/service'
 import { GET as adminPayments } from '@/app/api/admin/payments/route'
 
@@ -46,6 +46,11 @@ beforeEach(() => {
       escrow('back', 'refunded'), escrow('sent', 'released', { released_at: now, stripe_transfer_id: 'tr_1' }),
     ],
   }).client
+})
+
+it('a payment under review is held and cannot be released by the customer', () => {
+  const e = { status: 'paid', stripe_capture_status: 'captured', stripe_release_status: 'review' }
+  expect([paymentStage(e), isHeld(e), canRelease(paymentStage(e))]).toEqual(['review', true, false])
 })
 
 describe('craftsman earnings', () => {

@@ -10,7 +10,7 @@ export async function GET() {
     const [{ data: escrows, error: escrowError }, { data: released, error: releasedError }] = await Promise.all([
       supabaseAdmin
         .from('escrow_transactions')
-        .select('id, created_at, partner_id, amount_total_cents, status, stripe_capture_status, stripe_release_status')
+        .select('id, created_at, partner_id, amount_total_cents, status, stripe_capture_status, stripe_release_status, notes')
         .order('created_at', { ascending: false })
         .limit(100),
       // On its own: the escrow of a new transfer can be older than the latest 100
@@ -42,6 +42,7 @@ export async function GET() {
       payment_status: paymentStage(e),
       held: isHeld(e),
       received: isReceived(e),
+      review_note: e.stripe_release_status === 'review' ? e.notes : null,
     }))
 
     // Transfers to the craftsmen's Stripe accounts, not payouts to their banks
