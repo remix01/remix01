@@ -2,7 +2,7 @@ import type Stripe from 'stripe'
 import { stripe } from '@/lib/stripe/client'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { getEscrowByPaymentIntent, getEscrowTransaction, writeAuditLog, type EscrowStatus } from '@/lib/escrow'
-import { reopenDispute, syncDispute } from '@/lib/services/escrowDispute'
+import { syncDispute } from '@/lib/services/escrowDispute'
 import { sendNotification } from '@/lib/notifications'
 import { eventBus } from '@/lib/events/eventBus'
 
@@ -434,7 +434,7 @@ export async function refundFailed(escrow: any, refund: Pick<Stripe.Refund, 'id'
     })
   }
   // Also when an earlier delivery of the event died after the update above
-  await reopenDispute(escrow.id)
+  await syncDispute(escrow.id)
 }
 
 /** Cancels the authorisation, or refunds the charge if it was already captured. */
