@@ -284,7 +284,8 @@ export default async function InquiryDetailPage({
         <Card className="bg-white border border-green-200 rounded-xl p-6 mb-8">
           <h2 className="text-lg font-bold text-slate-900 mb-2">Delo je končano?</h2>
           <p className="text-slate-600 mb-4 text-sm">
-            Ko potrdite zaključek, bo plačilo sproščeno mojstru in povpraševanje zaključeno.
+            Ko potrdite zaključek, bo povpraševanje zaključeno. Stanje plačila in sprostitev sredstev mojstru najdete{' '}
+            <Link href={`/povprasevanja/${id}`} className="underline">na strani povpraševanja</Link>.
           </p>
           <MarkCompleteButton
             povprasevanjeId={id}

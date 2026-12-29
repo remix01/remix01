@@ -8,6 +8,7 @@ export type ServiceErrorCode =
   | 'DB_ERROR'
   | 'RATE_LIMIT'
   | 'CONFLICT'
+  | 'PAYMENTS_DISABLED'
 
 export class ServiceError extends Error {
   constructor(

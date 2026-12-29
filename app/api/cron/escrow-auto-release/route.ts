@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { backfillCommissions, resumeSettlement, secureFunds } from '@/lib/services/escrowSettlement'
+import { syncDisputes } from '@/lib/services/escrowDispute'
 import { reconcilePayments } from '@/lib/services/paymentReconciliationService'
 
 export const maxDuration = 60
@@ -16,6 +17,7 @@ const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
  *  2. bring payments with a lost webhook in line with Stripe
  *  3. collect authorisations that are about to expire
  *  4. add missing commission records
+ *  5. bring dispute records in line with their payments
  *
  * It never decides on a payout: that takes the customer's confirmation
  * (POST /api/escrow/release) or an admin. The path keeps its old name because
@@ -69,6 +71,10 @@ export async function GET(request: NextRequest) {
   }
 
   await attempt('commissions', undefined, () => backfillCommissions())
+  // Last: the steps above may have settled a disputed payment
+  await attempt('disputes', undefined, () => syncDisputes((id, err) => {
+    errors.push({ step: 'disputes', id, error: err instanceof Error ? err.message : String(err) })
+  }))
 
   return NextResponse.json({
     processed: results.length,

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { Download } from 'lucide-react'
+import { PAYMENT_STAGE_LABELS, type PaymentStage } from '@/lib/payments/stage'
 
 interface Transaction {
   id: string
@@ -12,7 +13,10 @@ interface Transaction {
   stranka_name: string
   obrtnik_name: string
   amount: number
-  payment_status: string
+  payment_status: PaymentStage
+  held: boolean
+  received: boolean
+  review_note: string | null
 }
 
 interface Payout {
@@ -61,8 +65,8 @@ export function PaymentsTable() {
       setTransactions(txns)
       setPayouts(pyts)
 
-      const totalRev = txns.reduce((sum, tx) => sum + (tx.payment_status === 'succeeded' ? tx.amount : 0), 0)
-      const pendingEsc = txns.reduce((sum, tx) => sum + (tx.payment_status === 'pending' ? tx.amount : 0), 0)
+      const totalRev = txns.reduce((sum, tx) => sum + (tx.received ? tx.amount : 0), 0)
+      const pendingEsc = txns.reduce((sum, tx) => sum + (tx.held ? tx.amount : 0), 0)
       const totalPay = pyts.reduce((sum, p) => sum + p.amount, 0)
 
       setStats({
@@ -84,7 +88,7 @@ export function PaymentsTable() {
       // Create CSV content
       let csv = 'Date,Customer,Craftsman,Amount,Status\n'
       transactions.forEach(tx => {
-        csv += `"${new Date(tx.created_at).toLocaleDateString('sl-SI')}","${tx.stranka_name}","${tx.obrtnik_name}","${tx.amount}","${tx.payment_status}"\n`
+        csv += `"${new Date(tx.created_at).toLocaleDateString('sl-SI')}","${tx.stranka_name}","${tx.obrtnik_name}","${tx.amount}","${PAYMENT_STAGE_LABELS[tx.payment_status]}"\n`
       })
 
       const blob = new Blob([csv], { type: 'text/csv' })
@@ -101,14 +105,14 @@ export function PaymentsTable() {
     }
   }
 
-  const getStatusBadge = (status: string) => {
-    const variants: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
-      succeeded: 'default',
-      pending: 'secondary',
-      failed: 'destructive',
+  const getStatusBadge = (status: PaymentStage) => {
+    const variants: Partial<Record<PaymentStage, 'default' | 'secondary' | 'destructive' | 'outline'>> = {
+      transferred: 'default',
+      disputed: 'destructive',
+      review: 'destructive',
       refunded: 'outline',
     }
-    return <Badge variant={variants[status] || 'secondary'}>{status}</Badge>
+    return <Badge variant={variants[status] || 'secondary'}>{PAYMENT_STAGE_LABELS[status]}</Badge>
   }
 
   if (loading) {
@@ -122,21 +126,24 @@ export function PaymentsTable() {
   return (
     <div className="space-y-6">
       {/* KPI Cards */}
+      <p className="text-sm text-muted-foreground">
+        Seštevki niso skupni za vse obdobje: zajemajo zadnjih 100 transakcij in zadnjih 100 nakazil.
+      </p>
       <div className="grid gap-4 md:grid-cols-4">
         <Card className="p-6">
-          <div className="text-sm font-medium text-muted-foreground mb-1">Skupaj transakcij</div>
+          <div className="text-sm font-medium text-muted-foreground mb-1">Transakcije (zadnjih 100)</div>
           <div className="text-3xl font-bold">{stats.totalTransactions}</div>
         </Card>
         <Card className="p-6">
-          <div className="text-sm font-medium text-muted-foreground mb-1">Skupaj prihodkov</div>
+          <div className="text-sm font-medium text-muted-foreground mb-1">Prejeta plačila (zadnjih 100)</div>
           <div className="text-3xl font-bold">€{stats.totalRevenue.toFixed(2)}</div>
         </Card>
         <Card className="p-6">
-          <div className="text-sm font-medium text-muted-foreground mb-1">Čakajočih escrow</div>
+          <div className="text-sm font-medium text-muted-foreground mb-1">V hrambi pri LiftGO (zadnjih 100)</div>
           <div className="text-3xl font-bold">€{stats.pendingEscrow.toFixed(2)}</div>
         </Card>
         <Card className="p-6">
-          <div className="text-sm font-medium text-muted-foreground mb-1">Izplačanih obrtnikov</div>
+          <div className="text-sm font-medium text-muted-foreground mb-1">Nakazano na Stripe račune (zadnjih 100)</div>
           <div className="text-3xl font-bold">€{stats.totalPayouts.toFixed(2)}</div>
         </Card>
       </div>
@@ -178,7 +185,9 @@ export function PaymentsTable() {
                       <td className="px-6 py-3">{tx.stranka_name}</td>
                       <td className="px-6 py-3">{tx.obrtnik_name}</td>
                       <td className="px-6 py-3 font-medium">€{tx.amount.toFixed(2)}</td>
-                      <td className="px-6 py-3">{getStatusBadge(tx.payment_status)}</td>
+                      <td className="px-6 py-3">{getStatusBadge(tx.payment_status)}
+                        {tx.review_note && <div className="mt-1 text-xs text-red-600">{tx.review_note}</div>}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -190,11 +199,11 @@ export function PaymentsTable() {
 
       {/* Payouts Table */}
       <div>
-        <h3 className="text-lg font-semibold mb-4">Izplačila obrtnikov</h3>
+        <h3 className="text-lg font-semibold mb-4">Nakazila na Stripe račune obrtnikov</h3>
         <div className="rounded-lg border bg-card overflow-hidden">
           {payouts.length === 0 ? (
             <div className="p-8 text-center text-muted-foreground">
-              Ni izplačil
+              Ni nakazil
             </div>
           ) : (
             <div className="overflow-x-auto">

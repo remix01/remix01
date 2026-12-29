@@ -35,12 +35,16 @@ export const stripe = {
     },
   },
   refunds: {
+    list: (...args: [params?: any, options?: any]) => getStripeClient().refunds.list(...args),
     create: (...args: [params: any, options?: any]) => getStripeClient().refunds.create(...args),
   },
   transfers: {
     create: (...args: [params: any, options?: any]) => getStripeClient().transfers.create(...args),
     retrieve: (...args: [id: any, params?: any, options?: any]) => getStripeClient().transfers.retrieve(...args),
     list: (...args: [params?: any, options?: any]) => getStripeClient().transfers.list(...args),
+  },
+  payouts: {
+    list: (...args: [params?: any, options?: any]) => getStripeClient().payouts.list(...args),
   },
   accounts: {
     retrieve: (...args: [id: any, params?: any, options?: any]) => getStripeClient().accounts.retrieve(...args),
