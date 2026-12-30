@@ -8,6 +8,7 @@
  * - Usage tracking and quota enforcement
  */
 
+import { isRouterOn, servedModel } from '@/lib/llm/router'
 import { paidBy } from '@/lib/ai/budget'
 import { CLAUDE_SONNET, claudeParams } from '@/lib/ai/models'
 import Anthropic from '@anthropic-ai/sdk'
@@ -348,6 +349,8 @@ ${additionalContext ? `\nDodaten kontekst:\n${additionalContext}` : ''}${abAssig
   // 7. Execute with tool use loop
   let totalInputTokens = 0
   let totalOutputTokens = 0
+  let costUsd = 0
+  let servedBy = modelSelection.modelId
   const toolCalls: AgentExecutionResult['toolCalls'] = []
   let iterations = 0
   let finalResponse = ''
@@ -361,7 +364,9 @@ ${additionalContext ? `\nDodaten kontekst:\n${additionalContext}` : ''}${abAssig
     // 10 s per-iteration safety net for direct executeAgent() calls (no outer abort signal).
     // When called via executeAgentSafe the AbortController fires first and cancels the HTTP
     // request via the SDK signal, so this race is a last-resort guard only.
-    const ITER_TIMEOUT_MS = 10_000
+    // With the router Claude has these 10 s, and the provider after it has them again.
+    const CALL_TIMEOUT_MS = 10_000
+    const ITER_TIMEOUT_MS = isRouterOn() ? 2 * CALL_TIMEOUT_MS + 1000 : CALL_TIMEOUT_MS
     let iterTimerId: ReturnType<typeof setTimeout> | undefined
     const attempt = () => Promise.race([
       paidBy({ userId }, getAnthropicClient()).messages.create(
@@ -374,7 +379,7 @@ ${additionalContext ? `\nDodaten kontekst:\n${additionalContext}` : ''}${abAssig
         },
         // Propagate abort signal so the HTTP request is truly cancelled,
         // not just orphaned when the outer timeout fires.
-        { signal: abortSignal }
+        { signal: abortSignal, ...(isRouterOn() ? { timeout: CALL_TIMEOUT_MS } : {}) }
       ),
       new Promise<never>((_, reject) => {
         iterTimerId = setTimeout(
@@ -388,6 +393,8 @@ ${additionalContext ? `\nDodaten kontekst:\n${additionalContext}` : ''}${abAssig
 
     totalInputTokens += response.usage.input_tokens
     totalOutputTokens += response.usage.output_tokens
+    servedBy = servedModel(response, modelSelection.modelId)
+    costUsd += estimateCost(servedBy, response.usage.input_tokens, response.usage.output_tokens)
 
     // Check if we need to process tool calls
     const toolUseBlocks = response.content.filter(
@@ -435,10 +442,7 @@ ${additionalContext ? `\nDodaten kontekst:\n${additionalContext}` : ''}${abAssig
     })
   }
 
-  // 8. Calculate cost
-  const costUsd = estimateCost(modelSelection.modelId, totalInputTokens, totalOutputTokens)
-
-  // 9. Log usage
+  // 8. Log usage
   const ragSourcesCount =
     (ragContext?.tasks?.length || 0) +
     (ragContext?.obrtniki?.length || 0) +
@@ -451,28 +455,28 @@ ${additionalContext ? `\nDodaten kontekst:\n${additionalContext}` : ''}${abAssig
     inputTokens: totalInputTokens,
     outputTokens: totalOutputTokens,
     costUsd,
-    modelId: modelSelection.modelId,
+    modelId: servedBy,
     toolCallsCount: toolCalls.length,
     ragContextUsed: !!ragContext && ragSourcesCount > 0,
     ragSourcesCount,
   })
 
-  // 10. Store in semantic cache (fire-and-forget)
+  // 9. Store in semantic cache (fire-and-forget)
   if (useSemanticCache && finalResponse) {
     setSemanticCachedResponse(userMessage, agentType, finalResponse, userId).catch(() => {})
   }
 
-  // 11. Record A/B impression
+  // 10. Record A/B impression
   const durationMs = Date.now() - startTime
   if (abAssignment) {
     recordABImpression(abAssignment.testId, abAssignment.variantId, durationMs, !!finalResponse)
   }
 
-  // 12. Return result
+  // 11. Return result
   return {
     response: finalResponse,
     agentType,
-    modelId: modelSelection.modelId,
+    modelId: servedBy,
     ragContext,
     toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
     usage: {

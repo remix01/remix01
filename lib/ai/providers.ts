@@ -684,6 +684,7 @@ const COSTS: Record<string, Record<string, { input: number; output: number }>> =
     'claude-haiku-4-5-20251001': { input: 1.0, output: 5.0 },
   },
   openai: {
+    'gpt-6-luna': { input: 0.1, output: 0.5 },
     'gpt-4o': { input: 2.5, output: 10.0 },
     'gpt-4o-mini': { input: 0.15, output: 0.6 },
   },

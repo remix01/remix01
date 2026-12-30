@@ -9,6 +9,7 @@ import { detectLanguage } from '@/lib/ai/concierge-language'
 import { determineRouting } from '@/lib/ai/concierge-routing'
 import { CLAUDE_HAIKU, CLAUDE_SONNET } from '@/lib/ai/models'
 import { AgentAccessError, assertAgentAllowed, claimAgentCall, QuotaExceededError } from '@/lib/ai/orchestrator'
+import { isPaused, isRouterOn, reportOutcome } from '@/lib/llm/router'
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
 import {
   ConciergeReplySchema,
@@ -260,8 +261,9 @@ export async function POST(req: NextRequest) {
     }
 
     // Signed-in only: the shared guest budget is reserved at the price of one known model.
-    const usePool = Boolean(user) && isFlagOn('LLM_POOL_ENABLED')
-    const claudeReady = isAIAvailable() && Boolean(process.env.ANTHROPIC_API_KEY)
+    const usePool = Boolean(user) && (isFlagOn('LLM_POOL_ENABLED') || isRouterOn())
+    const claudePaused = isRouterOn() && usePool && isPaused('anthropic') && !isPaused('openai')
+    const claudeReady = isAIAvailable() && Boolean(process.env.ANTHROPIC_API_KEY) && !claudePaused
     if (!claudeReady && !usePool) {
       await claim?.release()
       return fallback()
@@ -304,6 +306,7 @@ export async function POST(req: NextRequest) {
         costUsd = result.costUsd
         unclearUsd = result.unclearUsd
         answer = result.data
+        if (isRouterOn()) reportOutcome('anthropic', result.tokensIn > 0)
         Object.assign(usage, { tokens_in: result.tokensIn, tokens_out: result.tokensOut, cost_usd: costUsd })
       } finally {
         if (!user) await settleGuestBudget(requestId, costUsd)
@@ -317,7 +320,7 @@ export async function POST(req: NextRequest) {
         budgetMs: POOL_DEADLINE_MS - (poolStartedAt - startedAt),
         // Measuring must not change who answers, so only 'enforce' leaves less for the pool.
         maxCostUsd: maxCostUsd - (claudeReady ? costUsd : 0) - (budgetMode() === 'enforce' ? unclearUsd : 0),
-        exclude: claudeReady ? ['anthropic'] : [],
+        exclude: claudeReady || claudePaused ? ['anthropic'] : [],
       })
       answer = data
       servedBy = pooledModel ?? (claudeReady ? servedBy : 'pool')

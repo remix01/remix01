@@ -10,6 +10,7 @@ Vklopi samo vrednost `true`; vse drugo je izklopljeno. Po spremembi na Vercelu j
 | `CONCIERGE_EVIDENCE_ENABLED` | `false` | Odpre `GET /api/concierge/evidence/[requestId]` | vklopljen TRACE; na `/api/ai/concierge` tudi PLANNER, sicer ni podatkov |
 | `CONCIERGE_APPROVAL_ENABLED` | `false` | Nova povpraševanja so `pending`, mojstri niso obveščeni. **DEMO ONLY**, glej `AUDIT_NOTES.md` | migracija `migrations_after_release/20261225100100_povprasevanja_approval_state.sql`; brez nje oddaja povpraševanj **vrne napako 500** |
 | `LLM_POOL_ENABLED` | `false` | Ob napaki prvega modela poskusi ponudnike po vrsti. Na `/api/v1/concierge` samo za prijavljene: ob napaki, izteku časa ali neveljavnem JSON gre vprašanje k naslednjemu ponudniku. Vse skupaj ostane v 50 s in v stroškovni meji enega vprašanja (`maxStructuredCost`) | |
+| `LLM_ROUTER_ENABLED` | `false` | Ob izpadu Clauda prijavljenim odgovori OpenAI, na vseh poteh AI. Glej `docs/LLM_ROUTER.md` | `OPENAI_API_KEY` |
 
 Atomske AI kvote (`AI_QUOTA_GUARD_ENABLED`, privzeto `false`): `docs/AI_QUOTAS.md`.
 

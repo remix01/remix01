@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { buildCacheKey, getCachedResponse, setCachedResponse } from '@/lib/ai-cache'
 import { selectModel, estimateCost } from '@/lib/model-router'
+import { servedModel } from '@/lib/llm/router'
 import { getAgentDefinition } from '@/lib/agents/ai-definitions'
 import { AGENT_META } from '@/lib/agents/ai-router'
 import type { AIAgentType } from '@/lib/agents/ai-router'
@@ -212,20 +213,21 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     const inputTokens = response.usage.input_tokens
     const outputTokens = response.usage.output_tokens
-    const costUsd = estimateCost(modelSelection.modelId, inputTokens, outputTokens)
-    const modelShortName = modelSelection.modelId.includes('haiku') ? 'haiku-4' : 'sonnet-4'
+    const modelId = servedModel(response, modelSelection.modelId)
+    const costUsd = estimateCost(modelId, inputTokens, outputTokens)
+    const modelShortName = modelId.includes('haiku') ? 'haiku-4' : modelId.startsWith('claude') ? 'sonnet-4' : modelId
 
     if (cacheKey) await setCachedResponse(cacheKey, assistantText)
     await persistConversation(user.id, agentType, typedConv, history, message, assistantText)
     await logUsage(user.id, agentType, modelShortName, inputTokens, outputTokens, costUsd, responseMs, cacheKey, message)
 
-    console.log(`[agent/${agentType}] model=${modelSelection.modelId} tokens=${inputTokens}+${outputTokens} cost=$${costUsd.toFixed(6)}`)
+    console.log(`[agent/${agentType}] model=${modelId} tokens=${inputTokens}+${outputTokens} cost=$${costUsd.toFixed(6)}`)
 
     return success({
       message: assistantText,
       cached: false,
       agent: agentType,
-      model: modelSelection.modelId,
+      model: modelId,
       usage: { used: claim.used, limit: dailyLimit === Infinity ? null : dailyLimit },
     })
   } catch (error) {

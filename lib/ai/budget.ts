@@ -2,6 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk'
 import { randomUUID } from 'crypto'
 import { after } from 'next/server'
 import { CLAUDE_COSTS, CLAUDE_HAIKU } from '@/lib/ai/models'
+import { isRouterOn, routeMessage } from '@/lib/llm/router'
 import { AIQuotaExhaustedError, AIQuotaUnavailableError, isUnbilled, nextUtcMidnight, nextUtcMonth } from '@/lib/rate-limit/ai-quota'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 
@@ -64,6 +65,8 @@ const PRICES: Record<string, { input: number; output: number }> = {
   'claude-haiku-4-5-20251001': { input: 1, output: 5 },
   'claude-sonnet-4-6': { input: 3, output: 15 },
   'claude-opus-4-8': { input: 5, output: 25 },
+  // Up to 272,000 tokens in a prompt; the routes stay far below
+  'gpt-6-luna': { input: 0.1, output: 0.5 },
   'gpt-4o': { input: 2.5, output: 10 },
   'gpt-4o-mini': { input: 0.15, output: 0.6 },
   'gemini-1.5-flash': { input: 0.075, output: 0.3 },
@@ -194,7 +197,7 @@ async function inBackground(work: Promise<unknown>, mode: BudgetMode): Promise<v
 /** Runs a paid call within the budget. `actual` reads the cost from the answer; null leaves the full reservation. */
 export async function withBudget<T>(
   payer: Payer,
-  request: { model: string; maxCostUsd: number },
+  request: { model: string; maxCostUsd: number; mayHaveRetried?: boolean },
   run: () => PromiseLike<T>,
   actual: (answer: T) => number | null
 ): Promise<T> {
@@ -203,7 +206,7 @@ export async function withBudget<T>(
   try {
     answer = await run()
   } catch (error) {
-    if (isUnbilled(error, { mayHaveRetried: true })) await reserved.settle(0)
+    if (isUnbilled(error, { mayHaveRetried: request.mayHaveRetried ?? true })) await reserved.settle(0)
     throw error
   }
   const cost = actual(answer)
@@ -213,19 +216,28 @@ export async function withBudget<T>(
 
 const SDK_RETRIES = 2 // the default of the Anthropic SDK
 
-/** `client.messages.create` within the budget of the payer. */
+/** `client.messages.create` within the budget of the payer. With LLM_ROUTER_ENABLED another provider can step in for a user. */
 export function paidBy(payer: Payer, client: Pick<Anthropic, 'messages'> & { maxRetries?: number }) {
+  const run = (params: Anthropic.MessageCreateParamsNonStreaming, model: string, attempts: number, call: () => Promise<Anthropic.Message>) =>
+    withBudget(
+      payer,
+      { model, maxCostUsd: maxCostUsd(model, params, params.max_tokens, attempts), mayHaveRetried: attempts > 1 },
+      call,
+      ({ usage }) => costUsd(model, usage.input_tokens, usage.output_tokens)
+    )
   return {
     messages: {
       create: (params: Anthropic.MessageCreateParamsNonStreaming, options?: Anthropic.RequestOptions): Promise<Anthropic.Message> => {
-        const attempts = (options?.maxRetries ?? client.maxRetries ?? SDK_RETRIES) + 1
-        const { model, max_tokens } = params
-        return withBudget(
-          payer,
-          { model, maxCostUsd: maxCostUsd(model, params, max_tokens, attempts) },
-          () => (options ? client.messages.create(params, options) : client.messages.create(params)),
-          ({ usage }) => costUsd(model, usage.input_tokens, usage.output_tokens)
-        )
+        const claude = (options?: Anthropic.RequestOptions) =>
+          run(params, params.model, (options?.maxRetries ?? client.maxRetries ?? SDK_RETRIES) + 1, async () =>
+            options ? client.messages.create(params, options) : client.messages.create(params))
+        // A job repeats by itself, and its decisions should not depend on who happens to answer.
+        if (!isRouterOn() || !('userId' in payer)) return claude(options)
+        return routeMessage(params, options, {
+          claude,
+          paid: (model, call) => run(params, model, 1, call),
+          isRefused: (error) => error instanceof AIQuotaExhaustedError || error instanceof AIQuotaUnavailableError,
+        })
       },
     },
   }

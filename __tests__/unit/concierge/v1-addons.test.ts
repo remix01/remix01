@@ -39,8 +39,9 @@ import { GET as getEvidence } from '@/app/api/concierge/evidence/[requestId]/rou
 import { POST } from '@/app/api/v1/concierge/route'
 import { assertAgentAllowed, QuotaExceededError } from '@/lib/ai/orchestrator'
 import { FALLBACK_REPLY } from '@/lib/concierge/reply'
+import { reportOutcome } from '@/lib/llm/router'
 
-const FLAGS = ['CONCIERGE_TRACE_ENABLED', 'CONCIERGE_EVIDENCE_ENABLED', 'LLM_POOL_ENABLED']
+const FLAGS = ['CONCIERGE_TRACE_ENABLED', 'CONCIERGE_EVIDENCE_ENABLED', 'LLM_POOL_ENABLED', 'LLM_ROUTER_ENABLED']
 const output = {
   reply: 'Zaprite ventil.', topic: 'new_job', actions: [],
   slots: { category: 'vodovodna-dela', description: 'Pušča cev', location: 'Koper' },
@@ -194,6 +195,30 @@ describe('LLM pool', () => {
     process.env.LLM_POOL_ENABLED = 'true'
     chat.mockRejectedValue(new Error('down'))
     expect((await ask()).data.reply).toBe(FALLBACK_REPLY.sl)
+  })
+
+  it('LLM_ROUTER_ENABLED turns it on, with the model of the router, and skips a paused Claude', async () => {
+    process.env.LLM_ROUTER_ENABLED = 'true'
+    const request = jest.spyOn(global, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+      id: 'x', choices: [{ message: { content: JSON.stringify(output) }, finish_reason: 'stop' }], usage: { prompt_tokens: 1000, completion_tokens: 200 },
+    })))
+    try {
+      for (let i = 0; i < 4; i++) expect((await ask({ message: `Pušča cev ${i}` })).data.reply).toContain('Zaprite ventil.')
+      expect(chat).not.toHaveBeenCalled()
+      expect(JSON.parse(request.mock.calls[0][1]!.body as string)).toMatchObject({ model: 'gpt-6-luna', reasoning_effort: 'none' })
+      expect(usage).toHaveLength(4)
+      expect(usage[0]).toMatchObject({ model_used: 'gpt-6-luna', cost_usd: 0.0002 })
+      const before = create.mock.calls.length
+      await ask({ message: 'Pušča cev 5' })
+      expect(create).toHaveBeenCalledTimes(before)
+      // A guest has only Claude, paused or not
+      getUser.mockResolvedValue({ data: { user: null } })
+      await ask({ message: 'Pušča cev 6' })
+      expect(create.mock.calls.length).toBeGreaterThan(before)
+      expect(request).toHaveBeenCalledTimes(5)
+    } finally {
+      reportOutcome('anthropic', true)
+    }
   })
 
   it('does not go around the quota, and is not for guests', async () => {

@@ -99,6 +99,7 @@ const MODEL_COSTS: Record<string, { input: number; output: number }> = {
   'claude-haiku-4-5-20251001': { input: 1.0, output: 5.0 },
   'claude-sonnet-4-6': { input: 3.0, output: 15.0 },
   ...CLAUDE_COSTS,
+  'gpt-6-luna': { input: 0.1, output: 0.5 },
 }
 
 export function estimateCost(modelId: string, inputTokens: number, outputTokens: number): number {

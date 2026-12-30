@@ -11,6 +11,8 @@ import {
 } from '@/lib/ai/orchestrator'
 import { isAIAvailable } from '@/lib/ai/ai-guard'
 import { mapLegacyAgentType } from '@/lib/agents/ai-router'
+import { hasAnthropicAI } from '@/lib/env'
+import { isRouterOn } from '@/lib/llm/router'
 import { callLLM } from '@/lib/llm/pool'
 import { AIQuotaUnavailableError, isAIQuotaGuardOn } from '@/lib/rate-limit/ai-quota'
 import { supabaseAdmin } from '@/lib/supabase-admin'
@@ -35,6 +37,7 @@ export async function runConciergeAgent(input: AgentExecutionOptions): Promise<{
   } catch (error) {
     if (
       !isFlagOn('LLM_POOL_ENABLED') ||
+      (isRouterOn() && isAIAvailable() && hasAnthropicAI()) || // executeAgent has already asked the other provider
       error instanceof AgentAccessError ||
       error instanceof QuotaExceededError ||
       error instanceof AIQuotaUnavailableError ||

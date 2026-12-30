@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { buildCacheKey, getCachedResponse, setCachedResponse } from '@/lib/ai-cache'
 import { selectModel, estimateCost } from '@/lib/model-router'
+import { servedModel } from '@/lib/llm/router'
 import { handleAuthError } from '@/lib/api/auth-errors'
 import { withRateLimit } from '@/lib/rate-limit/with-rate-limit'
 import { apiLimiter, checkAIRateLimit } from '@/lib/rate-limit/limiters'
@@ -336,13 +337,14 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
 
     const inputTokens = response.usage.input_tokens
     const outputTokens = response.usage.output_tokens
-    const costUsd = estimateCost(modelSelection.modelId, inputTokens, outputTokens)
+    const modelId = servedModel(response, modelSelection.modelId)
+    const costUsd = estimateCost(modelId, inputTokens, outputTokens)
 
     // Cache the response
     await setCachedResponse(cacheKey, assistantText)
 
     // Map full model ID to short name for DB CHECK constraint
-    const modelShortName = modelSelection.modelId.includes('haiku') ? 'haiku-4' : 'sonnet-4'
+    const modelShortName = modelId.includes('haiku') ? 'haiku-4' : modelId.startsWith('claude') ? 'sonnet-4' : modelId
 
     // The row counts the question and adds the tokens and the cost to the profile
     // (trigger trg_ai_usage_increment), so nothing else may add them.
@@ -373,12 +375,12 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
         { onConflict: 'user_id' }
       )
 
-    console.log(`[agent/chat] model=${modelSelection.modelId} reason=${modelSelection.reason} tokens=${inputTokens}+${outputTokens} cost=$${costUsd.toFixed(6)}`)
+    console.log(`[agent/chat] model=${modelId} reason=${modelSelection.reason} tokens=${inputTokens}+${outputTokens} cost=$${costUsd.toFixed(6)}`)
 
     return success({
       message: assistantText,
       cached: false,
-      model: modelSelection.modelId,
+      model: modelId,
       ...(softLimitWarning ? { warning: softLimitWarning } : {}),
       usage: { used: claim.used, limit: dailyLimit === Infinity ? null : dailyLimit },
     })

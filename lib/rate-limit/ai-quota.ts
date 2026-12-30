@@ -29,6 +29,14 @@ export class AIQuotaExhaustedError extends Error {
   }
 }
 
+/** Another provider than Claude refused the call before it ran. */
+export class UnbilledError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message)
+    this.name = 'UnbilledError'
+  }
+}
+
 /** A place in a quota, taken before the AI call. */
 export interface AIClaim {
   allowed: boolean
@@ -179,6 +187,7 @@ export function nextUtcMonth(now = new Date()): number {
  * for overload may follow an attempt that did run.
  */
 export function isUnbilled(error: unknown, { mayHaveRetried = false } = {}): boolean {
+  if (error instanceof UnbilledError) return true
   if (error instanceof AIQuotaExhaustedError || error instanceof AIQuotaUnavailableError) return true // never sent
   if (!(error instanceof Anthropic.APIError) || error.status === undefined) return false
   return [400, 401, 403, 404, 413, 422, ...(mayHaveRetried ? [] : [429, 529])].includes(error.status)

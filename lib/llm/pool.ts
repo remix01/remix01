@@ -1,5 +1,7 @@
 import { CLAUDE_COSTS, claudeParams } from '@/lib/ai/models'
+import { costUsd } from '@/lib/ai/budget'
 import { calculateCost, chat, type ChatMessage } from '@/lib/ai/providers'
+import { askOpenAI, fallbackModel, isRouterOn, reportOutcome } from '@/lib/llm/router'
 import { hasAnthropicAI, hasGemini, hasOpenAI } from '@/lib/env'
 import { estimateCost, selectModel } from '@/lib/model-router'
 
@@ -82,6 +84,34 @@ function viaExistingClient(provider: 'anthropic' | 'openai' | 'gemini'): Pick<Pr
   }
 }
 
+/** With LLM_ROUTER_ENABLED the pool asks the same OpenAI model as the router. */
+const routedOpenAI: Pick<Provider, 'call' | 'maxCost'> = {
+  call: async (messages, { systemPrompt, maxTokens = DEFAULT_MAX_TOKENS, signal }) => {
+    const model = fallbackModel()
+    const answer = await askOpenAI({
+      model,
+      messages: systemPrompt ? [{ role: 'system', content: systemPrompt }, ...messages] : messages,
+      max_completion_tokens: maxTokens,
+      reasoning_effort: 'none',
+    }, signal).catch((error) => {
+      reportOutcome('openai', false)
+      throw error
+    })
+    reportOutcome('openai', true)
+    const { input_tokens: inputTokens, output_tokens: outputTokens } = answer.usage
+    return {
+      content: answer.content.map((block) => (block.type === 'text' ? block.text : '')).join(''),
+      provider: 'openai',
+      model,
+      usage: { inputTokens, outputTokens },
+      costUsd: costUsd(model, inputTokens, outputTokens),
+    }
+  },
+  maxCost: (messages, { systemPrompt, maxTokens = DEFAULT_MAX_TOKENS }) =>
+    costUsd(fallbackModel(), Buffer.byteLength(JSON.stringify(messages) + (systemPrompt ?? '')), maxTokens),
+}
+const legacyOpenAI = viaExistingClient('openai')
+
 const callOllama: ProviderCall = async (messages, options) => {
   const model = process.env.OLLAMA_MODEL || 'llama3.1'
   const response = await fetch(`${process.env.OLLAMA_BASE_URL?.replace(/\/$/, '')}/api/chat`, {
@@ -108,7 +138,11 @@ const callOllama: ProviderCall = async (messages, options) => {
 
 const PROVIDERS: ProviderMap = {
   anthropic: { available: hasAnthropicAI, ...viaExistingClient('anthropic') },
-  openai: { available: hasOpenAI, ...viaExistingClient('openai') },
+  openai: {
+    available: hasOpenAI,
+    call: (...args) => (isRouterOn() ? routedOpenAI : legacyOpenAI).call(...args),
+    maxCost: (...args) => (isRouterOn() ? routedOpenAI : legacyOpenAI).maxCost!(...args),
+  },
   gemini: { available: hasGemini, ...viaExistingClient('gemini') },
   ollama: { available: () => Boolean(process.env.OLLAMA_BASE_URL), call: callOllama },
 }
