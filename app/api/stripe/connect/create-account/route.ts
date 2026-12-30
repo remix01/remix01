@@ -80,7 +80,12 @@ export async function POST() {
         userId: user.id,
         platform: 'LiftGO'
       }
-    }, { idempotencyKey: `connect-account-${user.id}` }) // two clicks give one account
+    }, {
+      // Two clicks give one account. The second gets a 409 while Stripe works on the first,
+      // which takes longer than the default two retries.
+      idempotencyKey: `connect-account-${user.id}`,
+      maxNetworkRetries: 5,
+    })
 
     // Never replaces an account that another request has saved meanwhile
     const { data: saved, error: updateError } = await supabaseAdmin
