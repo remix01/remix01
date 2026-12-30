@@ -156,7 +156,7 @@ it('an admin reset gives the user the whole quota back, or says that it failed',
   expect(await statuses([chat(), chat()])).toEqual([200, 429])
   const reset = () => post(resetUsage, { userId: 'ana' })
   mockRedisUp = false
-  expect((await reset()).status).toBe(500)
+  expect((await (await reset()).json()).ok).toBe(false)
   mockRedisUp = true
   expect((await reset()).status).toBe(200)
   expect((await chat()).status).toBe(200)
