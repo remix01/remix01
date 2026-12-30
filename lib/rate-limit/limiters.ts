@@ -10,7 +10,7 @@ import {
   noClaim,
   type AIClaim,
 } from './ai-quota'
-import { RateLimiter, getIdentifier, hashIp } from './rate-limiter'
+import { RateLimiter, getIdentifier, hashAddress } from './rate-limiter'
 
 /**
  * Pre-configured rate limiters for different API endpoints
@@ -162,9 +162,9 @@ export async function checkAIRateLimit(
   if (userId) {
     identifier = `user:${userId}`
   } else if (forwarded) {
-    identifier = `ip:${hashIp(forwarded.split(',')[0].trim())}`
+    identifier = `ip:${hashAddress(forwarded.split(',')[0].trim())}`
   } else if (realIp) {
-    identifier = `ip:${hashIp(realIp)}`
+    identifier = `ip:${hashAddress(realIp)}`
   } else {
     identifier = 'ip:anonymous'
   }
@@ -238,7 +238,7 @@ export function secondsToUtcMidnight(now = new Date()): number {
 /** True while this IP address has guest AI messages left today (UTC). Counts the request. */
 export async function withinGuestDailyLimit(request: NextRequest, requestId?: string): Promise<boolean> {
   const day = new Date().toISOString().slice(0, 10)
-  const visitor = hashIp(`${day}:${getIdentifier(request)}`)
+  const visitor = hashAddress(`${day}:${getIdentifier(request)}`)
   // The day in the key starts a new count at midnight UTC.
   const identifier = `${day}:${visitor}`
 

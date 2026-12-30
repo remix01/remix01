@@ -13,7 +13,6 @@ import {
   normalizeDailyUsageWindow,
   evaluateAgentTierAccess,
   claimDailyMessage,
-  incrementDailyUsage,
 } from '@/lib/agents/route-access-policy'
 import { logAgentUsage } from '@/lib/agents/usage-logging'
 import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
@@ -175,7 +174,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       const cached = await getCachedResponse(cacheKey)
       if (cached) {
         await persistConversation(user.id, agentType, typedConv, history, message, cached)
-        await logUsage(user.id, claim.used, agentType, 'cached', 0, 0, 0, 0, cacheKey, message)
+        await logUsage(user.id, agentType, 'cached', 0, 0, 0, 0, cacheKey, message)
         return success({
           message: cached,
           cached: true,
@@ -217,7 +216,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     if (cacheKey) await setCachedResponse(cacheKey, assistantText)
     await persistConversation(user.id, agentType, typedConv, history, message, assistantText)
-    await logUsage(user.id, claim.used, agentType, modelShortName, inputTokens, outputTokens, costUsd, responseMs, cacheKey, message)
+    await logUsage(user.id, agentType, modelShortName, inputTokens, outputTokens, costUsd, responseMs, cacheKey, message)
 
     console.log(`[agent/${agentType}] model=${modelSelection.modelId} tokens=${inputTokens}+${outputTokens} cost=$${costUsd.toFixed(6)}`)
 
@@ -323,7 +322,6 @@ async function persistConversation(
 
 async function logUsage(
   userId: string,
-  used: number,
   agentType: string,
   modelShortName: string,
   inputTokens: number,
@@ -333,9 +331,8 @@ async function logUsage(
   cacheKey: string | null,
   message: string,
 ) {
-  await incrementDailyUsage(userId, used)
-
-  logAgentUsage({
+  // Awaited: this row is what counts the question (trigger trg_ai_usage_increment)
+  await logAgentUsage({
     userId,
     modelUsed: modelShortName,
     tokensInput: inputTokens,
@@ -347,5 +344,5 @@ async function logUsage(
     responseTimeMs: responseMs,
     agentType,
     messagePreviewLimit: AI_CONFIG.MESSAGE_LOG_PREVIEW_LENGTH,
-  }).catch((err) => console.error(`[agent/${agentType}] usage log failed:`, err))
+  })
 }

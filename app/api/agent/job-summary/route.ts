@@ -6,7 +6,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { estimateCost } from '@/lib/model-router'
 import { getAgentDefinition } from '@/lib/agents/ai-definitions'
 import type { AIAgentType } from '@/lib/agents/ai-router'
-import { loadAiUsageProfile, normalizeDailyUsageWindow, evaluateAgentTierAccess, claimDailyMessage, incrementDailyUsage } from '@/lib/agents/route-access-policy'
+import { loadAiUsageProfile, normalizeDailyUsageWindow, evaluateAgentTierAccess, claimDailyMessage } from '@/lib/agents/route-access-policy'
 import { getRequestAccess } from '@/lib/ai/request-access'
 import { logAgentUsage, recordAgentCost } from '@/lib/agents/usage-logging'
 import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
@@ -103,7 +103,6 @@ export async function POST(req: NextRequest) {
       })
       .select('id').single()
 
-    await incrementDailyUsage(user.id, claim.used)
     await recordAgentCost(user.id, 'job_summary', inputTokens, outputTokens, costUsd)
     await logAgentUsage({
       userId: user.id,

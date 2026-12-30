@@ -2,13 +2,17 @@ import { NextRequest, NextResponse } from 'next/server'
 import { aiLimitResponse, isAIQuotaGuardOn, noClaim } from '@/lib/rate-limit/ai-quota'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { analyzeImage, claimAgentCall } from '@/lib/ai/orchestrator'
+import { mapLegacyAgentType } from '@/lib/agents/ai-router'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
-import { safeLogAgentUsage } from '@/lib/agents/usage-logging'
+import { logAgentUsage } from '@/lib/agents/usage-logging'
 
 interface AnalyzeImageRequest {
   imageUrl: string
   analysisType?: 'diagnosis' | 'estimate' | 'general'
 }
+
+/** claimAgentCall reads its count from rows with this name, so the call must be logged under it. */
+const usageAgent = () => (isAIQuotaGuardOn() ? mapLegacyAgentType('video_diagnosis') : 'video_diagnosis')
 
 export async function POST(request: NextRequest) {
   try {
@@ -33,14 +37,14 @@ export async function POST(request: NextRequest) {
     const result = await claim.spend(() => analyzeImage(body.imageUrl, body.analysisType || 'diagnosis'))
     const durationMs = Date.now() - startTime
 
-    safeLogAgentUsage({
+    await logAgentUsage({
       userId: secCtx.userId,
       modelUsed: 'claude-sonnet-4-6',
       tokensInput: 1500,
       tokensOutput: 500,
       costUsd: 0.015,
       responseCached: false,
-      agentType: 'video_diagnosis',
+      agentType: usageAgent(),
       responseTimeMs: durationMs,
       endpoint: 'ai/analyze-image',
     })
@@ -120,14 +124,14 @@ export async function PUT(request: NextRequest) {
     ))
     const durationMs = Date.now() - startTime
 
-    safeLogAgentUsage({
+    await logAgentUsage({
       userId: secCtx.userId,
       modelUsed: 'claude-sonnet-4-6',
       tokensInput: 1500,
       tokensOutput: 500,
       costUsd: 0.015,
       responseCached: false,
-      agentType: 'video_diagnosis',
+      agentType: usageAgent(),
       responseTimeMs: durationMs,
       endpoint: 'ai/analyze-image',
     })

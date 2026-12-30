@@ -48,7 +48,7 @@ export async function normalizeDailyUsageWindow(userId: string, profile: AiUsage
 /**
  * Takes one message from the daily window of the profile, in one atomic step
  * (AI_QUOTA_GUARD_ENABLED). Call it right before the AI call. With the flag off it only
- * says what incrementDailyUsage will store; the route has already compared the limit.
+ * tells the reply how many were used; the route has already compared the limit.
  */
 export async function claimDailyMessage(
   userId: string,
@@ -89,15 +89,4 @@ export function evaluateAgentTierAccess(agentType: AIAgentType, tier: string) {
     allowed: isAgentAccessible(agentType, tier),
     dailyLimit: getAgentDailyLimit(agentType, tier),
   }
-}
-
-export async function incrementDailyUsage(userId: string, nextUsed: number): Promise<void> {
-  // The trigger trg_ai_usage_increment already adds one for every row in ai_usage_logs, and every
-  // caller writes one. Adding it here as well counts a message twice.
-  if (isAIQuotaGuardOn()) return
-
-  await supabaseAdmin
-    .from('profiles')
-    .update({ ai_messages_used_today: nextUsed })
-    .eq('id', userId)
 }

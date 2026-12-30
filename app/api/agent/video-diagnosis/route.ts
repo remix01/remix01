@@ -1,6 +1,9 @@
 import { CLAUDE_SONNET, claudeParams } from '@/lib/ai/models'
 import { NextRequest, NextResponse } from 'next/server'
 import { claimAgentCall } from '@/lib/ai/orchestrator'
+import { calculateCost } from '@/lib/ai/providers'
+import { mapLegacyAgentType } from '@/lib/agents/ai-router'
+import { logAgentUsage } from '@/lib/agents/usage-logging'
 import { aiLimitResponse, isAIQuotaGuardOn, noClaim } from '@/lib/rate-limit/ai-quota'
 import Anthropic from '@anthropic-ai/sdk'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
@@ -116,6 +119,20 @@ Vrni JSON z naslednjo strukturo:
         },
       ],
     }))
+
+    if (isAIQuotaGuardOn()) {
+      // claimAgentCall counts these rows when Redis has lost its data
+      const { input_tokens: tokensInput, output_tokens: tokensOutput } = response.usage
+      await logAgentUsage({
+        userId: security.context.userId,
+        modelUsed: CLAUDE_SONNET,
+        tokensInput,
+        tokensOutput,
+        costUsd: calculateCost('anthropic', CLAUDE_SONNET, tokensInput, tokensOutput),
+        responseCached: false,
+        agentType: mapLegacyAgentType('video_diagnosis'),
+      })
+    }
 
     const text = response.content
       .filter(b => b.type === 'text')

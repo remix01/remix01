@@ -367,7 +367,8 @@ describe('Phase-1 dual-shape compatibility (offer-comparison/task-description/vi
 describe('Usage logging / cost tracking side-effect contract', () => {
   it('chat keeps ai usage log + cost estimation side-effects', () => {
     expect(routeSrc.chat).toMatch(/from\('ai_usage_logs'\)\.insert\(|logAgentUsage\(/)
-    expect(routeSrc.chat).toMatch(/ai_total_tokens_used/)
+    // The trigger on ai_usage_logs adds the lifetime totals; the route must not add them again
+    expect(routeSrc.chat).not.toMatch(/ai_total_tokens_used:/)
     expect(routeSrc.chat).toMatch(/estimateCost\(/)
   })
 

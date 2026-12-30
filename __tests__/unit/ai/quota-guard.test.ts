@@ -55,7 +55,8 @@ jest.mock('@ai-sdk/openai', () => ({ openai: (id: string) => id }))
 jest.mock('@ai-sdk/anthropic', () => ({ anthropic: (id: string) => id }))
 jest.mock('ai', () => ({ streamText: (o: unknown) => { mockStream(o); return { toTextStreamResponse: () => new Response('ok') } } }))
 jest.mock('@/lib/ai/rag', () => ({ ...jest.requireActual('@/lib/ai/rag'), buildRAGContext: (...args: unknown[]) => mockRag(...args), formatRAGContextForPrompt: () => '' }))
-jest.mock('@/lib/ai/telemetry', () => ({ emitAITelemetry: async () => {} }))
+const mockSaved = jest.fn()
+jest.mock('@/lib/ai/semantic-cache', () => ({ getSemanticCachedResponse: (...args: unknown[]) => mockSaved(...args), setSemanticCachedResponse: async () => {} }))
 jest.mock('@/lib/ai/ai-guard', () => ({ ...jest.requireActual('@/lib/ai/ai-guard'), isAIAvailable: () => true }))
 jest.mock('@/lib/dal/categories', () => ({ getActiveCategoriesPublic: async () => [{ slug: 'vodovodna-dela', name: 'Vodovodna dela' }] }))
 jest.mock('@/lib/dal/obrtniki', () => ({ listVerifiedObrtniki: async () => [] }))
@@ -72,6 +73,8 @@ import { POST as materials } from '@/app/api/agent/materials/route'
 import { POST as offerComparison } from '@/app/api/agent/offer-comparison/route'
 import { POST as quote } from '@/app/api/agent/quote-generator/route'
 import { POST as aiChat } from '@/app/api/ai/chat/route'
+import { POST as analyzeImage } from '@/app/api/ai/analyze-image/route'
+import { POST as photoDiagnosis } from '@/app/api/agent/video-diagnosis/route'
 import { POST as sandbox } from '@/app/api/sandbox/chat/route'
 import { POST as concierge } from '@/app/api/v1/concierge/route'
 import { claimAgentCall } from '@/lib/ai/orchestrator'
@@ -106,6 +109,7 @@ beforeEach(() => {
     return { content: [{ type: 'text', text: 'odgovor' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 } }
   })
   mockStream.mockReset()
+  mockSaved.mockReset().mockResolvedValue({ hit: false, response: null })
   mockRag.mockReset().mockResolvedValue({})
   mockRpc.mockReset().mockResolvedValue({ data: true, error: null })
 })
@@ -118,10 +122,52 @@ it('lets one of five parallel messages have the last place of the day', async ()
   expect(mockDb.writes.filter(({ payload }) => 'ai_messages_used_today' in payload)).toEqual([])
 })
 
+it.each(['true', 'false'])('counts one question once (guard on: %s)', async (flag) => {
+  process.env.AI_QUOTA_GUARD_ENABLED = flag
+  mockDb.tables.profiles[0].ai_messages_used_today = 3
+  mockDb.tables.ai_usage_logs.length = 0
+  expect((await chat()).status).toBe(200)
+  // The database trigger adds one message, the tokens and the cost for every row; the route adds nothing itself.
+  // The row is there before the answer leaves: a function that has answered may be stopped.
+  expect(mockDb.tables.ai_usage_logs).toHaveLength(1)
+  expect(mockDb.tables.ai_usage_logs[0]).toMatchObject({ user_id: 'ana', tokens_input: 10, tokens_output: 10 })
+  expect(mockDb.writes.filter(({ table }) => table === 'profiles')).toEqual([])
+})
+
 it('does the same for the quota that is counted in ai_usage_logs', async () => {
   const ask = () => post(aiChat, { message: `vprašanje ${messages++}`, useRAG: false, useTools: false })
   expect(await statuses(Array.from({ length: 5 }, ask))).toEqual([200, 429, 429, 429, 429])
   expect(mockCreate).toHaveBeenCalledTimes(1)
+})
+
+it('a similar saved answer keeps its place, because finding it paid for an embedding', async () => {
+  mockSaved.mockResolvedValue({ hit: true, response: 'shranjen odgovor' })
+  const ask = () => post(aiChat, { message: 'isto vprašanje', useRAG: false, useTools: false })
+  expect((await ask()).status).toBe(200)
+  mockKeys.clear() // Redis loses its data; the row in the database still counts it
+  expect((await ask()).status).toBe(429)
+  expect(mockCreate).not.toHaveBeenCalled()
+})
+
+it('image analyses stay counted when Redis loses its data', async () => {
+  Object.assign(mockDb.tables.profiles[0], { subscription_tier: 'pro', ai_messages_used_today: 0 })
+  process.env.FEATURE_VIDEO_DIAGNOSIS = '1'
+  const file = new File(['x'], 'cev.png', { type: 'image/png' })
+  const form = () => { const f = new FormData(); f.append('file', file); return f }
+  const photo = () => (photoDiagnosis as any)(new NextRequest('http://localhost/x', { method: 'POST', body: form() }))
+  const image = () => post(analyzeImage, { imageUrl: 'https://example.com/cev.png' })
+  try {
+    for (const [i, send] of [photo, image].entries()) {
+      expect((await send()).status).toBe(200)
+      expect(mockDb.tables.ai_usage_logs.filter((r: any) => r.agent_type === 'support_agent')).toHaveLength(20 + i)
+      mockDb.tables.ai_usage_logs.forEach((r: any) => { r.created_at ??= new Date().toISOString() }) // the column default
+      mockKeys.clear()
+    }
+    expect((await photo()).status).toBe(200)
+    expect(count('aiq:agent:')).toEqual([22])
+  } finally {
+    delete process.env.FEATURE_VIDEO_DIAGNOSIS
+  }
 })
 
 it('keeps the old behaviour while the flag is off: no script runs', async () => {

@@ -7,9 +7,13 @@
 - O kvoti odloči en Lua skript v Redisu (`lib/rate-limit/ai-quota.ts`), ki hkrati preveri in prišteje. Vzporedni zahtevki limita ne morejo preseči.
 - Brez odgovora Redisa ali baze ni AI klica: **503**. Izčrpana kvota: **429**. Nadomestnega štetja v pomnilniku ni.
 - Vsak zahtevek ima svoj ID. Če Redis odjemalec ukaz ponovi, se zahtevek ne šteje dvakrat. Isti ID si delita tudi Claude in rezervni ponudnik.
-- Mesto se sprosti le, če je ponudnik klic zanesljivo zavrnil, preden ga je izvedel (400, 401, 403, 404, 413, 422), ali če je bil odgovor shranjen od prej. Timeout, prekinjena povezava in napaka 5xx mesta ne sprostijo. Prav tako ne zavrnitev po iskanju RAG, ker je vektor že plačan.
+- Mesto se sprosti le, če je ponudnik klic zanesljivo zavrnil, preden ga je izvedel (400, 401, 403, 404, 413, 422). Timeout, prekinjena povezava in napaka 5xx mesta ne sprostijo. Prav tako ne zavrnitev po iskanju RAG ali zadetek v semantičnem predpomnilniku, ker je vektor že plačan.
 - Ključi vsebujejo samo UUID uporabnika ali HMAC naslova IP.
-- En zahtevek se v `profiles.ai_messages_used_today` šteje enkrat. Pri izklopljenem flagu se na poteh `/api/agent/*` šteje dvakrat: prišteje ga pot in še sprožilec `trg_ai_usage_increment`.
+
+## Kaj velja vedno, tudi z izklopljenim flagom
+
+- Eno vprašanje poveča `profiles.ai_messages_used_today` za ena. Prišteje ga samo sprožilec `trg_ai_usage_increment` ob vrstici v `ai_usage_logs`, ki se zapiše pred odgovorom. Prej so poti `/api/agent/*` prištele še same, zato je uporabnik dobil le približno polovico objavljenega limita. `agent/chat` je podvajal tudi skupne žetone in strošek; stari seštevki v profilih ostanejo previsoki.
+- Redis ključi limiterjev ne vsebujejo naslovov IP in e-pošte, le HMAC.
 
 ## Limiti
 
@@ -24,7 +28,9 @@ Vsi limiti in okna so obstoječi, razen vrstice »novo«.
 | `langchain`, `sandbox-chat`, `generate-offer` | drsečih 24 h | 50 na pot | `rl:ai-daily:…` |
 | **Novo:** `task-description`, `offer-comparison`, `scheduling` in tri admin poti (prej brez dnevnega limita) | drsečih 24 h | 50 na pot | `rl:ai-daily:…` |
 
-Baza ostane trajni zapis porabe. Redis jo ob vsaki zahtevi upošteva kot spodnjo mejo, zato izguba podatkov v Redisu ne vrne porabljene kvote.
+Baza ostane trajni zapis porabe. Redis jo ob vsaki zahtevi upošteva kot spodnjo mejo, zato izguba podatkov v Redisu prijavljenemu ne vrne porabljene kvote.
+
+**Izjema so gosti in limiti `rl:ai-daily`.** Njihovo število je samo v Redisu. Če Redis izgubi podatke, gost dobi novih 20 odgovorov, prijavljeni pa novih 50 na pot. Pri gostih škodo omeji skupni proračun, ki je v bazi in ostane porabljen. Trajno štetje gostov bi zahtevalo novo tabelo z zgoščenim naslovom obiskovalca, torej migracijo.
 
 ## Proračun gostov
 
@@ -32,7 +38,7 @@ Skupnih 5 USD na dan (UTC) vodi samo baza: `reserve_guest_budget` pred klicem re
 
 ## Česa varovalka ne zajema
 
-Ti klici niso vezani na zahtevek uporabnika in nimajo določenega limita. Seznam preverja `quota-guard.test.ts`.
+Ti klici niso vezani na zahtevek uporabnika in nimajo določenega limita. Predlog politike zanje in finančnih limitov je v `AI_COST_POLICY_PROPOSAL.md`. Seznam preverja `quota-guard.test.ts`.
 
 | Datoteka | Kdo jo sproži |
 |---|---|
@@ -52,4 +58,4 @@ Ti klici niso vezani na zahtevek uporabnika in nimajo določenega limita. Seznam
 
 ## Preizkus na pravem Redisu
 
-`scripts/verify-ai-quota.ts` sproži 100 vzporednih zahtev iz 5 procesov, prekinja povezave in izčrpa proračun. Deluje samo proti `localhost`.
+`scripts/verify-ai-quota.ts` sproži 100 vzporednih zahtev iz 5 procesov, prekinja povezave in izčrpa proračun. Supabase mora biti lokalen. Redis je lahko lokalen ali **ločena, prazna** baza Upstash; njen gostitelj mora biti ponovljen v `AI_QUOTA_VERIFY_REDIS_HOST`. Bazo s podatki, torej tudi produkcijsko, skript zavrne.

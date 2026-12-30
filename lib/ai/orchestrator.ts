@@ -246,7 +246,10 @@ export async function executeAgent(options: AgentExecutionOptions): Promise<Agen
     try {
       const cached = await getSemanticCachedResponse(userMessage, agentType, userId)
       if (cached.hit && cached.response) {
-        await claim.release() // saved answers do not count
+        // The search paid for an embedding, so the question keeps its place in the quota.
+        if (isAIQuotaGuardOn()) {
+          await logAgentUsage({ userId, agentType, inputTokens: 0, outputTokens: 0, costUsd: 0, modelId: 'semantic-cache', toolCallsCount: 0 })
+        }
         return {
           response: cached.response,
           agentType,
@@ -375,7 +378,7 @@ ${additionalContext ? `\nDodaten kontekst:\n${additionalContext}` : ''}${abAssig
       }),
     ]).finally(() => clearTimeout(iterTimerId))
     // After the first answer the question has a cost, whatever happens next.
-    const response = await (iterations === 1 && !useRAG ? claim.spend(attempt) : attempt()) // RAG already paid for an embedding
+    const response = await (iterations === 1 && !useRAG && !useSemanticCache ? claim.spend(attempt) : attempt()) // RAG and the semantic cache already paid for an embedding
 
     totalInputTokens += response.usage.input_tokens
     totalOutputTokens += response.usage.output_tokens

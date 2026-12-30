@@ -120,8 +120,8 @@ export class RateLimiter {
   }
 }
 
-// A plain hash of an IP address can be reversed by trying them all, so it is keyed.
-export const hashIp = (value: string) =>
+// For IP and e-mail addresses. A plain hash can be reversed by trying them all, so it is keyed.
+export const hashAddress = (value: string) =>
   createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY || 'development').update(value).digest('hex')
 
 /**
@@ -136,11 +136,11 @@ export function getIdentifier(request: NextRequest, userId?: string): string {
   const realIp = request.headers.get('x-real-ip')
 
   if (forwarded) {
-    return `ip:${hashIp(forwarded.split(',')[0].trim())}`
+    return `ip:${hashAddress(forwarded.split(',')[0].trim())}`
   }
 
   if (realIp) {
-    return `ip:${hashIp(realIp)}`
+    return `ip:${hashAddress(realIp)}`
   }
 
   return 'ip:anonymous'

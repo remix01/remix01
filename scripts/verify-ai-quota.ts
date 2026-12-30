@@ -5,6 +5,8 @@
  *   NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SERVICE_ROLE_KEY=… npx tsx scripts/verify-ai-quota.ts
  *
  * Refuses to run against anything but localhost: it adds keys and guest budget rows.
+ * A separate, empty Upstash database is allowed when AI_QUOTA_VERIFY_REDIS_HOST repeats its host name.
+ * The production database is never empty, so it is refused. Supabase stays local.
  */
 import { fork } from 'child_process'
 import { randomUUID } from 'crypto'
@@ -21,7 +23,9 @@ const PROCESSES = 5
 const PER_PROCESS = 20
 const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost)[:/]/
 const redisUrl = process.env.KV_REST_API_URL ?? ''
-if (!LOCAL.test(redisUrl) || !LOCAL.test(process.env.NEXT_PUBLIC_SUPABASE_URL ?? '')) {
+const NAMED_HOST = process.env.AI_QUOTA_VERIFY_REDIS_HOST
+const remote = Boolean(NAMED_HOST) && redisUrl.replace(/\/$/, '') === `https://${NAMED_HOST}`
+if (!(LOCAL.test(redisUrl) || remote) || !LOCAL.test(process.env.NEXT_PUBLIC_SUPABASE_URL ?? '')) {
   console.error('Only a local Redis and a local Supabase are allowed.')
   process.exit(2)
 }
@@ -55,6 +59,10 @@ const check = (name: string, passed: boolean, detail: unknown) => {
 
 async function main() {
   const redis = getRedis()!
+  if (remote && (await redis.dbsize()) > 0) {
+    console.error('The remote Redis is not empty. Use a separate, empty database.')
+    process.exit(2)
+  }
   const run = randomUUID()
   const key = (name: string) => `aiq:verify:${run}:${name}`
 
@@ -126,6 +134,14 @@ async function main() {
   ]
   check('after lost Redis data the database count still applies', recovered.join() === 'true,false', recovered)
 
+  // A guest has no count in the database: this is what a loss of the Redis data costs
+  const visitor = `198.51.100.${250 + Math.floor(Math.random() * 5)}`
+  const beforeLoss = await together({ kind: 'guest', key: visitor, limit: 0 })
+  const guestKeys = await redis.keys('aiq:guest:*')
+  if (guestKeys.length) await redis.del(...guestKeys)
+  const afterLoss = await together({ kind: 'guest', key: visitor, limit: 0 })
+  check('KNOWN LIMIT: lost Redis data gives a guest 20 new messages, no more', beforeLoss === 20 && afterLoss === 20, { beforeLoss, afterLoss })
+
   // Faults between the server and Redis
   let fault: 'none' | 'lose-answer' | 'hang' = 'none'
   let faults = 0
@@ -162,7 +178,7 @@ async function main() {
   check('Redis is down: user and guest refused', down.refused && downGuest.refused, { down, downGuest })
   pointAt(redisUrl)
   check('Redis is back: allowed again', await withinDailyAILimit(randomUUID(), 'verify'), true)
-  check('… and the used-up guest limit still applies', !(await attempt({ kind: 'guest', key: address, limit: 0 })), address.replace(/\d+$/, 'x'))
+  check('… and the used-up guest limit still applies', !(await attempt({ kind: 'guest', key: visitor, limit: 0 })), visitor.replace(/\d+$/, 'x'))
 
   // The shared guest budget, in the database
   const today = new Date().toISOString().slice(0, 10)
@@ -187,8 +203,17 @@ async function main() {
   const settled = await budget()
   check('budget: settled twice, counted once', Math.abs(settled.cost - after.cost - small / 2) < 1e-6 && Math.abs(settled.reserved - after.reserved) < 1e-6, settled)
 
+  // Lost Redis data does not touch the shared budget
+  const rest = await budget()
+  const left2 = 5 - rest.reserved - rest.cost
+  const lostKeys = await redis.keys('aiq:guest:*')
+  if (lostKeys.length) await redis.del(...lostKeys)
+  const over = await together({ kind: 'budget', key: '', limit: 0, cost: left2 + 0.000001 })
+  check(`after lost Redis data the used-up guest budget still refuses ${PROCESSES * PER_PROCESS} requests`, over === 0, { over })
+
   const mine = await redis.keys(`aiq:verify:${run}:*`)
   if (mine.length) await redis.del(...mine)
+  if (remote) await redis.flushdb() // it was empty before
   workers.forEach((worker) => worker.disconnect())
   console.log(failed ? `${failed} FAILED` : 'ALL PASSED')
   process.exit(failed ? 1 : 0)

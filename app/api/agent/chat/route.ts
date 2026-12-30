@@ -8,7 +8,7 @@ import { selectModel, estimateCost } from '@/lib/model-router'
 import { handleAuthError } from '@/lib/api/auth-errors'
 import { withRateLimit } from '@/lib/rate-limit/with-rate-limit'
 import { apiLimiter, checkAIRateLimit } from '@/lib/rate-limit/limiters'
-import { loadAiUsageProfile, normalizeDailyUsageWindow, claimDailyMessage, incrementDailyUsage } from '@/lib/agents/route-access-policy'
+import { loadAiUsageProfile, normalizeDailyUsageWindow, claimDailyMessage } from '@/lib/agents/route-access-policy'
 import { logAgentUsage } from '@/lib/agents/usage-logging'
 
 function success(payload: Record<string, unknown>) {
@@ -278,11 +278,8 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
     const cacheKey = buildCacheKey(JSON.stringify([user.id, claudeMessages, message]))
     const cached = await getCachedResponse(cacheKey)
     if (cached) {
-      // Increment usage counter even for cached responses
-      await incrementDailyUsage(user.id, claim.used)
-
-      // Log cached usage (best-effort)
-      logAgentUsage({
+      // Saved answers count too. The row counts the question (trigger trg_ai_usage_increment).
+      await logAgentUsage({
         userId: user.id,
         modelUsed: 'cached',
         tokensInput: 0,
@@ -292,7 +289,7 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
         messageHash: cacheKey,
         userMessage: message,
         messagePreviewLimit: 500,
-      }).catch((err) => console.error('[agent/chat] usage log failed:', err))
+      })
 
       // Persist to conversation
       await supabaseAdmin
@@ -343,32 +340,12 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
     // Cache the response
     await setCachedResponse(cacheKey, assistantText)
 
-    // Update profile usage counters
-    await incrementDailyUsage(user.id, claim.used)
-
-    // Increment lifetime totals (best-effort, non-blocking)
-    Promise.resolve(supabaseAdmin
-      .from('profiles')
-      .select('ai_total_tokens_used, ai_total_cost_usd')
-      .eq('id', user.id)
-      .maybeSingle()
-      .then(({ data }: any) => {
-        if (!data) return
-        return supabaseAdmin
-          .from('profiles')
-          .update({
-            ai_total_tokens_used: (data.ai_total_tokens_used ?? 0) + inputTokens + outputTokens,
-            ai_total_cost_usd: Number((data.ai_total_cost_usd ?? 0)) + costUsd,
-          })
-          .eq('id', user.id)
-      }))
-      .catch(() => {})
-
     // Map full model ID to short name for DB CHECK constraint
     const modelShortName = modelSelection.modelId.includes('haiku') ? 'haiku-4' : 'sonnet-4'
 
-    // Log usage (best-effort)
-    logAgentUsage({
+    // The row counts the question and adds the tokens and the cost to the profile
+    // (trigger trg_ai_usage_increment), so nothing else may add them.
+    await logAgentUsage({
       userId: user.id,
       modelUsed: modelShortName,
       tokensInput: inputTokens,
@@ -378,7 +355,7 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
       messageHash: cacheKey,
       userMessage: message,
       messagePreviewLimit: 500,
-    }).catch((err) => console.error('[agent/chat] usage log failed:', err))
+    })
 
     // Persist conversation
     await supabaseAdmin
