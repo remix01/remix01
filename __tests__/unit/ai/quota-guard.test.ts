@@ -74,6 +74,7 @@ import { POST as taskDescription } from '@/app/api/agent/task-description/route'
 import { POST as materials } from '@/app/api/agent/materials/route'
 import { POST as offerComparison } from '@/app/api/agent/offer-comparison/route'
 import { POST as quote } from '@/app/api/agent/quote-generator/route'
+import { messageWindowEnd } from '@/lib/agents/route-access-policy'
 import { POST as resetUsage } from '@/app/api/admin/monetization/reset-ai-usage/route'
 import { POST as aiChat } from '@/app/api/ai/chat/route'
 import { POST as analyzeImage } from '@/app/api/ai/analyze-image/route'
@@ -150,6 +151,22 @@ it('a similar saved answer keeps its place, because finding it paid for an embed
   mockKeys.clear() // Redis loses its data; the row in the database still counts it
   expect((await ask()).status).toBe(429)
   expect(mockCreate).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['a window from noon ends with the nightly reset', '2026-12-29T12:00:00Z', '2026-12-29T18:00:00Z', '2026-12-30T00:00:00Z'],
+  ['a window that the nightly job did not reset ends after 24 hours', '2026-12-29T12:00:00Z', '2026-12-30T09:00:00Z', '2026-12-30T12:00:00Z'],
+  ['an old window starts again and ends at midnight', '2026-12-01T12:00:00Z', '2026-12-30T09:00:00Z', '2026-12-31T00:00:00Z'],
+  ['so does a profile without a window', null, '2026-12-30T09:00:00Z', '2026-12-31T00:00:00Z'],
+])('%s', (_name, resetAt, now, end) => {
+  expect(new Date(messageWindowEnd(resetAt, Date.parse(now)))).toEqual(new Date(end))
+})
+
+it('when Redis ends the window before the database does, the used messages stay used', async () => {
+  expect(await statuses([chat(), chat()])).toEqual([200, 429])
+  mockDb.tables.profiles[0].ai_messages_used_today = 20 // the trigger
+  mockKeys.clear()
+  expect((await chat()).status).toBe(429)
 })
 
 it('an admin reset gives the user the whole quota back, or says that it failed', async () => {

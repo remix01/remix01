@@ -5,6 +5,7 @@ import {
   AIQuotaUnavailableError,
   claimFixedWindow,
   isAIQuotaGuardOn,
+  nextUtcMidnight,
   noClaim,
   type AIClaim,
 } from '@/lib/rate-limit/ai-quota'
@@ -46,6 +47,17 @@ export async function normalizeDailyUsageWindow(userId: string, profile: AiUsage
   return 0
 }
 
+/**
+ * 24 hours after the last reset, but at the latest at midnight UTC, when the database job
+ * reset-ai-quota starts a new day. Ending early gives nothing away: the count in the profile
+ * stays the lower limit.
+ */
+export function messageWindowEnd(resetAt: string | null | undefined, now = Date.now()): number {
+  const startedAt = resetAt ? new Date(resetAt).getTime() : 0
+  const running = now - startedAt <= DAILY_RESET_WINDOW_MS
+  return Math.min((running ? startedAt : now) + DAILY_RESET_WINDOW_MS, nextUtcMidnight(new Date(now)))
+}
+
 const messagesKey = (userId: string) => `aiq:messages:${userId}`
 
 /**
@@ -61,12 +73,10 @@ export async function claimDailyMessage(
 ): Promise<AIClaim> {
   if (!isAIQuotaGuardOn()) return noClaim(usedToday + 1)
 
-  const startedAt = profile?.ai_messages_reset_at ? new Date(profile.ai_messages_reset_at).getTime() : 0
-  const running = Date.now() - startedAt <= DAILY_RESET_WINDOW_MS
   return claimFixedWindow(messagesKey(userId), {
     limit: dailyLimit,
     known: usedToday,
-    endsAt: (running ? startedAt : Date.now()) + DAILY_RESET_WINDOW_MS,
+    endsAt: messageWindowEnd(profile?.ai_messages_reset_at),
   })
 }
 

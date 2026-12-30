@@ -22,7 +22,7 @@ Vsi limiti in okna so obstoječi, razen vrstice »novo«.
 | Kvota | Okno | Limit | Ključ |
 |---|---|---|---|
 | Agent prek `executeAgent` in slikovna analiza | dan UTC | `AGENT_DAILY_LIMITS` po paketu | `aiq:agent:…` |
-| Sporočila `/api/agent/chat`, `[agentType]`, ponudba, material, poročilo | 24 h od `ai_messages_reset_at` | po paketu in agentu | `aiq:messages:…` |
+| Sporočila `/api/agent/chat`, `[agentType]`, ponudba, material, poročilo | 24 h od `ai_messages_reset_at`, najdlje do polnoči UTC (opravilo `reset-ai-quota`) | po paketu in agentu | `aiq:messages:…` |
 | Gost | dan UTC | 20 | `aiq:guest:…` |
 | Vsi AI klici na minuto | drseča minuta | 100 prijavljen, 20 gost | `rl:ai-auth:…`, `rl:ai-guest:…` |
 | `langchain`, `sandbox-chat`, `generate-offer` | drsečih 24 h | 50 na pot | `rl:ai-daily:…` |
