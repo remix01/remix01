@@ -36,7 +36,7 @@ import { NextRequest } from 'next/server'
 import { POST } from '@/app/api/v1/concierge/route'
 import { AgentAccessError, assertAgentAllowed, QuotaExceededError } from '@/lib/ai/orchestrator'
 import { ConciergeReplySchema } from '@/lib/ai/structured-output'
-import { FALLBACK_REPLY } from '@/lib/concierge/reply'
+import { BUDGET_REPLY, FALLBACK_REPLY } from '@/lib/concierge/reply'
 import { aiGuestDailyLimiter, aiGuestLimiter } from '@/lib/rate-limit/limiters'
 
 const allowed = assertAgentAllowed as jest.Mock
@@ -140,6 +140,30 @@ describe('guests', () => {
     expect(types(body)).toEqual(['submit_inquiry'])
     expect(create).not.toHaveBeenCalled()
     expect(cache.size).toBe(0)
+  })
+
+  it('have a monthly limit of 20 USD only with AI_BUDGET_MODE=enforce', async () => {
+    try {
+      process.env.AI_BUDGET_MODE = 'measure'
+      await ask()
+      expect(rpcCalls('reserve_guest_budget_monthly')).toEqual([])
+
+      process.env.AI_BUDGET_MODE = 'enforce'
+      cache.clear()
+      create.mockClear()
+      rpc.mockResolvedValue({ data: 'month', error: null })
+      const { status, headers, body } = await ask()
+      expect([status, body.data.reply]).toEqual([429, BUDGET_REPLY.month.sl])
+      expect(Number(headers.get('Retry-After'))).toBeGreaterThan(0)
+      expect(rpcCalls('reserve_guest_budget_monthly')[0]).toMatchObject({ p_daily_limit: 5, p_monthly_limit: 20 })
+      expect(create).not.toHaveBeenCalled()
+
+      rpc.mockResolvedValue({ data: 'reserved', error: null })
+      expect((await ask()).status).toBe(200)
+      expect(create).toHaveBeenCalledTimes(1)
+    } finally {
+      delete process.env.AI_BUDGET_MODE
+    }
   })
 
   it('never reach the model when the budget cannot be checked', async () => {

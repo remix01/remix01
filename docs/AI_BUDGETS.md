@@ -19,7 +19,9 @@ Neznana vrednost pomeni `off`. Način ni odvisen od `AI_QUOTA_GUARD_ENABLED`.
 3. Po odgovoru `settle_ai_budget` rezervacijo zamenja z dejanskim stroškom. Ponovljena poravnava nima učinka.
 4. Če ponudnik klica zagotovo ni zaračunal, je strošek 0. Ob nejasnem izidu ostane rezervacija.
 
-Paket prebere baza iz `profiles`, ne iz zahtevka. Dan in mesec sta po UTC. Gosti ostanejo samo v `ai_guest_budget`.
+Paket prebere baza iz `profiles`, ne iz zahtevka. Dan in mesec sta po UTC. 
+
+Gosti ostanejo samo v `ai_guest_budget`. Dnevnih 5 USD velja vedno, mesečnih 20 USD samo z `enforce` (`reserve_guest_budget_monthly`, svoja migracija). Pri merjenju mesečno porabo pokaže spodnja poizvedba, nihče ni zavrnjen.
 
 ## Kaj ni zajeto
 
@@ -30,7 +32,7 @@ Paket prebere baza iz `profiles`, ne iz zahtevka. Dan in mesec sta po UTC. Gosti
 
 ## Postopek
 
-1. **Staging, merjenje:** uvedite migracijo, nastavite `AI_BUDGET_MODE=measure` samo v okolju `staging`.
+1. **Staging, merjenje:** uvedite obe migraciji (`20261230140000`, `20261230150000`), nastavite `AI_BUDGET_MODE=measure` samo v okolju `staging`.
 2. **Produkcija, merjenje:** šele po odobritvi lastnika, vsaj 14 dni.
 3. **`enforce`:** šele, ko so številke pregledane in lastnik to posebej potrdi.
 
@@ -42,6 +44,10 @@ Umik v vsakem koraku: `AI_BUDGET_MODE=off` in nova objava. Tabeli lahko ostaneta
 -- Poraba in koliko klicev bi bilo zavrnjenih
 select scope, period, starts_on, calls, over_limit, cost_usd, reserved_usd
 from ai_budget_periods order by starts_on desc, cost_usd desc;
+
+-- Gosti po mesecih; limit je 20 USD
+select date_trunc('month', day)::date as mesec, sum(calls), sum(cost_usd + reserved_usd)
+from ai_guest_budget group by 1 order by 1 desc;
 
 -- Kateri limit bi ustavil koliko klicev
 select over_limit, count(*) from ai_budget_calls where over_limit is not null group by 1;

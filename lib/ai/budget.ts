@@ -2,7 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk'
 import { randomUUID } from 'crypto'
 import { after } from 'next/server'
 import { CLAUDE_COSTS, CLAUDE_HAIKU } from '@/lib/ai/models'
-import { AIQuotaExhaustedError, AIQuotaUnavailableError, isUnbilled, nextUtcMidnight } from '@/lib/rate-limit/ai-quota'
+import { AIQuotaExhaustedError, AIQuotaUnavailableError, isUnbilled, nextUtcMidnight, nextUtcMonth } from '@/lib/rate-limit/ai-quota'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 
 /**
@@ -156,7 +156,7 @@ export async function reserveBudget(payer: Payer, request: { model: string; maxC
     if (over) {
       const now = new Date()
       throw over.endsWith('/month')
-        ? new AIQuotaExhaustedError(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1), 'month')
+        ? new AIQuotaExhaustedError(nextUtcMonth(now), 'month')
         : new AIQuotaExhaustedError(nextUtcMidnight(now))
     }
   }

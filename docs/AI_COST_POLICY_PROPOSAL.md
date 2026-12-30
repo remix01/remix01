@@ -1,6 +1,6 @@
 # Predlog: finančni limiti in politika za admin in avtomatske AI klice
 
-**Stanje: zneske in politiko je lastnik potrdil 30. 12. 2026 kot osnovo za Draft PR; mesečna omejitev gostov je predlog.** Koda je v `docs/AI_BUDGETS.md` in je privzeto izklopljena. Dnevne omejitve paketov se ne spremenijo.
+**Stanje: zneske in politiko je lastnik potrdil 30. 12. 2026 kot osnovo za Draft PR, tudi mesečno omejitev gostov.** Koda je v `docs/AI_BUDGETS.md` in je privzeto izklopljena. Dnevne omejitve paketov se ne spremenijo.
 
 ## 1. Dejanski stroški
 
@@ -50,21 +50,21 @@ Na uporabnika, vsi AI klici skupaj, dan UTC. Dnevna kvota sporočil velja še na
 | PRO | 2,50 | 12 | približno 400 povprečnih vprašanj na dan |
 | ELITE | 6,00 | 30 | približno 1000 povprečnih vprašanj na dan |
 | Enterprise | 10,00 | po pogodbi | danes nima nobene meje |
-| Gosti skupaj | 5,00 | predlog 20 | dnevni obstoječ; mesečni še ni uveden, glej spodaj |
+| Gosti skupaj | 5,00 | 20 | dnevni že velja; mesečni samo z `enforce` |
 | Admin in avtomatski klici skupaj | 2,00 | 20 | glej 3. poglavje |
 | Vsi prijavljeni skupaj | 25,00 | 250 | zadnja varovalka; opozorilo pri 50 % |
 
 Pred klicem se rezervira najvišji strošek in nato poravna z dejanskim, enako kot pri gostih. Izčrpan limit vrne 429, nepreverljiv 503. Izvedba je v `docs/AI_BUDGETS.md`. Limite je smiselno pregledati po 30 dneh prave porabe.
 
-### Mesečna omejitev gostov (predlog, še ni uvedena)
+### Mesečna omejitev gostov (potrjena 30. 12. 2026)
 
-Predlagam **20 USD na mesec** za vse goste skupaj, ob nespremenjenih 5 USD na dan.
+Velja **20 USD na mesec** za vse goste skupaj, ob nespremenjenih 5 USD na dan.
 
 - Samo z dnevno omejitvijo je najvišji mesečni strošek 5 × 31 = **155 USD**. Z mesečno je 20 USD.
 - Povprečen odgovor gostu stane približno 0,0003 USD, torej 20 USD zadošča za približno 60.000 odgovorov.
 - Dosedanja poraba: 19 odgovorov, 0,0064 USD (vsi 26. 12. 2026). Vzorec je majhen, zato je znesek smiselno pregledati po 30 dneh.
 - Slaba stran: zloraba lahko v štirih dneh porabi ves mesec in gosti do prvega ostanejo brez odgovorov AI. Zato predlagam opozorilo pri 10 USD.
-- Izvedba bi seštela obstoječe vrstice `ai_guest_budget` znotraj `reserve_guest_budget`. Nove evidence ne potrebuje, potrebuje pa novo migracijo te funkcije.
+- Izvedba sešteje obstoječe vrstice `ai_guest_budget` v novi funkciji `reserve_guest_budget_monthly`. Nove evidence ni, funkcija `reserve_guest_budget` ostane nespremenjena.
 
 Trenutno porabo pokaže: `select date_trunc('month', day), sum(cost_usd + reserved_usd) from ai_guest_budget group by 1;`
 
@@ -94,6 +94,6 @@ Trenutno v produkciji ne čaka nobena ocena mojstra, zato je strošek avtomatski
 
 1. ~~Potrditev zneskov v 2. poglavju.~~ Potrjeno 30. 12. 2026 kot osnova za Draft PR.
 2. ~~Potrditev politike v 3. poglavju.~~ Potrjeno 30. 12. 2026: ločene kvote in skupaj 20 USD na mesec.
-3. Mesečna omejitev gostov: 20 USD ali drug znesek.
+3. ~~Mesečna omejitev gostov.~~ Potrjeno 30. 12. 2026: 20 USD na mesec.
 4. Produkcijska aktivacija (`measure`, pozneje `enforce`) po rezultatih s staginga.
 5. Ali naj se kvota gostov trajno šteje v bazi (migracija) ali zadošča skupnih 5 USD na dan.

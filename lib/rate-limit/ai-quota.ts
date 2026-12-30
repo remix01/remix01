@@ -168,6 +168,11 @@ export function nextUtcMidnight(now = new Date()): number {
   return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)
 }
 
+/** The first of the next month UTC, Unix time in ms */
+export function nextUtcMonth(now = new Date()): number {
+  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
+}
+
 /**
  * True when the provider certainly did not run (and bill) the call. A timeout, a dropped
  * connection and a server error prove nothing. When the SDK repeats calls by itself, a refusal

@@ -46,7 +46,7 @@ import { logExplorationEvent } from '@/lib/concierge/trace'
 import { logMatches } from '@/lib/concierge/worker'
 import { getActiveCategoriesPublic } from '@/lib/dal/categories'
 import { Logger } from '@/lib/logger/logger'
-import { AIQuotaExhaustedError, AIQuotaUnavailableError, isAIQuotaGuardOn, type AIClaim } from '@/lib/rate-limit/ai-quota'
+import { AIQuotaExhaustedError, AIQuotaUnavailableError, isAIQuotaGuardOn, nextUtcMonth, type AIClaim } from '@/lib/rate-limit/ai-quota'
 import {
   checkAIRateLimit,
   reserveGuestBudget,
@@ -279,7 +279,8 @@ export async function POST(req: NextRequest) {
     const maxCostUsd = maxStructuredCost(request)
     if (!user) {
       const budget = await reserveGuestBudget({ requestId, maxCostUsd, model, intent })
-      if (budget === 'exhausted') return limited(DAILY_LIMIT_REPLY, 'guest_budget', secondsToUtcMidnight())
+      if (budget === 'day') return limited(DAILY_LIMIT_REPLY, 'guest_budget', secondsToUtcMidnight())
+      if (budget === 'month') return limited(BUDGET_REPLY.month, 'guest_budget_month', Math.ceil((nextUtcMonth() - Date.now()) / 1000))
       if (budget === 'unavailable') return isAIQuotaGuardOn() ? unavailable() : fallback()
     }
     let userBudget: Reservation | null = null
