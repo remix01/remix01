@@ -12,6 +12,7 @@ afterEach(() => { global.fetch = realFetch; mockConfigured = true })
 it.each([
   ['answers', async () => new Response(JSON.stringify({ data: [{ embedding: [1, 2] }] })), 1],
   ['refuses', async () => new Response('no', { status: 401 }), 0],
+  ['fails with 5xx, so the outcome is not known', async () => new Response('no', { status: 503 }), 1],
   ['is cut off, so the outcome is not known', async () => { throw new Error('socket closed') }, 1],
 ])('reports a cost when the provider %s', async (_name, answer, times) => {
   global.fetch = answer as typeof fetch
