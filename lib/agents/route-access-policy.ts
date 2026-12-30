@@ -1,3 +1,4 @@
+import { getRedis } from '@/lib/cache/redis-client'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { getAgentDailyLimit, isAgentAccessible, type AIAgentType } from '@/lib/agents/ai-router'
 import {
@@ -45,6 +46,8 @@ export async function normalizeDailyUsageWindow(userId: string, profile: AiUsage
   return 0
 }
 
+const messagesKey = (userId: string) => `aiq:messages:${userId}`
+
 /**
  * Takes one message from the daily window of the profile, in one atomic step
  * (AI_QUOTA_GUARD_ENABLED). Call it right before the AI call. With the flag off it only
@@ -60,11 +63,16 @@ export async function claimDailyMessage(
 
   const startedAt = profile?.ai_messages_reset_at ? new Date(profile.ai_messages_reset_at).getTime() : 0
   const running = Date.now() - startedAt <= DAILY_RESET_WINDOW_MS
-  return claimFixedWindow(`aiq:messages:${userId}`, {
+  return claimFixedWindow(messagesKey(userId), {
     limit: dailyLimit,
     known: usedToday,
     endsAt: (running ? startedAt : Date.now()) + DAILY_RESET_WINDOW_MS,
   })
+}
+
+/** Call after the usage in the profile is reset: Redis would otherwise keep the higher count. */
+export async function resetDailyMessageClaims(userId: string): Promise<void> {
+  if (isAIQuotaGuardOn()) await getRedis()?.del(messagesKey(userId))
 }
 
 // Agents that require an explicit feature flag in addition to tier gating.
