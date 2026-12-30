@@ -65,20 +65,18 @@ export async function POST(request: Request) {
     }
 
     const baseUrl = env.NEXT_PUBLIC_APP_URL
-    const account = await stripe.accounts.retrieve(accountId)
-    const onboardingLinkType = account.details_submitted ? 'account_update' : 'account_onboarding'
 
-    // Create account link
+    // Express accounts have only this type of link, also when Stripe asks for more data later
     const accountLink = await stripe.accountLinks.create({
       account: accountId,
-      refresh_url: `${baseUrl}/dashboard/stripe-return?refresh=true`,
-      return_url: `${baseUrl}/dashboard/stripe-return?success=true`,
-      type: onboardingLinkType,
+      refresh_url: `${baseUrl}/partner-dashboard/stripe-return`,
+      return_url: `${baseUrl}/partner-dashboard/stripe-return`,
+      type: 'account_onboarding',
     })
 
     return NextResponse.json({
       url: accountLink.url,
-      type: onboardingLinkType,
+      type: 'account_onboarding',
     })
 
   } catch (error) {
