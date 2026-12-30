@@ -75,7 +75,7 @@ export async function POST() {
       capabilities: {
         transfers: { requested: true },
       },
-      business_type: 'individual',
+      // No business_type: the craftsman chooses it at Stripe, a d.o.o. is not an individual
       metadata: {
         userId: user.id,
         platform: 'LiftGO'
