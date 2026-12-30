@@ -161,6 +161,11 @@ describe('guests', () => {
       rpc.mockResolvedValue({ data: 'reserved', error: null })
       expect((await ask()).status).toBe(200)
       expect(create).toHaveBeenCalledTimes(1)
+
+      cache.clear()
+      rpc.mockResolvedValue({ data: null, error: { message: 'down' } })
+      expect((await ask()).status).toBe(503)
+      expect(create).toHaveBeenCalledTimes(1)
     } finally {
       delete process.env.AI_BUDGET_MODE
     }

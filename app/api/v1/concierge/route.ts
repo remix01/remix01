@@ -281,7 +281,7 @@ export async function POST(req: NextRequest) {
       const budget = await reserveGuestBudget({ requestId, maxCostUsd, model, intent })
       if (budget === 'day') return limited(DAILY_LIMIT_REPLY, 'guest_budget', secondsToUtcMidnight())
       if (budget === 'month') return limited(BUDGET_REPLY.month, 'guest_budget_month', Math.ceil((nextUtcMonth() - Date.now()) / 1000))
-      if (budget === 'unavailable') return isAIQuotaGuardOn() ? unavailable() : fallback()
+      if (budget === 'unavailable') return isAIQuotaGuardOn() || budgetMode() === 'enforce' ? unavailable() : fallback()
     }
     let userBudget: Reservation | null = null
     if (user) {
