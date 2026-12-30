@@ -1,4 +1,4 @@
-import { reserveBudget, type Reservation } from '@/lib/ai/budget'
+import { budgetMode, reserveBudget, type Reservation } from '@/lib/ai/budget'
 import { createHash, randomUUID } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -295,11 +295,13 @@ export async function POST(req: NextRequest) {
     }
 
     let costUsd = maxCostUsd
+    let unclearUsd = 0
     let answer: ModelAnswer | null = null
     if (claudeReady) {
       try {
         const result = await generateStructured(getAnthropicClient(), request)
         costUsd = result.costUsd
+        unclearUsd = result.unclearUsd
         answer = result.data
         Object.assign(usage, { tokens_in: result.tokensIn, tokens_out: result.tokensOut, cost_usd: costUsd })
       } finally {
@@ -312,7 +314,8 @@ export async function POST(req: NextRequest) {
       // Together with Claude the question never costs more or takes longer than these two limits.
       const { data, model: pooledModel, spent } = await generateStructuredFromPool(request, {
         budgetMs: POOL_DEADLINE_MS - (poolStartedAt - startedAt),
-        maxCostUsd: maxCostUsd - (claudeReady ? costUsd : 0),
+        // Measuring must not change who answers, so only 'enforce' leaves less for the pool.
+        maxCostUsd: maxCostUsd - (claudeReady ? costUsd : 0) - (budgetMode() === 'enforce' ? unclearUsd : 0),
         exclude: claudeReady ? ['anthropic'] : [],
       })
       answer = data
@@ -321,8 +324,8 @@ export async function POST(req: NextRequest) {
       usage.tokens_out += spent.outputTokens
       usage.cost_usd += spent.costUsd
     }
-    // An unclear outcome of Claude is in here at its highest cost.
-    await userBudget?.settle(usage.cost_usd)
+    // An unclear outcome of Claude counts at its highest cost, also while the quota guard is off.
+    await userBudget?.settle(usage.cost_usd + unclearUsd)
     // Every provider refused the question before running it, so it does not count.
     if (!answer && usage.cost_usd === 0 && (!claudeReady || costUsd === 0)) await claim?.release()
     // One row per question, whoever answered: the daily quota counts rows.

@@ -220,6 +220,23 @@ describe('signed-in users', () => {
     expect(rpc).not.toHaveBeenCalled()
   })
 
+  it.each(['measure', 'enforce'])('AI_BUDGET_MODE=%s: a server error may have cost something, a refusal did not', async (mode) => {
+    process.env.AI_BUDGET_MODE = mode
+    rpc.mockResolvedValue({ data: null, error: null })
+    try {
+      create.mockRejectedValue(new Anthropic.InternalServerError(500, undefined, 'failed', new Headers()))
+      expect((await ask()).body.data.reply).toBe(FALLBACK_REPLY.sl)
+      const reserved = rpcCalls('reserve_ai_budget')[0].p_max_cost
+      expect(rpcCalls('settle_ai_budget')[0].p_actual_cost).toBeCloseTo(reserved / 2, 5)
+
+      create.mockRejectedValue(new Anthropic.InternalServerError(529, undefined, 'overloaded', new Headers()))
+      await ask()
+      expect(rpcCalls('settle_ai_budget')[1].p_actual_cost).toBe(0)
+    } finally {
+      delete process.env.AI_BUDGET_MODE
+    }
+  })
+
   it('cannot ask on behalf of somebody else', async () => {
     await ask({ userId: 'u2', user_id: 'u2', user: { id: 'u2' } })
     expect(allowed).toHaveBeenCalledWith('u1', 'work_description')
