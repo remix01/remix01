@@ -45,13 +45,14 @@ export async function POST(req: NextRequest) {
 
     const agentDef = await getAgentDefinition('materials_agent')
 
-    // Before the search: that already pays for an embedding, so a later refusal does not give the place back
+    // Before the search, because that can already pay for an embedding
     const claim = await claimDailyMessage(user.id, profile, effectiveUsed, dailyLimit)
     if (!claim.allowed) {
       return NextResponse.json({ error: `Dnevni limit dosežen (${dailyLimit}).`, limit_reached: true }, { status: 429 })
     }
 
     let ragSection = ''
+    let embeddingPaid = false
     try {
       const ragContext = await buildRAGContext(work_description, {
         includeTasks: true,
@@ -59,6 +60,7 @@ export async function POST(req: NextRequest) {
         includeOffers: false,
         taskId: povprasevanje_id ?? undefined,
         maxPerSource: 3,
+        onSpend: () => { embeddingPaid = true },
       })
       ragSection = formatRAGContextForPrompt(ragContext)
     } catch {
@@ -67,12 +69,14 @@ export async function POST(req: NextRequest) {
 
     const structuredInstruction = buildStructuredOutputInstruction('materials_agent')
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
-    const response = await client.messages.create({
+    const ask = () => client.messages.create({
       model: 'claude-sonnet-4-6',
       max_tokens: 800,
       system: agentDef.system_prompt + ragSection + structuredInstruction,
       messages: [{ role: 'user', content: `Opis dela: "${work_description}"` }],
     })
+    // The place is given back only if nothing was paid.
+    const response = await (embeddingPaid ? ask() : claim.spend(ask))
 
     const rawText = response.content.filter(b => b.type === 'text').map(b => (b as any).text).join('')
     const inputTokens = response.usage.input_tokens

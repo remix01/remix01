@@ -28,6 +28,8 @@ Vsi limiti in okna so obstoječi, razen vrstice »novo«.
 | `langchain`, `sandbox-chat`, `generate-offer` | drsečih 24 h | 50 na pot | `rl:ai-daily:…` |
 | **Novo:** `task-description`, `offer-comparison`, `scheduling` in tri admin poti (prej brez dnevnega limita) | drsečih 24 h | 50 na pot | `rl:ai-daily:…` |
 
+Omejitev 50 zahtev na 24 ur za poti, ki je prej niso imele, je lastnik potrdil 30. 12. 2026.
+
 Baza ostane trajni zapis porabe. Redis jo ob vsaki zahtevi upošteva kot spodnjo mejo, zato izguba podatkov v Redisu prijavljenemu ne vrne porabljene kvote.
 
 **Izjema so gosti in limiti `rl:ai-daily`.** Njihovo število je samo v Redisu. Če Redis izgubi podatke, gost dobi novih 20 odgovorov, prijavljeni pa novih 50 na pot. Pri gostih škodo omeji skupni proračun, ki je v bazi in ostane porabljen. Trajno štetje gostov bi zahtevalo novo tabelo z zgoščenim naslovom obiskovalca, torej migracijo.

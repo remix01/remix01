@@ -240,11 +240,15 @@ export async function executeAgent(options: AgentExecutionOptions): Promise<Agen
   const claim = await claimAgentCall(userId, rawAgentType, requestId)
   const agentType = mapLegacyAgentType(rawAgentType)
 
+  // Set when a vector was paid for: the question then keeps its place, whatever the model answers.
+  let embeddingPaid = false
+  const onSpend = () => { embeddingPaid = true }
+
   // 1b. Semantic cache — skip for image/tool-heavy calls
   const useSemanticCache = !skipSemanticCache && !imageUrl && useTools === false
   if (useSemanticCache) {
     try {
-      const cached = await getSemanticCachedResponse(userMessage, agentType, userId)
+      const cached = await getSemanticCachedResponse(userMessage, agentType, userId, onSpend)
       if (cached.hit && cached.response) {
         // The search paid for an embedding, so the question keeps its place in the quota.
         if (isAIQuotaGuardOn()) {
@@ -285,6 +289,7 @@ export async function executeAgent(options: AgentExecutionOptions): Promise<Agen
         conversationId,
         taskId,
         maxPerSource: 5,
+        onSpend,
       })
       ragPromptSection = formatRAGContextForPrompt(ragContext)
     } catch (error) {
@@ -378,7 +383,7 @@ ${additionalContext ? `\nDodaten kontekst:\n${additionalContext}` : ''}${abAssig
       }),
     ]).finally(() => clearTimeout(iterTimerId))
     // After the first answer the question has a cost, whatever happens next.
-    const response = await (iterations === 1 && !useRAG && !useSemanticCache ? claim.spend(attempt) : attempt()) // RAG and the semantic cache already paid for an embedding
+    const response = await (iterations === 1 && !embeddingPaid ? claim.spend(attempt) : attempt())
 
     totalInputTokens += response.usage.input_tokens
     totalOutputTokens += response.usage.output_tokens

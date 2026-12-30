@@ -93,8 +93,9 @@ export interface RAGContext {
 /**
  * Generate embedding for text using available provider
  * Priority: OpenAI > Voyage > Gemini
+ * @param onSpend Called when a provider answered, or may have answered, and so charges for the text.
  */
-export async function generateEmbedding(text: string): Promise<number[]> {
+export async function generateEmbedding(text: string, onSpend?: () => void): Promise<number[]> {
   // Clean and truncate text
   const cleanText = text.replace(/\s+/g, ' ').trim().slice(0, 8000)
 
@@ -134,6 +135,7 @@ export async function generateEmbedding(text: string): Promise<number[]> {
         })
 
         if (response.ok) {
+          onSpend?.()
           const data = await response.json()
           return normalizeEmbeddingDimensions(data.data[0].embedding as number[])
         }
@@ -156,6 +158,7 @@ export async function generateEmbedding(text: string): Promise<number[]> {
           console.warn('OpenAI embedding failed:', errorPayload)
         }
       } catch (error) {
+        onSpend?.()
         providerErrors.push('openai_network_error')
         console.warn('OpenAI embedding error:', error)
       }
@@ -179,6 +182,7 @@ export async function generateEmbedding(text: string): Promise<number[]> {
       })
 
       if (response.ok) {
+        onSpend?.()
         const data = await response.json()
         return normalizeEmbeddingDimensions(data.data[0].embedding as number[])
       }
@@ -186,6 +190,7 @@ export async function generateEmbedding(text: string): Promise<number[]> {
       providerErrors.push(`voyage_request_failed:${response.status}`)
       console.warn('Voyage embedding failed:', errorPayload)
     } catch (error) {
+      onSpend?.()
       providerErrors.push('voyage_network_error')
       console.warn('Voyage embedding error:', error)
     }
@@ -208,6 +213,7 @@ export async function generateEmbedding(text: string): Promise<number[]> {
       )
 
       if (response.ok) {
+        onSpend?.()
         const data = await response.json()
         const embedding = data.embedding.values as number[]
         return normalizeEmbeddingDimensions(embedding)
@@ -216,6 +222,7 @@ export async function generateEmbedding(text: string): Promise<number[]> {
       providerErrors.push(`gemini_request_failed:${response.status}`)
       console.warn('Gemini embedding failed:', errorPayload)
     } catch (error) {
+      onSpend?.()
       providerErrors.push('gemini_network_error')
       console.warn('Gemini embedding error:', error)
     }
@@ -334,12 +341,13 @@ export async function searchTasks(
   options: {
     threshold?: number
     limit?: number
+    onSpend?: () => void
     categoryId?: string
   } = {}
 ): Promise<RAGContext['tasks']> {
   const { threshold = 0.7, limit = 10, categoryId } = options
 
-  const embedding = await generateEmbedding(query)
+  const embedding = await generateEmbedding(query, options.onSpend)
 
   const { data, error } = await supabaseAdmin.rpc('match_tasks', {
     query_embedding: JSON.stringify(embedding),
@@ -367,12 +375,13 @@ export async function searchObrtniki(
   options: {
     threshold?: number
     limit?: number
+    onSpend?: () => void
     onlyAvailable?: boolean
   } = {}
 ): Promise<RAGContext['obrtniki']> {
   const { threshold = 0.7, limit = 10 } = options
 
-  const embedding = await generateEmbedding(query)
+  const embedding = await generateEmbedding(query, options.onSpend)
 
   const { data, error } = await supabaseAdmin.rpc('match_obrtniki', {
     query_embedding: JSON.stringify(embedding),
@@ -396,11 +405,12 @@ export async function searchMessages(
   options: {
     threshold?: number
     limit?: number
+    onSpend?: () => void
   } = {}
 ): Promise<RAGContext['messages']> {
   const { threshold = 0.6, limit = 20 } = options
 
-  const embedding = await generateEmbedding(query)
+  const embedding = await generateEmbedding(query, options.onSpend)
 
   const { data, error } = await supabaseAdmin.rpc('match_sporocila', {
     query_embedding: JSON.stringify(embedding),
@@ -425,11 +435,12 @@ export async function searchOffers(
   options: {
     threshold?: number
     limit?: number
+    onSpend?: () => void
   } = {}
 ): Promise<RAGContext['offers']> {
   const { threshold = 0.6, limit = 10 } = options
 
-  const embedding = await generateEmbedding(query)
+  const embedding = await generateEmbedding(query, options.onSpend)
 
   const { data, error } = await supabaseAdmin.rpc('match_ponudbe', {
     query_embedding: JSON.stringify(embedding),
@@ -462,6 +473,8 @@ export async function buildRAGContext(
     conversationId?: string
     taskId?: string
     maxPerSource?: number
+    /** See generateEmbedding */
+    onSpend?: () => void
   } = {}
 ): Promise<RAGContext> {
   const {
@@ -472,6 +485,7 @@ export async function buildRAGContext(
     conversationId,
     taskId,
     maxPerSource = 5,
+    onSpend,
   } = options
 
   const context: RAGContext = {}
@@ -479,7 +493,7 @@ export async function buildRAGContext(
 
   if (includeTasks) {
     promises.push(
-      searchTasks(query, { limit: maxPerSource })
+      searchTasks(query, { limit: maxPerSource, onSpend })
         .then((results) => {
           context.tasks = results
         })
@@ -489,7 +503,7 @@ export async function buildRAGContext(
 
   if (includeObrtniki) {
     promises.push(
-      searchObrtniki(query, { limit: maxPerSource })
+      searchObrtniki(query, { limit: maxPerSource, onSpend })
         .then((results) => {
           context.obrtniki = results
         })
@@ -499,7 +513,7 @@ export async function buildRAGContext(
 
   if (includeMessages && conversationId) {
     promises.push(
-      searchMessages(query, conversationId, { limit: maxPerSource })
+      searchMessages(query, conversationId, { limit: maxPerSource, onSpend })
         .then((results) => {
           context.messages = results
         })
@@ -509,7 +523,7 @@ export async function buildRAGContext(
 
   if (includeOffers && taskId) {
     promises.push(
-      searchOffers(query, taskId, { limit: maxPerSource })
+      searchOffers(query, taskId, { limit: maxPerSource, onSpend })
         .then((results) => {
           context.offers = results
         })

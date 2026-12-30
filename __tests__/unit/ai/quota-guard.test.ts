@@ -149,6 +149,19 @@ it('a similar saved answer keeps its place, because finding it paid for an embed
   expect(mockCreate).not.toHaveBeenCalled()
 })
 
+it.each([
+  ['nothing was paid', false, 0],
+  ['an embedding was paid', true, 1],
+])('a question that the model refuses, when %s, uses its place: %s', async (_name, paid, used) => {
+  const spend = (onSpend?: () => void) => { if (paid) onSpend?.() }
+  mockRag.mockImplementationOnce(async (_query, options) => { spend(options.onSpend); throw new Error('no context') })
+  mockCreate.mockRejectedValueOnce(providerSays(400))
+  await post(aiChat, { message: `zavrnjeno ${messages++}`, useTools: true })
+  expect(mockRag).toHaveBeenCalledTimes(1)
+  const places = Array.from(mockKeys).filter(([key]) => key.startsWith('aiq:'))
+  expect(places.reduce((n, [, { ids }]) => n + ids.size, 0)).toBe(used)
+})
+
 it('image analyses stay counted when Redis loses its data', async () => {
   Object.assign(mockDb.tables.profiles[0], { subscription_tier: 'pro', ai_messages_used_today: 0 })
   process.env.FEATURE_VIDEO_DIAGNOSIS = '1'
