@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/admin-auth'
-import { supabaseAdmin } from '@/lib/supabase-admin'
 import { ESCROW_ADMIN_ROLES } from '@/lib/services/escrowAccess'
+import { syncDispute } from '@/lib/services/escrowDispute'
 import { EscrowError, refundEscrow, releaseEscrow } from '@/lib/services/escrowSettlement'
 
 const failure = (message: string, status: number) => NextResponse.json({ success: false, message }, { status })
@@ -22,23 +22,17 @@ export async function POST(request: NextRequest) {
     if (resolution === 'partial_refund') return failure('Delno vračilo ni podprto.', 400)
     if (resolution !== 'full_refund' && resolution !== 'release_to_partner') return failure('Neveljavna odločitev.', 400)
 
-    const ctx = { actor: 'admin' as const, actorId: admin.userId, reason: `dispute:${resolution}` }
+    const ctx = { actor: 'admin' as const, actorId: admin.userId, reason: `dispute:${resolution}`, adminNotes }
     const result = resolution === 'full_refund'
       ? await refundEscrow(escrowId, 'disputed', ctx)
       : await releaseEscrow(escrowId, 'disputed', ctx)
 
-    const { error } = await supabaseAdmin
-      .from('escrow_disputes')
-      .update({
-        status: resolution === 'full_refund' ? 'resolved_narocnik' : 'resolved_obrtnik',
-        resolution: resolution === 'full_refund' ? 'full_refund' : 'release_to_obrtnik',
-        admin_notes: adminNotes ?? null,
-        resolved_by: admin.userId,
-        resolved_at: new Date().toISOString(),
-      })
-      .eq('escrow_id', escrowId)
-    // The money is settled; reporting a failure here would invite a second attempt
-    if (error) console.error('[ADMIN RESOLVE] Dispute record not updated:', { escrowId, error: error.message })
+    // The settlement has already done this; here only to tell the admin when it could not.
+    // Reporting a failure would invite a second attempt.
+    const recorded = await syncDispute(escrowId).then(() => true, (err: unknown) => {
+      console.error('[ADMIN RESOLVE] Dispute record not updated:', { escrowId, error: err instanceof Error ? err.message : err })
+      return false
+    })
 
     return NextResponse.json({
       success: true,
@@ -48,7 +42,11 @@ export async function POST(request: NextRequest) {
         payoutPending: true,
         message: 'Odločitev je shranjena. Izplačilo bo izvedeno, ko izvajalec uredi svoj Stripe račun.',
       }),
-      ...(error && { warning: 'Denar je urejen, zapisa spora pa ni bilo mogoče posodobiti.' }),
+      ...(result.refundPending && {
+        refundPending: true,
+        message: 'Odločitev je shranjena. Stripe vračila še ni potrdil; ne ponavljajte ga.',
+      }),
+      ...(!recorded && { warning: 'Odločitev je izvedena, zapis spora pa se bo posodobil pozneje.' }),
     })
   } catch (err) {
     if (err instanceof EscrowError) return failure(err.message, err.status)

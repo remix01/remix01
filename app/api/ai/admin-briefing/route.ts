@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireAdmin, toAdminAuthFailure } from '@/lib/admin-auth'
+import { UNRESOLVED_DISPUTE } from '@/lib/services/escrowDispute'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { chat } from '@/lib/ai/providers'
 import { getRedis } from '@/lib/cache/redis-client'
@@ -47,7 +48,7 @@ export async function GET() {
       supabaseAdmin.from('profiles').select('*', { count: 'exact', head: true }).gte('created_at', last24h.toISOString()),
       supabaseAdmin.from('povprasevanja').select('*', { count: 'exact', head: true }).gte('created_at', last24h.toISOString()),
       supabaseAdmin.from('povprasevanja').select('*', { count: 'exact', head: true }).gte('created_at', prev24h.toISOString()).lt('created_at', last24h.toISOString()),
-      supabaseAdmin.from('escrow_disputes').select('*', { count: 'exact', head: true }).eq('status', 'open'),
+      supabaseAdmin.from('escrow_disputes').select('*', { count: 'exact', head: true }).in('status', UNRESOLVED_DISPUTE),
       supabaseAdmin.from('payment').select('amount, created_at, status').gte('created_at', prev24h.toISOString()).in('status', ['PAID', 'RELEASED', 'COMPLETED']),
       supabaseAdmin.from('povprasevanja').select('kategorija').gte('created_at', last24h.toISOString()).limit(500),
     ])

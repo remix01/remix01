@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import type Stripe from 'stripe'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { stripe } from '@/lib/stripe'
@@ -74,6 +75,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
     }
 
     const payment = job.payment
+    if (payment.stripe_transfer_id) {
+      return NextResponse.json({ error: 'Craftworker was already paid, check the transfer in Stripe' }, { status: 409 })
+    }
     const netAmount = Number(payment.amount) - Number(payment.platform_fee)
 
     let customerRefund = 0
@@ -92,55 +96,83 @@ export async function POST(request: NextRequest, context: RouteContext) {
       craftworkerPayout = (netAmount * (100 - splitPct)) / 100
     }
 
+    const refundCents = Math.round(customerRefund * 100)
+    const payoutCents = Math.round(craftworkerPayout * 100)
+    const account = craftworkerProfile?.stripe_account_id
+    const stop = (error: string) => NextResponse.json({ error }, { status: 409 })
+
+    // Nothing is marked as settled that Stripe cannot confirm, so check before moving money
+    if (!payment.stripe_payment_intent_id) return stop('Payment has no Stripe reference')
+    if (payoutCents > 0 && !account) return stop('Craftworker has no Stripe account')
+
     // Execute Stripe transactions
     try {
-      // Refund to customer if applicable
-      if (customerRefund > 0 && payment.stripe_payment_intent_id) {
-        await stripe.refunds.create({
-          payment_intent: payment.stripe_payment_intent_id,
-          amount: Math.round(customerRefund * 100), // Convert to cents
-        })
+      const intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id, { expand: ['latest_charge'] })
+      const charge = intent.latest_charge as Stripe.Charge | null
+      if (intent.status !== 'succeeded' || intent.currency !== 'eur') return stop(`Stripe payment is ${intent.status} (${intent.currency})`)
+      if (charge?.transfer) return stop('The craftworker was already paid with the charge, check it in Stripe')
+      if (refundCents + payoutCents > intent.amount_received) return stop('The amounts exceed the Stripe payment')
+
+      // What an earlier attempt already did
+      const group = `legacy-payment:${payment.id}`
+      const [{ data: refunds, has_more: moreRefunds }, { data: transfers, has_more: moreTransfers }] = await Promise.all([
+        stripe.refunds.list({ payment_intent: intent.id, limit: 100 }),
+        stripe.transfers.list({ transfer_group: group, limit: 100 }),
+      ])
+      const doneRefunds = refunds.filter((r) => r.status !== 'failed' && r.status !== 'canceled')
+      let refund: Stripe.Refund | undefined = doneRefunds[0]
+      let transfer: Stripe.Transfer | undefined = transfers[0]
+      if (moreRefunds || moreTransfers || doneRefunds.length > 1 || transfers.length > 1 ||
+        (refund && refund.amount !== refundCents) ||
+        (transfer && (transfer.amount !== payoutCents || transfer.amount_reversed > 0 || transfer.currency !== 'eur' || transfer.destination !== account))) {
+        return stop('Stripe already has another refund or transfer for this payment, check it by hand')
       }
 
-      // Transfer to craftworker if applicable
-      if (craftworkerPayout > 0 && craftworkerProfile?.stripe_account_id) {
-        const transfer = await stripe.transfers.create({
-          amount: Math.round(craftworkerPayout * 100),
+      if (refundCents > 0 && !refund) {
+        refund = await stripe.refunds.create({
+          payment_intent: intent.id,
+          amount: refundCents,
+        }, { idempotencyKey: `dispute-refund:${payment.id}` })
+      }
+      if (refundCents > 0 && refund?.status !== 'succeeded') {
+        return stop(`Stripe has not confirmed the refund (${refund?.status}), try again later`)
+      }
+
+      if (payoutCents > 0 && !transfer) {
+        transfer = await stripe.transfers.create({
+          amount: payoutCents,
           currency: 'eur',
-          destination: craftworkerProfile.stripe_account_id,
+          destination: account!,
+          transfer_group: group,
           metadata: {
             jobId: job.id,
             resolution: 'dispute_resolved',
           }
-        })
-
-        await supabaseAdmin
-          .from('payment')
-          .update({ stripe_transfer_id: transfer.id })
-          .eq('id', payment.id)
+        }, { idempotencyKey: `dispute-transfer:${payment.id}` })
       }
 
-      // Update payment and job status
+      // Released only with a transfer; money that went only to the customer is a refund
+      const now = new Date().toISOString()
       const { error: paymentError } = await supabaseAdmin
         .from('payment')
         .update({
-          status: resolution === 'refund_to_customer' ? 'REFUNDED' : 'RELEASED',
-          released_at: new Date().toISOString(),
+          ...(transfer
+            ? { status: 'RELEASED', released_at: now, stripe_transfer_id: transfer.id }
+            : { status: 'REFUNDED' }),
+          ...(refund && { refunded_at: now }),
           dispute_reason: reason,
         })
         .eq('id', payment.id)
+      if (paymentError) throw new Error('Database update failed')
 
       const { error: jobUpdateError } = await supabaseAdmin
         .from('job')
         .update({
-          status: resolution === 'refund_to_customer' ? 'CANCELLED' : 'COMPLETED',
-          completed_at: new Date().toISOString(),
+          status: transfer ? 'COMPLETED' : 'CANCELLED',
+          completed_at: now,
         })
         .eq('id', jobId)
-
-      if (paymentError || jobUpdateError) {
-        throw new Error('Database update failed')
-      }
+      if (jobUpdateError) throw new Error('Database update failed')
 
       // Send emails to both parties
       const emailContent = `

@@ -1,64 +1,57 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import { isHeld, isReceived, paymentStage, REFUND_FAILED } from '@/lib/payments/stage'
 import { requireAdmin, toAdminAuthFailure } from '@/lib/admin-auth'
 
 export async function GET() {
   try {
     await requireAdmin()
 
-    // offers.partner_id → partners (has company_name, phone_number)
-    const { data: offersData, error: offersError } = await supabaseAdmin
-      .from('offers')
-      .select(`
-        id,
-        price,
-        payment_status,
-        created_at,
-        partner:partners!offers_partner_id_fkey(company_name, phone_number)
-      `)
-      .not('payment_status', 'is', null)
-      .order('created_at', { ascending: false })
-      .limit(100)
+    const [{ data: escrows, error: escrowError }, { data: released, error: releasedError }] = await Promise.all([
+      supabaseAdmin
+        .from('escrow_transactions')
+        .select('id, created_at, partner_id, amount_total_cents, status, stripe_capture_status, stripe_release_status, notes')
+        .order('created_at', { ascending: false })
+        .limit(100),
+      // On its own: the escrow of a new transfer can be older than the latest 100
+      supabaseAdmin
+        .from('escrow_transactions')
+        .select('id, created_at, released_at, partner_id, payout_cents, stripe_transfer_id')
+        .eq('status', 'released')
+        .order('released_at', { ascending: false, nullsFirst: false })
+        .limit(100),
+    ])
 
-    if (offersError) throw offersError
+    if (escrowError) throw escrowError
+    if (releasedError) throw releasedError
 
-    // payouts.craftsman_id → auth.users (same UUID as profiles.id)
-    const { data: payoutsRaw, error: payoutsError } = await supabaseAdmin
-      .from('payouts')
-      .select('id, amount, stripe_transfer_id, created_at, craftsman_id')
-      .order('created_at', { ascending: false })
-      .limit(100)
+    const partnerIds = [...new Set([...(escrows ?? []), ...(released ?? [])].map((e) => e.partner_id).filter((id): id is string => !!id))]
+    const { data: partners, error: partnersError } = partnerIds.length
+      ? await supabaseAdmin.from('obrtnik_profiles').select('id, business_name').in('id', partnerIds)
+      : { data: [], error: null }
+    if (partnersError) throw partnersError
+    const names = new Map<string, string | null>((partners ?? []).map((p) => [p.id, p.business_name] as const))
+    const nameOf = (id: string | null) => (id && names.get(id)) || 'Unknown'
 
-    if (payoutsError) throw payoutsError
-
-    // Fetch craftsman names from profiles using craftsman_id = profiles.id
-    const craftsmanIds = [...new Set((payoutsRaw || []).map((p: any) => p.craftsman_id).filter(Boolean))]
-    let craftsmanMap: Record<string, string> = {}
-    if (craftsmanIds.length > 0) {
-      const { data: craftsmanProfiles } = await supabaseAdmin
-        .from('profiles')
-        .select('id, full_name, email')
-        .in('id', craftsmanIds)
-      craftsmanMap = Object.fromEntries(
-        (craftsmanProfiles || []).map((p: any) => [p.id, p.full_name || p.email || 'Unknown'])
-      )
-    }
-
-    const transactions = (offersData || []).map((offer: any) => ({
-      id: offer.id,
-      created_at: offer.created_at,
+    const transactions = (escrows ?? []).map((e) => ({
+      id: e.id,
+      created_at: e.created_at,
       stranka_name: 'Stranka',
-      obrtnik_name: offer.partner?.company_name || 'Unknown',
-      amount: offer.price || 0,
-      payment_status: offer.payment_status,
+      obrtnik_name: nameOf(e.partner_id),
+      amount: e.amount_total_cents / 100,
+      payment_status: paymentStage(e),
+      held: isHeld(e),
+      received: isReceived(e),
+      review_note: ['review', REFUND_FAILED].includes(e.stripe_release_status ?? '') ? e.notes : null,
     }))
 
-    const payouts = (payoutsRaw || []).map((payout: any) => ({
-      id: payout.id,
-      created_at: payout.created_at,
-      craftsman_name: craftsmanMap[payout.craftsman_id] || 'Unknown',
-      amount: payout.amount || 0,
-      stripe_transfer_id: payout.stripe_transfer_id || '',
+    // Transfers to the craftsmen's Stripe accounts, not payouts to their banks
+    const payouts = (released ?? []).map((e) => ({
+      id: e.id,
+      created_at: e.released_at ?? e.created_at,
+      craftsman_name: nameOf(e.partner_id),
+      amount: e.payout_cents / 100,
+      stripe_transfer_id: e.stripe_transfer_id || '',
     }))
 
     return NextResponse.json({ ok: true, transactions, payouts })

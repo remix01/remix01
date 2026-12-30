@@ -5,8 +5,9 @@ const mockDb: { current: any } = { current: null }
 const mockStripe: any = {
   paymentIntents: { retrieve: jest.fn(), capture: jest.fn(), cancel: jest.fn(), create: jest.fn() },
   transfers: { list: jest.fn(), create: jest.fn() },
-  refunds: { create: jest.fn() },
+  refunds: { list: jest.fn(), create: jest.fn() },
   accounts: { retrieve: jest.fn() },
+  charges: { retrieve: jest.fn() },
 }
 const mockEmit = jest.fn()
 
@@ -29,6 +30,10 @@ const row = (over = {}) => ({
   id: 'esc-1', status: 'paid', lock_version: 0, stripe_payment_intent_id: 'pi_1', partner_id: 'partner-1',
   inquiry_id: 'req-1', amount_total_cents: 10000, commission_cents: 1000, payout_cents: 9000, commission_rate: 0.1, ...over,
 })
+const paidTransfer = {
+  id: 'tr_1', amount: 9000, amount_reversed: 0, reversed: false, currency: 'eur', destination: 'acct_1',
+  source_transaction: 'ch_1', metadata: { escrow_id: 'esc-1' },
+}
 const stripeError = (type: string) => Object.assign(new Error(type), { type })
 const setup = (escrow = {}, account: string | null = 'acct_1') => {
   mockDb.current = fakeSupabase({
@@ -45,12 +50,14 @@ beforeEach(() => {
   jest.resetAllMocks()
   jest.spyOn(console, 'error').mockImplementation(() => {})
   setup()
-  mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', status: 'requires_capture' })
-  mockStripe.paymentIntents.capture.mockResolvedValue({ id: 'pi_1', status: 'succeeded', latest_charge: 'ch_1' })
+  mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', status: 'requires_capture', transfer_group: 'offer-1' })
+  mockStripe.paymentIntents.capture.mockResolvedValue({ id: 'pi_1', status: 'succeeded', latest_charge: 'ch_1', transfer_group: 'offer-1' })
   mockStripe.accounts.retrieve.mockResolvedValue({ id: 'acct_1', payouts_enabled: true })
   mockStripe.transfers.list.mockResolvedValue({ data: [] })
   mockStripe.transfers.create.mockResolvedValue({ id: 'tr_1' })
-  mockStripe.refunds.create.mockResolvedValue({ id: 're_1', status: 'succeeded' })
+  mockStripe.refunds.list.mockResolvedValue({ data: [] })
+  mockStripe.refunds.create.mockResolvedValue({ id: 're_1', status: 'succeeded', amount: 10000 })
+  mockStripe.paymentIntents.cancel.mockResolvedValue({ id: 'pi_1', status: 'canceled' })
   const { sendNotification } = require('@/lib/notifications')
   sendNotification.mockResolvedValue(undefined)
 })
@@ -89,8 +96,8 @@ describe('release', () => {
     await expect(releaseEscrow('esc-1', 'paid', ctx)).rejects.toThrow()
     expect(escrow().status).toBe('releasing')
 
-    mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', status: 'succeeded', latest_charge: 'ch_1' })
-    mockStripe.transfers.list.mockResolvedValue({ data: [{ id: 'tr_lost', reversed: false }] })
+    mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', status: 'succeeded', latest_charge: 'ch_1', transfer_group: 'offer-1' })
+    mockStripe.transfers.list.mockResolvedValue({ data: [{ ...paidTransfer, id: 'tr_lost' }] })
     await expect(resumeSettlement('esc-1')).resolves.toMatchObject({ status: 'released' })
     expect(mockStripe.transfers.create).toHaveBeenCalledTimes(1)
     expect(escrow()).toMatchObject({ status: 'released', stripe_transfer_id: 'tr_lost' })
@@ -119,20 +126,21 @@ describe('refund', () => {
   })
 
   it('refunds a captured payment', async () => {
-    mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', status: 'succeeded' })
+    mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', status: 'succeeded', amount_received: 10000 })
     await refundEscrow('esc-1', 'paid', ctx)
     expect(escrow()).toMatchObject({ status: 'refunded', stripe_refund_id: 're_1' })
   })
 
   it('does not mark a failed refund as refunded', async () => {
-    mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', status: 'succeeded' })
+    mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', status: 'succeeded', amount_received: 10000 })
     mockStripe.refunds.create.mockResolvedValue({ id: 're_1', status: 'failed' })
     await expect(refundEscrow('esc-1', 'paid', ctx)).rejects.toMatchObject({ status: 402 })
     expect(escrow().status).toBe('paid')
   })
 
   it('refuses when the craftsman was already paid', async () => {
-    mockStripe.transfers.list.mockResolvedValue({ data: [{ id: 'tr_1', reversed: false }] })
+    mockStripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_1', status: 'succeeded', latest_charge: 'ch_1', transfer_group: 'offer-1' })
+    mockStripe.transfers.list.mockResolvedValue({ data: [paidTransfer] })
     await expect(refundEscrow('esc-1', 'paid', ctx)).rejects.toMatchObject({ status: 409 })
     expect(mockStripe.refunds.create).not.toHaveBeenCalled()
   })

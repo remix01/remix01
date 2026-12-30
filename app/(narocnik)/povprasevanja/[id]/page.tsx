@@ -2,6 +2,8 @@ import { notFound, redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { getOwnLocationNotes, getPovprasevanje } from '@/lib/dal/povprasevanja'
 import { getPonudbeForPovprasevanje } from '@/lib/dal/ponudbe'
+import { findEscrow } from '@/lib/services/escrowAccess'
+import { paymentStage } from '@/lib/payments/stage'
 import { PovprasevanjeDetailClient } from './client'
 
 interface Props {
@@ -30,6 +32,15 @@ export default async function PovprasevanjeDetailPage({ params }: Props) {
     getPonudbeForPovprasevanje(id),
     getOwnLocationNotes(id, user.id),
   ])
+
+  // The same lookup as in the release route; null when it cannot be read
+  const accepted = ponudbe.find((p) => p.status === 'sprejeta')
+  const stage = accepted
+    ? await findEscrow({ ponudbaId: accepted.id }).then(paymentStage, (err) => {
+        console.error('[povprasevanje] payment state not read:', err)
+        return null
+      })
+    : null
 
   const createdDate = new Date(povprasevanje.created_at).toLocaleDateString('sl-SI', {
     weekday: 'long',
@@ -70,6 +81,7 @@ export default async function PovprasevanjeDetailPage({ params }: Props) {
     <PovprasevanjeDetailClient
       povprasevanje={{ ...povprasevanje, location_notes: locationNotes ?? undefined }}
       ponudbe={ponudbe}
+      paymentStage={stage}
       id={id}
       createdDate={createdDate}
       urgencyLabels={urgencyLabels}

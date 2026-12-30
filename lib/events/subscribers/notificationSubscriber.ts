@@ -171,7 +171,7 @@ export function registerNotificationSubscriber() {
 
       sendBusinessEvent({
         event: 'placilo_prejeto',
-        title: 'Plačilo izvršeno',
+        title: 'Sredstva nakazana na Stripe račun mojstra',
         details: {
           'Naloga ID': payload.taskId,
           'Znesek': `€${payload.netAmount.toFixed(2)}`,

@@ -36,6 +36,11 @@ jest.mock('@/lib/supabase-admin', () => ({
         return { insert: mockAuditInsert }
       }
 
+      // No dispute
+      if (table === 'escrow_disputes') {
+        return { select: () => ({ eq: () => ({ in: () => ({ limit: async () => ({ data: [], error: null }) }) }) }) }
+      }
+
       return {
         select: () => ({
           eq: () => ({
