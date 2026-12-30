@@ -47,7 +47,11 @@ export const stripe = {
     list: (...args: [params?: any, options?: any]) => getStripeClient().payouts.list(...args),
   },
   accounts: {
+    create: (...args: [params: any, options?: any]) => getStripeClient().accounts.create(...args),
     retrieve: (...args: [id: any, params?: any, options?: any]) => getStripeClient().accounts.retrieve(...args),
+  },
+  accountLinks: {
+    create: (...args: [params: any, options?: any]) => getStripeClient().accountLinks.create(...args),
   },
   subscriptions: {
     retrieve: (...args: [id: any, params?: any, options?: any]) => getStripeClient().subscriptions.retrieve(...args),

@@ -1,22 +1,11 @@
 import { NextResponse } from 'next/server'
 import { stripe } from '@/lib/stripe'
+import { isPayoutReady } from '@/lib/stripe/connect'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { CANONICAL_TABLES, CANONICAL_PROVIDER_RELATIONSHIP } from '@/lib/db/schema-contract'
 import { transitionOnboardingState } from '@/lib/onboarding/state-machine'
 import { assertCanAccessProviderDashboard, OnboardingGuardError } from '@/lib/onboarding/guards'
-
-function isMissingColumnError(error: { code?: string; message?: string; details?: string }, field: string): boolean {
-  const code = error.code?.toUpperCase() ?? ''
-  const haystack = `${error.message ?? ''} ${error.details ?? ''}`.toLowerCase()
-  return code === '42703' ||
-    code === 'PGRST204' ||
-    haystack.includes(`column "${field.toLowerCase()}"`) ||
-    haystack.includes(`'${field.toLowerCase()}'`) ||
-    haystack.includes('schema cache') ||
-    haystack.includes('could not find the') ||
-    haystack.includes('not found in the schema cache')
-}
 
 export async function GET() {
   try {
@@ -89,19 +78,12 @@ export async function GET() {
       providerProfile.stripe_account_id
     )
 
-    const isComplete = 
-      account.charges_enabled === true && 
-      account.details_submitted === true &&
-      account.payouts_enabled === true
+    const isComplete = isPayoutReady(account)
 
     const { error: updateError } = await supabaseAdmin
       .from(CANONICAL_TABLES.provider)
       .update({
         stripe_onboarding_complete: isComplete,
-        stripe_charges_enabled: account.charges_enabled === true,
-        stripe_payouts_enabled: account.payouts_enabled === true,
-        stripe_details_submitted: account.details_submitted === true,
-        stripe_requirements_due: account.requirements?.currently_due ?? [],
       })
       .eq(CANONICAL_PROVIDER_RELATIONSHIP.key, user.id)
     if (updateError) throw new Error(updateError.message || 'Failed to persist Stripe status')
