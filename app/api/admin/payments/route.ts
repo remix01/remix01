@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { isHeld, isReceived, paymentStage } from '@/lib/payments/stage'
+import { isHeld, isReceived, paymentStage, REFUND_FAILED } from '@/lib/payments/stage'
 import { requireAdmin, toAdminAuthFailure } from '@/lib/admin-auth'
 
 export async function GET() {
@@ -42,7 +42,7 @@ export async function GET() {
       payment_status: paymentStage(e),
       held: isHeld(e),
       received: isReceived(e),
-      review_note: e.stripe_release_status === 'review' ? e.notes : null,
+      review_note: ['review', REFUND_FAILED].includes(e.stripe_release_status ?? '') ? e.notes : null,
     }))
 
     // Transfers to the craftsmen's Stripe accounts, not payouts to their banks

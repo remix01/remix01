@@ -1,4 +1,5 @@
 import { getEscrowByPaymentIntent, updateEscrowStatus, type EscrowStatus } from '@/lib/escrow'
+import { syncDispute } from '@/lib/services/escrowDispute'
 import { shouldSkipEventForCurrentStatus, stripeCorrelation, targetStatusForEvent, type PaymentEventKind } from '@/lib/state-machine/paymentStatus'
 
 export type PaymentEventResult = {
@@ -29,6 +30,8 @@ export async function applyStripePaymentEvent(params: {
 
   if (shouldSkipEventForCurrentStatus(currentStatus, nextStatus)) {
     console.info('[PAYMENT_STATE] Event skipped by state machine guard', { ...logCtx, currentStatus, nextStatus })
+    // A repeated event finishes what an interrupted one left behind
+    await syncDispute(escrow.id)
     return { applied: false, reason: 'state_guard_skip', paymentId: escrow.id, currentStatus }
   }
 
@@ -41,6 +44,7 @@ export async function applyStripePaymentEvent(params: {
     extraFields,
     metadata,
   })
+  await syncDispute(escrow.id)
 
   console.info('[PAYMENT_STATE] Transition applied', { ...logCtx, currentStatus, nextStatus })
   return { applied: true, paymentId: escrow.id, currentStatus }
