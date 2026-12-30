@@ -22,6 +22,14 @@ import { createClient } from '@supabase/supabase-js'
 import { env, isProduction, requireFeatureEnv } from '@/lib/env'
 import { isAIAvailable } from '@/lib/ai/ai-guard'
 import { anomalyDetector } from '@/lib/observability/alerting'
+import {
+  AIQuotaUnavailableError,
+  claimFixedWindow,
+  isAIQuotaGuardOn,
+  nextUtcMidnight,
+  noClaim,
+  type AIClaim,
+} from '@/lib/rate-limit/ai-quota'
 
 import { selectModel, estimateCost } from '../model-router'
 import { buildRAGContext, formatRAGContextForPrompt, type RAGContext } from './rag'
@@ -78,6 +86,8 @@ export interface AgentExecutionOptions {
   /** Propagated to every Anthropic messages.create() call so the HTTP request
    *  is truly cancelled when executeAgentSafe times out — not just orphaned. */
   abortSignal?: AbortSignal
+  /** One question of the user. A second try with the same id does not count again. */
+  requestId?: string
 }
 
 export interface AgentExecutionResult {
@@ -160,6 +170,50 @@ export async function assertAgentAllowed(userId: string, rawAgentType: AIAgentTy
   }
 }
 
+/**
+ * assertAgentAllowed that also takes a place in the daily quota, in one atomic step
+ * (AI_QUOTA_GUARD_ENABLED). The limits and the day are the same. With the flag off it only asserts.
+ * @throws AgentAccessError | QuotaExceededError | AIQuotaUnavailableError
+ */
+export async function claimAgentCall(userId: string, rawAgentType: AIAgentType, requestId?: string): Promise<AIClaim> {
+  if (!isAIQuotaGuardOn()) {
+    await assertAgentAllowed(userId, rawAgentType)
+    return noClaim()
+  }
+
+  const { data: profile, error } = await supabaseAdmin
+    .from('profiles')
+    .select('subscription_tier')
+    .eq('id', userId)
+    .maybeSingle()
+  if (error) throw new AIQuotaUnavailableError('the plan could not be read')
+  const tier = profile?.subscription_tier || 'start'
+  if (!isAgentAccessible(rawAgentType, tier)) {
+    throw new AgentAccessError(`Agent "${rawAgentType}" zahteva naročnino PRO. Trenutni tier: ${tier}`)
+  }
+
+  const agentType = mapLegacyAgentType(rawAgentType)
+  const day = new Date().toISOString().slice(0, 10)
+  const { count, error: countError } = await supabaseAdmin
+    .from('ai_usage_logs')
+    .select('*', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .eq('agent_type', agentType)
+    .gte('created_at', `${day}T00:00:00.000Z`)
+  if (countError || count === null) throw new AIQuotaUnavailableError('the usage could not be read')
+
+  const limit = AGENT_DAILY_LIMITS[tier]?.[rawAgentType] ?? 0
+  const claim = await claimFixedWindow(`aiq:agent:${day}:${agentType}:${userId}`, {
+    limit,
+    known: count,
+    endsAt: nextUtcMidnight(),
+    // Two agents that answer the same question are two answers, as in ai_usage_logs.
+    requestId: requestId && `${requestId}:${rawAgentType}`,
+  })
+  if (!claim.allowed) throw new QuotaExceededError(`Dnevna kvota za "${agentType}" dosežena (${claim.used}/${limit})`)
+  return claim
+}
+
 export async function executeAgent(options: AgentExecutionOptions): Promise<AgentExecutionResult> {
   const {
     userId,
@@ -175,6 +229,7 @@ export async function executeAgent(options: AgentExecutionOptions): Promise<Agen
     maxToolIterations = 5,
     skipSemanticCache,
     abortSignal,
+    requestId,
   } = options
 
   const startTime = Date.now()
@@ -182,15 +237,23 @@ export async function executeAgent(options: AgentExecutionOptions): Promise<Agen
     throw new Error('[Orchestrator] AI unavailable (disabled, unconfigured, or circuit open)')
   }
   // 1. Check access and quota
-  await assertAgentAllowed(userId, rawAgentType)
+  const claim = await claimAgentCall(userId, rawAgentType, requestId)
   const agentType = mapLegacyAgentType(rawAgentType)
+
+  // Set when a vector was paid for: the question then keeps its place, whatever the model answers.
+  let embeddingPaid = false
+  const onSpend = () => { embeddingPaid = true }
 
   // 1b. Semantic cache — skip for image/tool-heavy calls
   const useSemanticCache = !skipSemanticCache && !imageUrl && useTools === false
   if (useSemanticCache) {
     try {
-      const cached = await getSemanticCachedResponse(userMessage, agentType, userId)
+      const cached = await getSemanticCachedResponse(userMessage, agentType, userId, onSpend)
       if (cached.hit && cached.response) {
+        // The search paid for an embedding, so the question keeps its place in the quota.
+        if (isAIQuotaGuardOn()) {
+          await logAgentUsage({ userId, agentType, inputTokens: 0, outputTokens: 0, costUsd: 0, modelId: 'semantic-cache', toolCallsCount: 0 })
+        }
         return {
           response: cached.response,
           agentType,
@@ -226,6 +289,7 @@ export async function executeAgent(options: AgentExecutionOptions): Promise<Agen
         conversationId,
         taskId,
         maxPerSource: 5,
+        onSpend,
       })
       ragPromptSection = formatRAGContextForPrompt(ragContext)
     } catch (error) {
@@ -298,7 +362,7 @@ ${additionalContext ? `\nDodaten kontekst:\n${additionalContext}` : ''}${abAssig
     // request via the SDK signal, so this race is a last-resort guard only.
     const ITER_TIMEOUT_MS = 10_000
     let iterTimerId: ReturnType<typeof setTimeout> | undefined
-    const response = await Promise.race([
+    const attempt = () => Promise.race([
       getAnthropicClient().messages.create(
         {
           model: modelSelection.modelId,
@@ -318,6 +382,8 @@ ${additionalContext ? `\nDodaten kontekst:\n${additionalContext}` : ''}${abAssig
         )
       }),
     ]).finally(() => clearTimeout(iterTimerId))
+    // After the first answer the question has a cost, whatever happens next.
+    const response = await (iterations === 1 && !embeddingPaid ? claim.spend(attempt) : attempt())
 
     totalInputTokens += response.usage.input_tokens
     totalOutputTokens += response.usage.output_tokens

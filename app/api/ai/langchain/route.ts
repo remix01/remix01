@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { z } from 'zod'
 import { runLangGraphChat } from '@/lib/ai/langgraph'
 import { getLangSmithStatus } from '@/lib/ai/langsmith'
@@ -75,6 +76,8 @@ export async function POST(request: NextRequest) {
       orchestration: 'langgraph',
     })
   } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
     const message = error instanceof Error ? error.message : 'Unknown error'
     return NextResponse.json({ error: message }, { status: 500 })
   }

@@ -96,7 +96,7 @@ export function selectModel(message: string): ModelSelection {
 
 // Token cost in USD per 1M tokens (as of 2026)
 const MODEL_COSTS: Record<string, { input: number; output: number }> = {
-  'claude-haiku-4-5-20251001': { input: 0.8, output: 4.0 },
+  'claude-haiku-4-5-20251001': { input: 1.0, output: 5.0 },
   'claude-sonnet-4-6': { input: 3.0, output: 15.0 },
   ...CLAUDE_COSTS,
 }
