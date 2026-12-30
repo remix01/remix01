@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { aiLimitResponse, isAIQuotaGuardOn, noClaim } from '@/lib/rate-limit/ai-quota'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { analyzeImage } from '@/lib/ai/orchestrator'
+import { analyzeImage, claimAgentCall } from '@/lib/ai/orchestrator'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
 import { safeLogAgentUsage } from '@/lib/agents/usage-logging'
 
@@ -28,7 +29,8 @@ export async function POST(request: NextRequest) {
     }
 
     const startTime = Date.now()
-    const result = await analyzeImage(body.imageUrl, body.analysisType || 'diagnosis')
+    const claim = isAIQuotaGuardOn() ? await claimAgentCall(secCtx.userId, 'video_diagnosis') : noClaim()
+    const result = await claim.spend(() => analyzeImage(body.imageUrl, body.analysisType || 'diagnosis'))
     const durationMs = Date.now() - startTime
 
     safeLogAgentUsage({
@@ -55,6 +57,8 @@ export async function POST(request: NextRequest) {
       },
     })
   } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
     console.error('Image analysis error:', error)
 
     return NextResponse.json(
@@ -109,10 +113,11 @@ export async function PUT(request: NextRequest) {
     } = supabaseAdmin.storage.from('task-images').getPublicUrl(fileName)
 
     const startTime = Date.now()
-    const result = await analyzeImage(
+    const claim = isAIQuotaGuardOn() ? await claimAgentCall(secCtx.userId, 'video_diagnosis') : noClaim()
+    const result = await claim.spend(() => analyzeImage(
       publicUrl,
       analysisType as 'diagnosis' | 'estimate' | 'general'
-    )
+    ))
     const durationMs = Date.now() - startTime
 
     safeLogAgentUsage({
@@ -136,6 +141,8 @@ export async function PUT(request: NextRequest) {
       recommendations: result.recommendations,
     })
   } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
     console.error('Image upload/analysis error:', error)
     return NextResponse.json(
       {

@@ -4,6 +4,7 @@ import { openai } from '@ai-sdk/openai'
 import { streamText, type LanguageModel } from 'ai'
 import { NextRequest, NextResponse } from 'next/server'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { withinDailyAILimit } from '@/lib/rate-limit/limiters'
 
 const MAX_MESSAGES = 40
@@ -27,8 +28,14 @@ export async function POST(req: NextRequest) {
   if (messages.length > MAX_MESSAGES || JSON.stringify(messages).length > MAX_INPUT_CHARS) {
     return NextResponse.json({ ok: false, error: 'Pogovor je predolg. Začnite novega.' }, { status: 413 })
   }
-  if (!(await withinDailyAILimit(security.context.userId, 'sandbox-chat'))) {
-    return NextResponse.json({ ok: false, error: 'Dnevna omejitev je dosežena. Poskusite jutri.' }, { status: 429 })
+  try {
+    if (!(await withinDailyAILimit(security.context.userId, 'sandbox-chat'))) {
+      return NextResponse.json({ ok: false, error: 'Dnevna omejitev je dosežena. Poskusite jutri.' }, { status: 429 })
+    }
+  } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
+    throw error
   }
 
   const selectedModel = (modelMap[model as keyof typeof modelMap] ?? modelMap['gpt-4o']) as unknown as LanguageModel

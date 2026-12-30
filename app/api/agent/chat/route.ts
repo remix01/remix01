@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
@@ -7,7 +8,7 @@ import { selectModel, estimateCost } from '@/lib/model-router'
 import { handleAuthError } from '@/lib/api/auth-errors'
 import { withRateLimit } from '@/lib/rate-limit/with-rate-limit'
 import { apiLimiter, checkAIRateLimit } from '@/lib/rate-limit/limiters'
-import { loadAiUsageProfile, normalizeDailyUsageWindow, incrementDailyUsage } from '@/lib/agents/route-access-policy'
+import { loadAiUsageProfile, normalizeDailyUsageWindow, claimDailyMessage, incrementDailyUsage } from '@/lib/agents/route-access-policy'
 import { logAgentUsage } from '@/lib/agents/usage-logging'
 
 function success(payload: Record<string, unknown>) {
@@ -262,13 +263,23 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
       content: m.content,
     }))
 
+    // Saved answers count too
+    const claim = await claimDailyMessage(user.id, profile, usedToday, dailyLimit)
+    if (!claim.allowed) {
+      return fail(`Dnevni limit dosežen (${dailyLimit}).`, 429, 'LIMIT_REACHED', {
+        limit_reached: true,
+        used: claim.used,
+        limit: dailyLimit,
+      })
+    }
+
     // Check Redis cache. The answer depends on the user and the conversation so far,
     // so nobody may get one that was written for somebody else.
     const cacheKey = buildCacheKey(JSON.stringify([user.id, claudeMessages, message]))
     const cached = await getCachedResponse(cacheKey)
     if (cached) {
       // Increment usage counter even for cached responses
-      await incrementDailyUsage(user.id, usedToday + 1)
+      await incrementDailyUsage(user.id, claim.used)
 
       // Log cached usage (best-effort)
       logAgentUsage({
@@ -302,7 +313,7 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
         message: cached,
         cached: true,
         ...(softLimitWarning ? { warning: softLimitWarning } : {}),
-        usage: { used: usedToday + 1, limit: dailyLimit === Infinity ? null : dailyLimit },
+        usage: { used: claim.used, limit: dailyLimit === Infinity ? null : dailyLimit },
       })
     }
 
@@ -313,12 +324,12 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
     const assistantContext = await getAssistantContext(user.id)
     const systemPrompt = buildSystemPrompt(assistantContext)
 
-    const response = await client.messages.create({
+    const response = await claim.spend(() => client.messages.create({
       model: modelSelection.modelId,
       max_tokens: MAX_TOKENS,
       system: systemPrompt,
       messages: [...claudeMessages, { role: 'user', content: message }],
-    })
+    }))
 
     const assistantText = response.content
       .filter(b => b.type === 'text')
@@ -333,7 +344,7 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
     await setCachedResponse(cacheKey, assistantText)
 
     // Update profile usage counters
-    await incrementDailyUsage(user.id, usedToday + 1)
+    await incrementDailyUsage(user.id, claim.used)
 
     // Increment lifetime totals (best-effort, non-blocking)
     Promise.resolve(supabaseAdmin
@@ -391,9 +402,11 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
       cached: false,
       model: modelSelection.modelId,
       ...(softLimitWarning ? { warning: softLimitWarning } : {}),
-      usage: { used: usedToday + 1, limit: dailyLimit === Infinity ? null : dailyLimit },
+      usage: { used: claim.used, limit: dailyLimit === Infinity ? null : dailyLimit },
     })
   } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
     console.error('[agent/chat] POST error:', error)
     
     const msg = anthropicErrorMessage(error)

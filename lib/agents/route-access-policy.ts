@@ -1,5 +1,12 @@
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { getAgentDailyLimit, isAgentAccessible, type AIAgentType } from '@/lib/agents/ai-router'
+import {
+  AIQuotaUnavailableError,
+  claimFixedWindow,
+  isAIQuotaGuardOn,
+  noClaim,
+  type AIClaim,
+} from '@/lib/rate-limit/ai-quota'
 import { isFlagEnabled, type FlagKey } from '@/lib/feature-flags'
 
 const DAILY_RESET_WINDOW_MS = 24 * 60 * 60 * 1000
@@ -11,12 +18,14 @@ export type AiUsageProfile = {
 }
 
 export async function loadAiUsageProfile(userId: string): Promise<AiUsageProfile | null> {
-  const { data } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from('profiles')
     .select('subscription_tier, ai_messages_used_today, ai_messages_reset_at')
     .eq('id', userId)
     .maybeSingle()
 
+  // Without the profile the user would count as START with nothing used.
+  if (error && isAIQuotaGuardOn()) throw new AIQuotaUnavailableError('the profile could not be read')
   return data
 }
 
@@ -34,6 +43,28 @@ export async function normalizeDailyUsageWindow(userId: string, profile: AiUsage
     .eq('id', userId)
 
   return 0
+}
+
+/**
+ * Takes one message from the daily window of the profile, in one atomic step
+ * (AI_QUOTA_GUARD_ENABLED). Call it right before the AI call. With the flag off it only
+ * says what incrementDailyUsage will store; the route has already compared the limit.
+ */
+export async function claimDailyMessage(
+  userId: string,
+  profile: AiUsageProfile | null,
+  usedToday: number,
+  dailyLimit: number
+): Promise<AIClaim> {
+  if (!isAIQuotaGuardOn()) return noClaim(usedToday + 1)
+
+  const startedAt = profile?.ai_messages_reset_at ? new Date(profile.ai_messages_reset_at).getTime() : 0
+  const running = Date.now() - startedAt <= DAILY_RESET_WINDOW_MS
+  return claimFixedWindow(`aiq:messages:${userId}`, {
+    limit: dailyLimit,
+    known: usedToday,
+    endsAt: (running ? startedAt : Date.now()) + DAILY_RESET_WINDOW_MS,
+  })
 }
 
 // Agents that require an explicit feature flag in addition to tier gating.
@@ -61,6 +92,10 @@ export function evaluateAgentTierAccess(agentType: AIAgentType, tier: string) {
 }
 
 export async function incrementDailyUsage(userId: string, nextUsed: number): Promise<void> {
+  // The trigger trg_ai_usage_increment already adds one for every row in ai_usage_logs, and every
+  // caller writes one. Adding it here as well counts a message twice.
+  if (isAIQuotaGuardOn()) return
+
   await supabaseAdmin
     .from('profiles')
     .update({ ai_messages_used_today: nextUsed })

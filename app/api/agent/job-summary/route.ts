@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { estimateCost } from '@/lib/model-router'
 import { getAgentDefinition } from '@/lib/agents/ai-definitions'
 import type { AIAgentType } from '@/lib/agents/ai-router'
-import { loadAiUsageProfile, normalizeDailyUsageWindow, evaluateAgentTierAccess, incrementDailyUsage } from '@/lib/agents/route-access-policy'
+import { loadAiUsageProfile, normalizeDailyUsageWindow, evaluateAgentTierAccess, claimDailyMessage, incrementDailyUsage } from '@/lib/agents/route-access-policy'
 import { getRequestAccess } from '@/lib/ai/request-access'
 import { logAgentUsage, recordAgentCost } from '@/lib/agents/usage-logging'
 import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
@@ -70,12 +71,16 @@ export async function POST(req: NextRequest) {
     const systemPrompt = agentDef.system_prompt + `\n\n---\nKONTEKST:\n${JSON.stringify(context, null, 2)}${structuredInstruction}`
 
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
-    const response = await client.messages.create({
+    const claim = await claimDailyMessage(user.id, profile, effectiveUsed, dailyLimit)
+    if (!claim.allowed) {
+      return NextResponse.json({ error: `Dnevni limit dosežen (${dailyLimit}).`, limit_reached: true }, { status: 429 })
+    }
+    const response = await claim.spend(() => client.messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 700,
       system: systemPrompt,
       messages: [{ role: 'user', content: 'Generiraj zaključno poročilo za to delo.' }],
-    })
+    }))
 
     const rawText = response.content.filter(b => b.type === 'text').map(b => (b as any).text).join('')
     const inputTokens = response.usage.input_tokens
@@ -98,7 +103,7 @@ export async function POST(req: NextRequest) {
       })
       .select('id').single()
 
-    await incrementDailyUsage(user.id, effectiveUsed + 1)
+    await incrementDailyUsage(user.id, claim.used)
     await recordAgentCost(user.id, 'job_summary', inputTokens, outputTokens, costUsd)
     await logAgentUsage({
       userId: user.id,
@@ -115,9 +120,11 @@ export async function POST(req: NextRequest) {
       report_text: reportText,
       report_id: report?.id,
       structured: validated.success ? validated.data : null,
-      usage: { used: effectiveUsed + 1, limit: dailyLimit },
+      usage: { used: claim.used, limit: dailyLimit },
     })
   } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
     console.error('[agent/job-summary] POST:', error)
     return NextResponse.json({ error: 'Napaka pri generiranju poročila.' }, { status: 500 })
   }

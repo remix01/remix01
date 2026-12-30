@@ -9,6 +9,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { z } from 'zod'
 import { CLAUDE_COSTS, claudeParams } from '@/lib/ai/models'
+import { isAIQuotaGuardOn, isUnbilled } from '@/lib/rate-limit/ai-quota'
 import { zodToOpenApiSchema } from '@/lib/openapi/zodToOpenApi'
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -302,7 +303,10 @@ export async function generateStructured<T>(client: Anthropic, request: Structur
     } catch (error) {
       // An error response is not billed. After a timeout or a dropped connection
       // the call may still have run, so its full cost is counted.
-      const answered = error instanceof Anthropic.APIError && error.status !== undefined
+      // A server error proves nothing either, so the guard counts it as well.
+      const answered = isAIQuotaGuardOn()
+        ? isUnbilled(error)
+        : error instanceof Anthropic.APIError && error.status !== undefined
       if (!answered) result.costUsd += maxAttemptCost(request)
       console.error('[structured-output] Model call failed:', error instanceof Error ? error.message : error)
       break

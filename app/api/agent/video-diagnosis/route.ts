@@ -1,5 +1,7 @@
 import { CLAUDE_SONNET, claudeParams } from '@/lib/ai/models'
 import { NextRequest, NextResponse } from 'next/server'
+import { claimAgentCall } from '@/lib/ai/orchestrator'
+import { aiLimitResponse, isAIQuotaGuardOn, noClaim } from '@/lib/rate-limit/ai-quota'
 import Anthropic from '@anthropic-ai/sdk'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
 import { validateAgentOutput, VideoDiagnosisSchema, buildStructuredOutputInstruction } from '@/lib/ai/structured-output'
@@ -74,7 +76,8 @@ Bodi konservativen — ne diagnoziraj brez zadostnih informacij.${structuredInst
       ? `Dodatni kontekst od naročnika: ${additionalContext}\n\nAnaliziraj priloženo sliko.`
       : 'Analiziraj priloženo sliko problema.'
 
-    const response = await getAnthropicClient().messages.create({
+    const claim = isAIQuotaGuardOn() ? await claimAgentCall(security.context.userId, 'video_diagnosis') : noClaim()
+    const response = await claim.spend(() => getAnthropicClient().messages.create({
       ...claudeParams(CLAUDE_SONNET, 800),
       system: systemPrompt,
       messages: [
@@ -112,7 +115,7 @@ Vrni JSON z naslednjo strukturo:
           ],
         },
       ],
-    })
+    }))
 
     const text = response.content
       .filter(b => b.type === 'text')
@@ -139,6 +142,8 @@ Vrni JSON z naslednjo strukturo:
 
     return success({ diagnosis })
   } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
     console.error('[agent/video-diagnosis] error:', error)
     if (error instanceof Anthropic.APIError) {
       return fail(`AI napaka: ${error.message}`, error.status, 'AI_API_ERROR')

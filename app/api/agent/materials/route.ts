@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
@@ -6,7 +7,7 @@ import { estimateCost } from '@/lib/model-router'
 import { getAgentDefinition } from '@/lib/agents/ai-definitions'
 import { buildRAGContext, formatRAGContextForPrompt } from '@/lib/ai/rag'
 import type { AIAgentType } from '@/lib/agents/ai-router'
-import { loadAiUsageProfile, normalizeDailyUsageWindow, evaluateAgentTierAccess, incrementDailyUsage } from '@/lib/agents/route-access-policy'
+import { loadAiUsageProfile, normalizeDailyUsageWindow, evaluateAgentTierAccess, claimDailyMessage, incrementDailyUsage } from '@/lib/agents/route-access-policy'
 import { logAgentUsage, recordAgentCost } from '@/lib/agents/usage-logging'
 import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
 import { validateAgentOutput, MaterialsListSchema, buildStructuredOutputInstruction } from '@/lib/ai/structured-output'
@@ -60,12 +61,16 @@ export async function POST(req: NextRequest) {
 
     const structuredInstruction = buildStructuredOutputInstruction('materials_agent')
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
-    const response = await client.messages.create({
+    const claim = await claimDailyMessage(user.id, profile, effectiveUsed, dailyLimit)
+    if (!claim.allowed) {
+      return NextResponse.json({ error: `Dnevni limit dosežen (${dailyLimit}).`, limit_reached: true }, { status: 429 })
+    }
+    const response = await claim.spend(() => client.messages.create({
       model: 'claude-sonnet-4-6',
       max_tokens: 800,
       system: agentDef.system_prompt + ragSection + structuredInstruction,
       messages: [{ role: 'user', content: `Opis dela: "${work_description}"` }],
-    })
+    }))
 
     const rawText = response.content.filter(b => b.type === 'text').map(b => (b as any).text).join('')
     const inputTokens = response.usage.input_tokens
@@ -93,7 +98,7 @@ export async function POST(req: NextRequest) {
       })
       .select('id').single()
 
-    await incrementDailyUsage(user.id, effectiveUsed + 1)
+    await incrementDailyUsage(user.id, claim.used)
     await recordAgentCost(user.id, 'materials_agent', inputTokens, outputTokens, costUsd)
     await logAgentUsage({
       userId: user.id,
@@ -114,9 +119,11 @@ export async function POST(req: NextRequest) {
       suppliers: parsed.dobavitelji ?? [],
       predracun_text: parsed.predracun_tekst,
       list_id: matList?.id,
-      usage: { used: effectiveUsed + 1, limit: dailyLimit },
+      usage: { used: claim.used, limit: dailyLimit },
     })
   } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
     console.error('[agent/materials] POST:', error)
     return NextResponse.json({ error: 'Napaka pri generiranju seznama materiala.' }, { status: 500 })
   }

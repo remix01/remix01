@@ -1,5 +1,7 @@
+import { createHmac } from 'crypto'
 import { getRedis } from '@/lib/cache/redis-client'
 import { NextRequest } from 'next/server'
+import { claimSlidingWindow, type AIClaim } from './ai-quota'
 
 /**
  * Sliding window rate limiter backed by Upstash Redis.
@@ -100,6 +102,13 @@ export class RateLimiter {
   }
 
   /**
+   * Counts the request in one atomic step. Throws AIQuotaUnavailableError without Redis.
+   */
+  claim(identifier: string, requestId?: string): Promise<AIClaim> {
+    return claimSlidingWindow(`rl:${this.name}:${identifier}`, { limit: this.maxRequests, windowMs: this.windowMs, requestId })
+  }
+
+  /**
    * Get current stats (uses in-memory fallback data only).
    */
   getStats() {
@@ -111,8 +120,12 @@ export class RateLimiter {
   }
 }
 
+// A plain hash of an IP address can be reversed by trying them all, so it is keyed.
+export const hashIp = (value: string) =>
+  createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY || 'development').update(value).digest('hex')
+
 /**
- * Extract identifier from request (user ID or IP address)
+ * Extract identifier from request (user ID or hashed IP address)
  */
 export function getIdentifier(request: NextRequest, userId?: string): string {
   if (userId) {
@@ -123,11 +136,11 @@ export function getIdentifier(request: NextRequest, userId?: string): string {
   const realIp = request.headers.get('x-real-ip')
 
   if (forwarded) {
-    return `ip:${forwarded.split(',')[0].trim()}`
+    return `ip:${hashIp(forwarded.split(',')[0].trim())}`
   }
 
   if (realIp) {
-    return `ip:${realIp}`
+    return `ip:${hashIp(realIp)}`
   }
 
   return 'ip:anonymous'

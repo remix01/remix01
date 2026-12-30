@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { executeAgent, AgentAccessError } from '@/lib/ai/orchestrator'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
 
@@ -44,6 +45,8 @@ Zgodovina pogovora: ${body?.history || ''}`
     if (error instanceof AgentAccessError) {
       return NextResponse.json({ success: false, error: 'Za to funkcijo potrebujete PRO naročnino.' }, { status: 403 })
     }
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
     console.error('[generate-replies] error:', error)
     return NextResponse.json({ success: false, error: 'Napaka pri generiranju odgovorov' }, { status: 500 })
   }

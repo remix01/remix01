@@ -302,7 +302,7 @@ describe('Generic /api/agent/[agentType] compatibility contract', () => {
   it('POST keeps message field and adds canonical ok/data', () => {
     expect(routeSrc.genericAgent).toMatch(/return success\(\{\s*message: cached,/)
     expect(routeSrc.genericAgent).toMatch(/return success\(\{\s*message: assistantText,/)
-    expect(routeSrc.genericAgent).toMatch(/usage:\s*\{ used: usedToday \+ 1, limit:/)
+    expect(routeSrc.genericAgent).toMatch(/usage:\s*\{ used: claim\.used, limit:/)
   })
 
   it('DELETE keeps success field and adds canonical ok/data', () => {
