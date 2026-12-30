@@ -30,6 +30,7 @@ jest.mock('@/lib/cache/redis-client', () => ({
       entry.ids.add(id)
       return [1, ++entry.n, 1000]
     },
+    del: async (key: string) => { if (!mockRedisUp) throw new Error('redis is down'); return Number(mockKeys.delete(key)) },
   }),
 }))
 jest.mock('@/lib/supabase-admin', () => ({
@@ -46,7 +47,8 @@ jest.mock('@/lib/supabase-admin', () => ({
 }))
 // The orchestrator makes its own client
 jest.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: (t: string) => jest.requireMock('@/lib/supabase-admin').supabaseAdmin.from(t) }) }))
-jest.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: mockUser }, error: null }) } }) }))
+jest.mock('@/lib/admin-auth', () => ({ ...jest.requireActual('@/lib/admin-auth'), requireAdmin: async () => ({ userId: 'admin', role: 'super_admin' }) }))
+jest.mock('@/lib/supabase/server', () => ({ createAdminClient: () => jest.requireMock('@/lib/supabase-admin').supabaseAdmin, createClient: async () => ({ auth: { getUser: async () => ({ data: { user: mockUser }, error: null }) } }) }))
 jest.mock('@anthropic-ai/sdk', () => {
   const real = jest.requireActual('@anthropic-ai/sdk')
   return { __esModule: true, default: class { static APIError = real.default.APIError; messages = { create: mockCreate } } }
@@ -72,6 +74,7 @@ import { POST as taskDescription } from '@/app/api/agent/task-description/route'
 import { POST as materials } from '@/app/api/agent/materials/route'
 import { POST as offerComparison } from '@/app/api/agent/offer-comparison/route'
 import { POST as quote } from '@/app/api/agent/quote-generator/route'
+import { POST as resetUsage } from '@/app/api/admin/monetization/reset-ai-usage/route'
 import { POST as aiChat } from '@/app/api/ai/chat/route'
 import { POST as analyzeImage } from '@/app/api/ai/analyze-image/route'
 import { POST as photoDiagnosis } from '@/app/api/agent/video-diagnosis/route'
@@ -147,6 +150,16 @@ it('a similar saved answer keeps its place, because finding it paid for an embed
   mockKeys.clear() // Redis loses its data; the row in the database still counts it
   expect((await ask()).status).toBe(429)
   expect(mockCreate).not.toHaveBeenCalled()
+})
+
+it('an admin reset gives the user the whole quota back, or says that it failed', async () => {
+  expect(await statuses([chat(), chat()])).toEqual([200, 429])
+  const reset = () => post(resetUsage, { userId: 'ana' })
+  mockRedisUp = false
+  expect((await (await reset()).json()).ok).toBe(false)
+  mockRedisUp = true
+  expect((await reset()).status).toBe(200)
+  expect((await chat()).status).toBe(200)
 })
 
 it.each([
