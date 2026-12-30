@@ -1,3 +1,4 @@
+import { OPENAI_MODEL, openaiParams } from '@/lib/ai/models'
 import { env, hasOpenAI, hasLangSmith } from '@/lib/env'
 
 interface LangChainChatOptions {
@@ -39,12 +40,9 @@ export async function createLangChainChatModel(options: LangChainChatOptions = {
   const dynamicImport = new Function('m', 'return import(m)') as (moduleName: string) => Promise<any>
   const { ChatOpenAI } = await dynamicImport('@langchain/openai')
 
-  return new ChatOpenAI({
-    apiKey: env.OPENAI_API_KEY,
-    model: options.model || 'gpt-4o-mini',
-    temperature: options.temperature ?? 0.2,
-    maxTokens: options.maxTokens ?? 1200,
-  })
+  // modelKwargs go into the request as they are. The `maxTokens` option would become `max_tokens`, which new models reject.
+  const { model, ...modelKwargs } = openaiParams(options.model || OPENAI_MODEL, options.maxTokens ?? 1200, options.temperature ?? 0.2)
+  return new ChatOpenAI({ apiKey: env.OPENAI_API_KEY, model, modelKwargs })
 }
 
 export async function createLangChainChatModelSafe(options: LangChainChatOptions = {}) {
