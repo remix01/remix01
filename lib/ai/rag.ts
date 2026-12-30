@@ -139,6 +139,7 @@ export async function generateEmbedding(text: string, onSpend?: () => void): Pro
           const data = await response.json()
           return normalizeEmbeddingDimensions(data.data[0].embedding as number[])
         }
+        if (response.status >= 500) onSpend?.() // proves nothing about the cost
         let errorPayload: unknown = null
         try {
           errorPayload = await response.json()
@@ -186,6 +187,7 @@ export async function generateEmbedding(text: string, onSpend?: () => void): Pro
         const data = await response.json()
         return normalizeEmbeddingDimensions(data.data[0].embedding as number[])
       }
+      if (response.status >= 500) onSpend?.()
       const errorPayload = await response.text()
       providerErrors.push(`voyage_request_failed:${response.status}`)
       console.warn('Voyage embedding failed:', errorPayload)
@@ -218,6 +220,7 @@ export async function generateEmbedding(text: string, onSpend?: () => void): Pro
         const embedding = data.embedding.values as number[]
         return normalizeEmbeddingDimensions(embedding)
       }
+      if (response.status >= 500) onSpend?.()
       const errorPayload = await response.text()
       providerErrors.push(`gemini_request_failed:${response.status}`)
       console.warn('Gemini embedding failed:', errorPayload)
