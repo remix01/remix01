@@ -54,6 +54,11 @@ describe('Stripe Connect registration', () => {
     expect(mockApi.accounts.create.mock.calls[0][0].email).toBe('mojster@staging.invalid')
   })
 
+  it('leaves the choice between a person and a company to the craftsman', async () => {
+    await createAccount()
+    expect(mockApi.accounts.create.mock.calls[0][0]).not.toHaveProperty('business_type')
+  })
+
   it('does not replace an account that was saved meanwhile', async () => {
     mockApi.accounts.create.mockImplementation(async () => ((profile.stripe_account_id = 'acct_first'), { id: 'acct_second' }))
     expect(await (await createAccount()).json()).toEqual({ accountId: 'acct_first', alreadyExists: true })
