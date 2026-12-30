@@ -1,3 +1,4 @@
+import { reserveBudget, type Reservation } from '@/lib/ai/budget'
 import { createHash, randomUUID } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -27,6 +28,7 @@ import {
   buildConciergePrompt,
   buildOutputSchema,
   composeAnswer,
+  BUDGET_REPLY,
   DAILY_LIMIT_REPLY,
   FALLBACK_REPLY,
   fixedAnswer,
@@ -44,7 +46,7 @@ import { logExplorationEvent } from '@/lib/concierge/trace'
 import { logMatches } from '@/lib/concierge/worker'
 import { getActiveCategoriesPublic } from '@/lib/dal/categories'
 import { Logger } from '@/lib/logger/logger'
-import { AIQuotaUnavailableError, isAIQuotaGuardOn, type AIClaim } from '@/lib/rate-limit/ai-quota'
+import { AIQuotaExhaustedError, AIQuotaUnavailableError, isAIQuotaGuardOn, type AIClaim } from '@/lib/rate-limit/ai-quota'
 import {
   checkAIRateLimit,
   reserveGuestBudget,
@@ -280,6 +282,17 @@ export async function POST(req: NextRequest) {
       if (budget === 'exhausted') return limited(DAILY_LIMIT_REPLY, 'guest_budget', secondsToUtcMidnight())
       if (budget === 'unavailable') return isAIQuotaGuardOn() ? unavailable() : fallback()
     }
+    let userBudget: Reservation | null = null
+    if (user) {
+      try {
+        userBudget = await reserveBudget({ userId: user.id }, { model, maxCostUsd })
+      } catch (error) {
+        await claim?.release()
+        if (error instanceof AIQuotaExhaustedError) return limited(BUDGET_REPLY[error.period], `user_budget_${error.period}`, Math.ceil((error.resetAt - Date.now()) / 1000))
+        if (error instanceof AIQuotaUnavailableError) return unavailable()
+        throw error
+      }
+    }
 
     let costUsd = maxCostUsd
     let answer: ModelAnswer | null = null
@@ -308,6 +321,8 @@ export async function POST(req: NextRequest) {
       usage.tokens_out += spent.outputTokens
       usage.cost_usd += spent.costUsd
     }
+    // An unclear outcome of Claude is in here at its highest cost.
+    await userBudget?.settle(usage.cost_usd)
     // Every provider refused the question before running it, so it does not count.
     if (!answer && usage.cost_usd === 0 && (!claudeReady || costUsd === 0)) await claim?.release()
     // One row per question, whoever answered: the daily quota counts rows.

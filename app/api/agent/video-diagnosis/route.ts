@@ -1,3 +1,4 @@
+import { paidBy } from '@/lib/ai/budget'
 import { CLAUDE_SONNET, claudeParams } from '@/lib/ai/models'
 import { NextRequest, NextResponse } from 'next/server'
 import { claimAgentCall } from '@/lib/ai/orchestrator'
@@ -80,7 +81,7 @@ Bodi konservativen — ne diagnoziraj brez zadostnih informacij.${structuredInst
       : 'Analiziraj priloženo sliko problema.'
 
     const claim = isAIQuotaGuardOn() ? await claimAgentCall(security.context.userId, 'video_diagnosis') : noClaim()
-    const response = await claim.spend(() => getAnthropicClient().messages.create({
+    const response = await claim.spend(() => paidBy({ userId: security.context.userId }, getAnthropicClient()).messages.create({
       ...claudeParams(CLAUDE_SONNET, 800),
       system: systemPrompt,
       messages: [

@@ -33,7 +33,7 @@ export async function GET(_: Request, context: RouteContext) {
     const prompt = `Analiziraj spor in odgovori v slovenščini.\n\nProjekt: ${(job as any).title}\nStatus: ${(job as any).status}\nPlačilo: €${Number(payment?.amount || 0).toFixed(2)}\nProvizija: €${Number(payment?.platform_fee || 0).toFixed(2)}\nRazlog spora: ${payment?.dispute_reason || 'ni naveden'}\n\nPogovor:\n${transcript}\n\nVrni točno v formatu:\nPOVZETEK:\n...\n\nPREVERBA PRAVIL:\n...\n\nPREDLOG REŠITVE:\n...`
 
     const claim = await claimEndpointCall(userId, 'admin-dispute-analysis')
-    const ai = await claim.spend(() => chat([{ role: 'user', content: prompt }], { temperature: 0.2, maxTokens: 700 }))
+    const ai = await claim.spend(() => chat([{ role: 'user', content: prompt }], { temperature: 0.2, maxTokens: 700, payer: { job: 'admin-dispute-analysis', adminId: userId } }))
 
     return NextResponse.json({ analysis: ai.content })
   } catch (error: any) {

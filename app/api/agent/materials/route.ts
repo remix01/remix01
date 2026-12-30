@@ -1,3 +1,4 @@
+import { paidBy } from '@/lib/ai/budget'
 import { NextRequest, NextResponse } from 'next/server'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import Anthropic from '@anthropic-ai/sdk'
@@ -69,7 +70,7 @@ export async function POST(req: NextRequest) {
 
     const structuredInstruction = buildStructuredOutputInstruction('materials_agent')
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
-    const ask = () => client.messages.create({
+    const ask = () => paidBy({ userId: user.id }, client).messages.create({
       model: 'claude-sonnet-4-6',
       max_tokens: 800,
       system: agentDef.system_prompt + ragSection + structuredInstruction,

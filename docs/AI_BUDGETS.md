@@ -1,0 +1,55 @@
+# Finančni limiti AI
+
+Zneski so v `lib/ai/budget.ts`, utemeljitev v `docs/AI_COST_POLICY_PROPOSAL.md`. Limiti dopolnjujejo dnevne kvote (`docs/AI_QUOTAS.md`): velja, kar je doseženo prej.
+
+## Načini (`AI_BUDGET_MODE`)
+
+| Način | Zapis | Nad limitom | Baza ne odgovori |
+|---|---|---|---|
+| `off` (privzeto) | ne | – | – |
+| `measure` | da | klic steče, vrstica dobi oznako `over_limit` | klic steče, napaka gre v dnevnik |
+| `enforce` | da | **429**, klica ni | **503**, klica ni |
+
+Neznana vrednost pomeni `off`. Način ni odvisen od `AI_QUOTA_GUARD_ENABLED`.
+
+## Kako deluje
+
+1. Pred klicem se rezervira najvišji možni strošek: vhod v bajtih, `max_tokens` in vsi samodejni ponovni poskusi knjižnice.
+2. `reserve_ai_budget` v eni transakciji zaklene vse vrstice klica (uporabnik in vsi uporabniki, dan in mesec; ali sistem in opravilo). Vzporedni klici zato limita ne morejo preseči.
+3. Po odgovoru `settle_ai_budget` rezervacijo zamenja z dejanskim stroškom. Ponovljena poravnava nima učinka.
+4. Če ponudnik klica zagotovo ni zaračunal, je strošek 0. Ob nejasnem izidu ostane rezervacija.
+
+Paket prebere baza iz `profiles`, ne iz zahtevka. Dan in mesec sta po UTC. Gosti ostanejo samo v `ai_guest_budget`.
+
+## Kaj ni zajeto
+
+- Vektorji za iskanje ob vprašanju prijavljenega (RAG, semantični predpomnilnik): približno 0,000002 USD na vprašanje.
+- `lib/agents/code-change`, `lib/agents/orchestrator-agent`, `lib/ai/super-agent.ts` in `lib/ai/patterns/dynamic-spawn.ts`: ne kliče jih nobena pot. Test `budget.test.ts` ustavi vsak nov klic brez plačnika.
+- Opozorila pri 50 % porabe še ni. Pred vklopom `enforce` je treba določiti, kam naj pride.
+- `langchain` ne vrne števila žetonov, zato se zapiše ocena navzgor.
+
+## Postopek
+
+1. **Staging, merjenje:** uvedite migracijo, nastavite `AI_BUDGET_MODE=measure` samo v okolju `staging`.
+2. **Produkcija, merjenje:** šele po odobritvi lastnika, vsaj 14 dni.
+3. **`enforce`:** šele, ko so številke pregledane in lastnik to posebej potrdi.
+
+Umik v vsakem koraku: `AI_BUDGET_MODE=off` in nova objava. Tabeli lahko ostaneta.
+
+## Pregled merjenja
+
+```sql
+-- Poraba in koliko klicev bi bilo zavrnjenih
+select scope, period, starts_on, calls, over_limit, cost_usd, reserved_usd
+from ai_budget_periods order by starts_on desc, cost_usd desc;
+
+-- Kateri limit bi ustavil koliko klicev
+select over_limit, count(*) from ai_budget_calls where over_limit is not null group by 1;
+
+-- Koliko višja od stroška je rezervacija
+select model, count(*), avg(reserved_usd), avg(cost_usd) from ai_budget_calls where cost_usd is not null group by 1;
+```
+
+## Preverjanje
+
+`scripts/verify-ai-budget.ts` dokaže limite na lokalni bazi s 100 hkratnimi rezervacijami iz petih procesov. Klicev AI ne izvaja.

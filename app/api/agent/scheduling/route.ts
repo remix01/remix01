@@ -1,3 +1,4 @@
+import { paidBy } from '@/lib/ai/budget'
 import { NextRequest, NextResponse } from 'next/server'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { createClient } from '@/lib/supabase/server'
@@ -132,7 +133,7 @@ Predlagaj 3 konkretne termine v naslednjih 14 dneh. Vrni JSON:
 }`
 
     const claim = await claimEndpointCall(user.id, 'scheduling')
-    const response = await claim.spend(() => getAnthropicClient().messages.create({
+    const response = await claim.spend(() => paidBy({ userId: user.id }, getAnthropicClient()).messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 600,
       system: systemPrompt,

@@ -19,7 +19,7 @@ export async function POST() {
     const sample = (inquiries || []).map((x: any) => `- ${x.title} | ${x.description || ''}`).join('\n').slice(0, 9000)
     const prompt = `Na podlagi spodnjih poizvedb predlagaj nove kategorije za LiftGO.\nVrni:\n1) 5 predlogov kategorij (ime, slug, opis)\n2) 5 SEO blog tem.\nOdgovori v slovenščini.\n\nPodatki:\n${sample}`
     const claim = await claimEndpointCall(userId, 'admin-seo-insights')
-    const result = await claim.spend(() => chat([{ role: 'user', content: prompt }], { temperature: 0.3, maxTokens: 800 }))
+    const result = await claim.spend(() => chat([{ role: 'user', content: prompt }], { temperature: 0.3, maxTokens: 800, payer: { job: 'admin-seo-insights', adminId: userId } }))
 
     return NextResponse.json({ insights: result.content })
   } catch (error: any) {

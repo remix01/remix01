@@ -300,6 +300,7 @@ it('has no unknown file that calls a paid provider', () => {
     'lib/agents/code-change/claudePlanner.ts',
     'lib/agents/orchestrator-agent/OrchestratorAgent.ts',
     'lib/agents/orchestrator-agent/intentRouter.ts',
+    'lib/ai/budget.ts', // passes the calls of the others on
     'lib/ai/langsmith.ts',
     'lib/ai/lead-evaluator.ts',
     'lib/ai/patterns/dynamic-spawn.ts',

@@ -56,6 +56,18 @@ export const DAILY_LIMIT_REPLY: Texts = {
   it: 'Il limite giornaliero è stato raggiunto, riprova domani.',
 }
 
+/** The cost limit of the user, or of all users together */
+export const BUDGET_REPLY: Record<'day' | 'month', Texts> = {
+  day: DAILY_LIMIT_REPLY,
+  month: {
+    sl: 'Mesečni limit je dosežen. Znova bom na voljo prvega v mesecu.',
+    en: 'The monthly limit has been reached. I will be back on the first of the month.',
+    hr: 'Mjesečni limit je dosegnut. Ponovno sam na raspolaganju prvog u mjesecu.',
+    de: 'Das Monatslimit ist erreicht. Ab dem Ersten des nächsten Monats bin ich wieder da.',
+    it: 'Il limite mensile è stato raggiunto. Sarò di nuovo disponibile il primo del mese.',
+  },
+}
+
 export const TOO_FAST_REPLY: Texts = {
   sl: 'Preveč vprašanj naenkrat. Poskusite znova čez minuto.',
   en: 'Too many questions at once. Try again in a minute.',

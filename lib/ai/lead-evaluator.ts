@@ -1,3 +1,4 @@
+import { paidBy } from '@/lib/ai/budget'
 import Anthropic from '@anthropic-ai/sdk'
 
 export type LeadEvaluation = 'APPROVE' | 'REJECT' | 'SKIP'
@@ -42,7 +43,7 @@ Respond with ONLY "APPROVE" or "REJECT" and nothing else.`
   let timerId: ReturnType<typeof setTimeout> | undefined
   try {
     const response = await Promise.race([
-      client.messages.create({
+      paidBy({ job: 'lead-evaluation' }, client).messages.create({
         model: 'claude-haiku-4-5-20251001',
         max_tokens: 10,
         messages: [{ role: 'user', content: prompt }],

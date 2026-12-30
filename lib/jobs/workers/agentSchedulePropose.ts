@@ -1,3 +1,4 @@
+import { paidBy } from '@/lib/ai/budget'
 import Anthropic from '@anthropic-ai/sdk'
 import type { TextBlock } from '@anthropic-ai/sdk/resources/messages'
 import { supabaseAdmin } from '@/lib/supabase-admin'
@@ -44,7 +45,7 @@ export async function handleAgentSchedulePropose(job: Job<AgentScheduleProposePa
     }
 
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
-    const response = await client.messages.create({
+    const response = await paidBy({ job: 'queued-agent' }, client).messages.create({
       model: MODEL,
       max_tokens: 600,
       system: `Si LiftGO urnik asistent. Mojster: ${obrtnik?.business_name ?? 'Mojster'}.\nRazpoložljivost:\n${availabilityText}\nMožni datumi:\n${nextDays.slice(0, 8).join('\n')}\nVrni SAMO JSON objekt brez markdown:`,

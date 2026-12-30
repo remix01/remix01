@@ -28,6 +28,7 @@ ohlapnejše pravice od sedanjih.
 | `migrations_after_release/20261225100000_exploration_events` | pred vklopom `CONCIERGE_TRACE_ENABLED` | Tabela za sled AI Concierge. |
 | `migrations_after_release/20261225100100_povprasevanja_approval_state` | pred vklopom `CONCIERGE_APPROVAL_ENABLED` (samo demo) | Stolpec `povprasevanja.approval_state`. |
 | `migrations_after_release/20261228120000_external_providers` | pred vklopom `EXTERNAL_PROVIDERS_SYNC_ENABLED` | Tabeli `external_providers` in `external_provider_sync_runs` za izvajalce iz javnega registra. Dostop ima samo strežnik. |
+| `migrations_after_release/20261230140000_ai_budgets` | pred `AI_BUDGET_MODE=measure` ali `enforce` | Tabeli `ai_budget_periods` in `ai_budget_calls` ter funkciji `reserve_ai_budget` in `settle_ai_budget` za finančne limite AI. Dostop ima samo strežnik. |
 
 Po uvedbi vrstico iz tabele izbrišite.
 

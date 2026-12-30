@@ -87,7 +87,7 @@ Bodi konkreten in kratek.`
 
     try {
       const claim = await claimEndpointCall(userId, 'admin-briefing')
-      const ai = await claim.spend(() => chat([{ role: 'user', content: briefingPrompt }], { temperature: 0.2, maxTokens: 500 }))
+      const ai = await claim.spend(() => chat([{ role: 'user', content: briefingPrompt }], { temperature: 0.2, maxTokens: 500, payer: { job: 'admin-briefing', adminId: userId } }))
       if (redis) {
         try {
           await redis.set(CACHE_KEY, ai.content, { ex: TTL_SECONDS })

@@ -1,3 +1,4 @@
+import { maxCostUsd, withBudget } from '@/lib/ai/budget'
 import { NextRequest, NextResponse } from 'next/server'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { z } from 'zod'
@@ -49,7 +50,13 @@ export async function POST(request: NextRequest) {
     const resolvedModel = resolveModel(parsed.data.model)
 
     const startTime = Date.now()
-    const result = await runLangGraphChat({ ...parsed.data, model: resolvedModel })
+    // LangChain gives no token counts, so the cost is the most that the prompt and the answer can cost.
+    const result = await withBudget(
+      { userId: secCtx.userId },
+      { model: resolvedModel, maxCostUsd: maxCostUsd(resolvedModel, parsed.data.prompt, 1200, 7) }, // ChatOpenAI repeats a call up to 6 times
+      () => runLangGraphChat({ ...parsed.data, model: resolvedModel }),
+      ({ output }) => maxCostUsd(resolvedModel, parsed.data.prompt, Math.min(1200, Buffer.byteLength(output)))
+    )
     const responseTimeMs = Date.now() - startTime
 
     // TODO: LangChain ChatOpenAI does not expose token usage in response metadata.

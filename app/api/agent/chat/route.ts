@@ -1,3 +1,4 @@
+import { paidBy } from '@/lib/ai/budget'
 import { NextRequest, NextResponse } from 'next/server'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import Anthropic from '@anthropic-ai/sdk'
@@ -321,7 +322,7 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
     const assistantContext = await getAssistantContext(user.id)
     const systemPrompt = buildSystemPrompt(assistantContext)
 
-    const response = await claim.spend(() => client.messages.create({
+    const response = await claim.spend(() => paidBy({ userId: user.id }, client).messages.create({
       model: modelSelection.modelId,
       max_tokens: MAX_TOKENS,
       system: systemPrompt,

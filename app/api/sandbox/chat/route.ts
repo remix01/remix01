@@ -1,3 +1,4 @@
+import { costUsd, maxCostUsd, reserveBudget, type Reservation } from '@/lib/ai/budget'
 import { CLAUDE_SONNET } from '@/lib/ai/models'
 import { anthropic } from '@ai-sdk/anthropic'
 import { openai } from '@ai-sdk/openai'
@@ -28,10 +29,13 @@ export async function POST(req: NextRequest) {
   if (messages.length > MAX_MESSAGES || JSON.stringify(messages).length > MAX_INPUT_CHARS) {
     return NextResponse.json({ ok: false, error: 'Pogovor je predolg. Začnite novega.' }, { status: 413 })
   }
+  const modelId = model === 'claude-3.5-sonnet' ? CLAUDE_SONNET : 'gpt-4o'
+  let budget: Reservation
   try {
     if (!(await withinDailyAILimit(security.context.userId, 'sandbox-chat'))) {
       return NextResponse.json({ ok: false, error: 'Dnevna omejitev je dosežena. Poskusite jutri.' }, { status: 429 })
     }
+    budget = await reserveBudget({ userId: security.context.userId }, { model: modelId, maxCostUsd: maxCostUsd(modelId, messages, 4096, 3) })
   } catch (error) {
     const refused = aiLimitResponse(error)
     if (refused) return refused
@@ -44,6 +48,8 @@ export async function POST(req: NextRequest) {
     model: selectedModel,
     messages,
     maxOutputTokens: 4096,
+    // A stream that is cut off keeps the full reservation: its cost is not known.
+    onFinish: ({ totalUsage }) => budget.settle(costUsd(modelId, totalUsage.inputTokens ?? 0, totalUsage.outputTokens ?? 0)),
     system:
       'You are LiftGO AI Sandbox assistant. When generating code, always return a fenced code block as the first block and keep explanations brief.',
   })

@@ -21,9 +21,9 @@ export class AIQuotaUnavailableError extends Error {
   }
 }
 
-/** The quota is used up (HTTP 429). */
+/** The quota, or the budget in lib/ai/budget.ts, is used up (HTTP 429). */
 export class AIQuotaExhaustedError extends Error {
-  constructor(public readonly resetAt: number) {
+  constructor(public readonly resetAt: number, public readonly period: 'day' | 'month' = 'day') {
     super('AI quota is used up')
     this.name = 'AIQuotaExhaustedError'
   }
@@ -174,6 +174,7 @@ export function nextUtcMidnight(now = new Date()): number {
  * for overload may follow an attempt that did run.
  */
 export function isUnbilled(error: unknown, { mayHaveRetried = false } = {}): boolean {
+  if (error instanceof AIQuotaExhaustedError || error instanceof AIQuotaUnavailableError) return true // never sent
   if (!(error instanceof Anthropic.APIError) || error.status === undefined) return false
   return [400, 401, 403, 404, 413, 422, ...(mayHaveRetried ? [] : [429, 529])].includes(error.status)
 }
@@ -186,16 +187,19 @@ const refusal = (status: number, code: string, message: string, retryAfter: numb
 
 /** 429 for a used-up quota, 503 for one that could not be checked, null for any other error. */
 export function aiLimitResponse(error: unknown): NextResponse | null {
-  if (!isAIQuotaGuardOn() || !(error instanceof Error)) return null
+  if (!(error instanceof Error)) return null
   if (error instanceof AIQuotaUnavailableError) {
     console.error('[ai-quota]', error.message)
     return refusal(503, 'AI_UNAVAILABLE', 'AI pomočnik trenutno ni na voljo. Poskusite znova čez nekaj minut.', 30)
   }
   if (error instanceof AIQuotaExhaustedError) {
-    return refusal(429, 'LIMIT_REACHED', 'Dnevna omejitev je dosežena. Poskusite jutri.', (error.resetAt - Date.now()) / 1000)
+    const message = error.period === 'month'
+      ? 'Mesečna omejitev AI pomočnika je dosežena. Znova bo na voljo prvega v mesecu.'
+      : 'Dnevna omejitev je dosežena. Poskusite jutri.'
+    return refusal(429, 'LIMIT_REACHED', message, (error.resetAt - Date.now()) / 1000)
   }
   // By name: the orchestrator, which defines it, imports this file.
-  if (error.name === 'QuotaExceededError') {
+  if (isAIQuotaGuardOn() && error.name === 'QuotaExceededError') {
     return refusal(429, 'LIMIT_REACHED', 'Dnevna omejitev je dosežena. Poskusite jutri.', (nextUtcMidnight() - Date.now()) / 1000)
   }
   return null

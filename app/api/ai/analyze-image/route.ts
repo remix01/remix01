@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
 
     const startTime = Date.now()
     const claim = isAIQuotaGuardOn() ? await claimAgentCall(secCtx.userId, 'video_diagnosis') : noClaim()
-    const result = await claim.spend(() => analyzeImage(body.imageUrl, body.analysisType || 'diagnosis'))
+    const result = await claim.spend(() => analyzeImage(secCtx.userId, body.imageUrl, body.analysisType || 'diagnosis'))
     const durationMs = Date.now() - startTime
 
     await logAgentUsage({
@@ -119,6 +119,7 @@ export async function PUT(request: NextRequest) {
     const startTime = Date.now()
     const claim = isAIQuotaGuardOn() ? await claimAgentCall(secCtx.userId, 'video_diagnosis') : noClaim()
     const result = await claim.spend(() => analyzeImage(
+      secCtx.userId,
       publicUrl,
       analysisType as 'diagnosis' | 'estimate' | 'general'
     ))

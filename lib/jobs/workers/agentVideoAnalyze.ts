@@ -1,3 +1,4 @@
+import { paidBy } from '@/lib/ai/budget'
 import { CLAUDE_OPUS, claudeParams } from '@/lib/ai/models'
 import Anthropic from '@anthropic-ai/sdk'
 import type { TextBlock } from '@anthropic-ai/sdk/resources/messages'
@@ -43,7 +44,7 @@ Vrni strukturiran JSON odgovor z naslednjimi polji:
       ? `Uporabnikova pripiska: "${description}"\n\nAnaliziraj to sliko/video in podaj diagnozo problema.`
       : `Analiziraj to sliko/video in podaj diagnozo problema.`
 
-    const apiResponse = await client.messages.create({
+    const apiResponse = await paidBy({ job: 'queued-agent' }, client).messages.create({
       ...claudeParams(MODEL, 1000),
       system: systemPrompt,
       messages: [{

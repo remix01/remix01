@@ -1,3 +1,4 @@
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { createClient } from '@/lib/supabase/server'
@@ -18,7 +19,8 @@ async function requireAdmin() {
 }
 
 export async function POST(req: Request) {
-  if (!await requireAdmin()) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const admin = await requireAdmin()
+  if (!admin) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if (!hasAnthropicAI()) return NextResponse.json({ error: 'ANTHROPIC_API_KEY not configured' }, { status: 503 })
 
   const { locale, categorySlug, slCategorySlug, categoryName, citySlug, cityName } = await req.json()
@@ -27,14 +29,22 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
   }
 
-  const result = await generateAndStorePage({
-    locale,
-    categorySlug,
-    slCategorySlug,
-    categoryName,
-    citySlug,
-    cityName,
-  })
+  let result: Awaited<ReturnType<typeof generateAndStorePage>>
+  try {
+    result = await generateAndStorePage({
+      locale,
+      categorySlug,
+      slCategorySlug,
+      categoryName,
+      citySlug,
+      cityName,
+      adminId: admin.id,
+    })
+  } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
+    throw error
+  }
 
   if (!result.success) return NextResponse.json({ error: result.error }, { status: 500 })
   return NextResponse.json({ ok: true })

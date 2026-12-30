@@ -9,6 +9,7 @@
  * 2. Gemini text-embedding-004 (768 dim, padded to 1536)
  */
 
+import { withBudget } from '@/lib/ai/budget'
 import { createClient } from '@supabase/supabase-js'
 import { env, hasOpenAI, hasGemini, hasVoyageAPI } from '@/lib/env'
 
@@ -308,7 +309,9 @@ export async function backfillEmbeddings(
     try {
       const text = record[textColumn as keyof typeof record] as string
       if (text) {
-        await storeEmbedding(table, record.id, text)
+        // Embeddings cost at most 0.06 USD per 1M tokens (voyage-3); up to three providers are asked.
+        const maxCostUsd = (Buffer.byteLength(text) * 0.06 * 3) / 1_000_000
+        await withBudget({ job: 'embedding-backfill' }, { model: 'embedding', maxCostUsd }, () => storeEmbedding(table, record.id, text), () => maxCostUsd)
         processed++
       }
     } catch (err) {
