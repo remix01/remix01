@@ -8,6 +8,7 @@ import { fakeSupabase } from '../../helpers/fakeSupabase'
 const mockCreate = jest.fn()
 const mockStream = jest.fn()
 const mockRpc = jest.fn()
+const mockRag = jest.fn()
 const mockKeys = new Map<string, { n: number; ids: Set<string> }>()
 let mockRedisUp = true
 let mockDbUp = true
@@ -53,6 +54,7 @@ jest.mock('@anthropic-ai/sdk', () => {
 jest.mock('@ai-sdk/openai', () => ({ openai: (id: string) => id }))
 jest.mock('@ai-sdk/anthropic', () => ({ anthropic: (id: string) => id }))
 jest.mock('ai', () => ({ streamText: (o: unknown) => { mockStream(o); return { toTextStreamResponse: () => new Response('ok') } } }))
+jest.mock('@/lib/ai/rag', () => ({ ...jest.requireActual('@/lib/ai/rag'), buildRAGContext: (...args: unknown[]) => mockRag(...args), formatRAGContextForPrompt: () => '' }))
 jest.mock('@/lib/ai/telemetry', () => ({ emitAITelemetry: async () => {} }))
 jest.mock('@/lib/ai/ai-guard', () => ({ ...jest.requireActual('@/lib/ai/ai-guard'), isAIAvailable: () => true }))
 jest.mock('@/lib/dal/categories', () => ({ getActiveCategoriesPublic: async () => [{ slug: 'vodovodna-dela', name: 'Vodovodna dela' }] }))
@@ -66,6 +68,9 @@ jest.mock('@/lib/ai/tools', () => ({ executeTool: jest.fn(), getToolsForAgent: (
 import { NextRequest } from 'next/server'
 import { POST as agentChat } from '@/app/api/agent/chat/route'
 import { POST as taskDescription } from '@/app/api/agent/task-description/route'
+import { POST as materials } from '@/app/api/agent/materials/route'
+import { POST as offerComparison } from '@/app/api/agent/offer-comparison/route'
+import { POST as quote } from '@/app/api/agent/quote-generator/route'
 import { POST as aiChat } from '@/app/api/ai/chat/route'
 import { POST as sandbox } from '@/app/api/sandbox/chat/route'
 import { POST as concierge } from '@/app/api/v1/concierge/route'
@@ -101,6 +106,7 @@ beforeEach(() => {
     return { content: [{ type: 'text', text: 'odgovor' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 } }
   })
   mockStream.mockReset()
+  mockRag.mockReset().mockResolvedValue({})
   mockRpc.mockReset().mockResolvedValue({ data: true, error: null })
 })
 afterEach(() => { delete process.env.AI_QUOTA_GUARD_ENABLED; jest.restoreAllMocks() })
@@ -109,7 +115,7 @@ it('lets one of five parallel messages have the last place of the day', async ()
   expect(await statuses(Array.from({ length: 5 }, chat))).toEqual([200, 429, 429, 429, 429])
   expect(mockCreate).toHaveBeenCalledTimes(1)
   // The database trigger adds the one, from the row in ai_usage_logs
-  expect(mockDb.writes.filter(({ table, op }) => table === 'profiles' && op === 'update')).toEqual([])
+  expect(mockDb.writes.filter(({ payload }) => 'ai_messages_used_today' in payload)).toEqual([])
 })
 
 it('does the same for the quota that is counted in ai_usage_logs', async () => {
@@ -161,6 +167,26 @@ describe('without a confirmed quota there is no AI call', () => {
     expect(mockCreate).not.toHaveBeenCalled()
   })
 })
+
+it.each([['offer-comparison', offerComparison], ['materials', materials], ['quote-generator', quote]])(
+  '%s pays for no embedding before it has a place', async (_name, route) => {
+    const request = '11111111-1111-4111-8111-111111111111'
+    const flags = { ...process.env }
+    process.env.FEATURE_AI_MATERIALS_AGENT = '1'
+    Object.assign(mockDb.tables, {
+      obrtnik_profiles: [{ id: 'ana', subscription_tier: 'pro' }],
+      povprasevanja: [{ id: request, narocnik_id: 'ana', title: 'Cev' }],
+      ponudbe: ['a', 'b'].map((id) => ({ id, povprasevanje_id: request, status: 'poslana' })),
+    })
+    const send = () => post(route, { povprasevanje_id: request, povprasevanjeId: request, work_description: 'Cev' })
+    mockRedisUp = false
+    expect((await send()).status).toBe(503)
+    expect(mockRag).not.toHaveBeenCalled()
+    mockRedisUp = true
+    expect((await send()).status).toBe(200)
+    expect(mockRag).toHaveBeenCalledTimes(1)
+    process.env = flags
+  })
 
 describe('a place is given back only when the call certainly cost nothing', () => {
   it.each([[400, 19], [500, 20], [529, 20]])('provider error %i leaves the count at %i', async (status, used) => {

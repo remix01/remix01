@@ -7,7 +7,7 @@
 - O kvoti odloči en Lua skript v Redisu (`lib/rate-limit/ai-quota.ts`), ki hkrati preveri in prišteje. Vzporedni zahtevki limita ne morejo preseči.
 - Brez odgovora Redisa ali baze ni AI klica: **503**. Izčrpana kvota: **429**. Nadomestnega štetja v pomnilniku ni.
 - Vsak zahtevek ima svoj ID. Če Redis odjemalec ukaz ponovi, se zahtevek ne šteje dvakrat. Isti ID si delita tudi Claude in rezervni ponudnik.
-- Mesto se sprosti le, če je ponudnik klic zanesljivo zavrnil, preden ga je izvedel (400, 401, 403, 404, 413, 422), ali če je bil odgovor shranjen od prej. Timeout, prekinjena povezava in napaka 5xx mesta ne sprostijo.
+- Mesto se sprosti le, če je ponudnik klic zanesljivo zavrnil, preden ga je izvedel (400, 401, 403, 404, 413, 422), ali če je bil odgovor shranjen od prej. Timeout, prekinjena povezava in napaka 5xx mesta ne sprostijo. Prav tako ne zavrnitev po iskanju RAG, ker je vektor že plačan.
 - Ključi vsebujejo samo UUID uporabnika ali HMAC naslova IP.
 - En zahtevek se v `profiles.ai_messages_used_today` šteje enkrat. Pri izklopljenem flagu se na poteh `/api/agent/*` šteje dvakrat: prišteje ga pot in še sprožilec `trg_ai_usage_increment`.
 

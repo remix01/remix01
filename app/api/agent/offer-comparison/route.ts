@@ -94,6 +94,9 @@ export async function POST(req: NextRequest) {
 - Sporočilo: ${p.message?.slice(0, 300) || 'Ni sporočila'}`
     }).join('\n\n')
 
+    // Before the search: that already pays for an embedding, so a later refusal does not give the place back
+    await claimEndpointCall(user.id, 'offer-comparison')
+
     let ragSection = ''
     try {
       const ragContext = await buildRAGContext(povprasevanje.title || '', {
@@ -137,13 +140,12 @@ Pripravi JSON z naslednjo strukturo:
   "priceRange": "80-150 EUR"
 }`
 
-    const claim = await claimEndpointCall(user.id, 'offer-comparison')
-    const response = await claim.spend(() => getAnthropicClient().messages.create({
+    const response = await getAnthropicClient().messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 1024,
       system: systemPrompt,
       messages: [{ role: 'user', content: userPrompt }],
-    }))
+    })
 
     const text = response.content
       .filter(b => b.type === 'text')

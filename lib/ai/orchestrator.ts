@@ -375,7 +375,7 @@ ${additionalContext ? `\nDodaten kontekst:\n${additionalContext}` : ''}${abAssig
       }),
     ]).finally(() => clearTimeout(iterTimerId))
     // After the first answer the question has a cost, whatever happens next.
-    const response = await (iterations === 1 ? claim.spend(attempt) : attempt())
+    const response = await (iterations === 1 && !useRAG ? claim.spend(attempt) : attempt()) // RAG already paid for an embedding
 
     totalInputTokens += response.usage.input_tokens
     totalOutputTokens += response.usage.output_tokens

@@ -45,6 +45,12 @@ export async function POST(req: NextRequest) {
 
     const agentDef = await getAgentDefinition('materials_agent')
 
+    // Before the search: that already pays for an embedding, so a later refusal does not give the place back
+    const claim = await claimDailyMessage(user.id, profile, effectiveUsed, dailyLimit)
+    if (!claim.allowed) {
+      return NextResponse.json({ error: `Dnevni limit dosežen (${dailyLimit}).`, limit_reached: true }, { status: 429 })
+    }
+
     let ragSection = ''
     try {
       const ragContext = await buildRAGContext(work_description, {
@@ -61,16 +67,12 @@ export async function POST(req: NextRequest) {
 
     const structuredInstruction = buildStructuredOutputInstruction('materials_agent')
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
-    const claim = await claimDailyMessage(user.id, profile, effectiveUsed, dailyLimit)
-    if (!claim.allowed) {
-      return NextResponse.json({ error: `Dnevni limit dosežen (${dailyLimit}).`, limit_reached: true }, { status: 429 })
-    }
-    const response = await claim.spend(() => client.messages.create({
+    const response = await client.messages.create({
       model: 'claude-sonnet-4-6',
       max_tokens: 800,
       system: agentDef.system_prompt + ragSection + structuredInstruction,
       messages: [{ role: 'user', content: `Opis dela: "${work_description}"` }],
-    }))
+    })
 
     const rawText = response.content.filter(b => b.type === 'text').map(b => (b as any).text).join('')
     const inputTokens = response.usage.input_tokens
