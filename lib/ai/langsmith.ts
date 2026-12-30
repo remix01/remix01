@@ -1,4 +1,4 @@
-import { OPENAI_MODEL, openaiParams } from '@/lib/ai/models'
+import { OPENAI_COSTS, OPENAI_MODEL, openaiParams } from '@/lib/ai/models'
 import { env, hasOpenAI, hasLangSmith } from '@/lib/env'
 
 interface LangChainChatOptions {
@@ -26,6 +26,13 @@ export function getLangSmithStatus() {
   }
 }
 
+export function chatOpenAIOptions({ model = OPENAI_MODEL, temperature = 0.2, maxTokens = 1200 }: LangChainChatOptions) {
+  if (!(model in OPENAI_COSTS)) return { model, temperature, maxTokens }
+  // This version of LangChain would send `max_tokens`, which the new model rejects. modelKwargs go into the request as they are.
+  const { model: _model, ...modelKwargs } = openaiParams(model, maxTokens)
+  return { model, modelKwargs }
+}
+
 /**
  * Creates a LangChain ChatOpenAI model with sensible defaults.
  * Requires `@langchain/openai` to be installed.
@@ -40,9 +47,7 @@ export async function createLangChainChatModel(options: LangChainChatOptions = {
   const dynamicImport = new Function('m', 'return import(m)') as (moduleName: string) => Promise<any>
   const { ChatOpenAI } = await dynamicImport('@langchain/openai')
 
-  // modelKwargs go into the request as they are. The `maxTokens` option would become `max_tokens`, which new models reject.
-  const { model, ...modelKwargs } = openaiParams(options.model || OPENAI_MODEL, options.maxTokens ?? 1200, options.temperature ?? 0.2)
-  return new ChatOpenAI({ apiKey: env.OPENAI_API_KEY, model, modelKwargs })
+  return new ChatOpenAI({ apiKey: env.OPENAI_API_KEY, ...chatOpenAIOptions(options) })
 }
 
 export async function createLangChainChatModelSafe(options: LangChainChatOptions = {}) {

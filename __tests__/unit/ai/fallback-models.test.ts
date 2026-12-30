@@ -11,6 +11,7 @@ jest.mock('@/lib/ai/ai-guard', () => ({ isAIAvailable: () => true, AI_TIMEOUT_MS
 
 import { execFileSync } from 'child_process'
 import { _testExports, analyzeImageMultiProvider, calculateCost, chat } from '@/lib/ai/providers'
+import { chatOpenAIOptions } from '@/lib/ai/langsmith'
 import { callLLM } from '@/lib/llm/pool'
 
 const fetchMock = jest.fn()
@@ -78,6 +79,18 @@ it('images go to the same models', async () => {
   fetchMock.mockReset().mockResolvedValueOnce(json({})).mockResolvedValueOnce(gemini)
   await expect(analyzeImageMultiProvider('https://x/a.png', 'Kaj je to?', { provider: 'gemini' })).resolves.toMatchObject({ analysis: 'od Gemini', model: 'gemini-3.5-flash-lite' })
   expect(sent(1).body.contents[0].parts[1].inline_data.mime_type).toBe('image/png')
+})
+
+it.each([
+  ['the default model', {}, { model: 'gpt-6-luna', max_completion_tokens: 1200, reasoning_effort: 'none' }, ['max_tokens', 'temperature']],
+  ['an older model', { model: 'gpt-4.1', maxTokens: 300 }, { model: 'gpt-4.1', max_tokens: 300, temperature: 0.2 }, ['max_completion_tokens', 'reasoning_effort']],
+])('LangChain sends the token limit of %s', async (_name, options, expected, absent) => {
+  const { ChatOpenAI } = require('@langchain/openai')
+  const request = jest.fn(async (..._args: any[]) => new Response(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }] }), { headers: { 'content-type': 'application/json' } }))
+  await new ChatOpenAI({ apiKey: 'k', ...chatOpenAIOptions(options), configuration: { fetch: request } }).invoke('x')
+  const body = JSON.parse(request.mock.calls[0][1].body)
+  expect(body).toMatchObject(expected)
+  for (const key of absent) expect(body).not.toHaveProperty(key)
 })
 
 it('the pool reserves at the price of the new models', async () => {
