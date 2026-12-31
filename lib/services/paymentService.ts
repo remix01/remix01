@@ -9,6 +9,7 @@ import type Stripe from 'stripe'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { calculateEscrow } from '@/lib/stripe/escrow'
 import { stripe } from '@/lib/stripe/client'
+import { isPayoutReady } from '@/lib/stripe/connect'
 import { getEscrowTransaction, writeAuditLog } from '@/lib/escrow'
 import { sendNotification } from '@/lib/notifications'
 import { canAcceptNewEscrowPayment } from '@/lib/payments/liveGuard'
@@ -66,7 +67,7 @@ export const paymentService = {
       if (open.status !== 'pending') throw new ServiceError('Ta ponudba je že plačana', 'CONFLICT', 409)
       if (current!.status === 'processing') throw new ServiceError('Plačilo je v obdelavi. Počakajte na potrditev.', 'CONFLICT', 409)
       assertSamePayment(open, current!, offer)
-      if (!(await isPayoutReady(offer.craftsman.stripe_account_id))) throw notReady()
+      if (!(await canBePaid(offer.craftsman.stripe_account_id))) throw notReady()
       return toPayment(open, current!)
     }
 
@@ -75,7 +76,7 @@ export const paymentService = {
       throw new ServiceError('Plačilo prek LiftGO še ni na voljo.', 'PAYMENTS_DISABLED', 503)
     }
     if (offer.cancelled) throw new ServiceError(CANCELLED, 'VALIDATION', 400)
-    if (!(await isPayoutReady(offer.craftsman.stripe_account_id))) throw notReady()
+    if (!(await canBePaid(offer.craftsman.stripe_account_id))) throw notReady()
 
     const { commissionRate, commissionCents, payoutCents } = offer.fees
     const pi = await askStripe(() => stripe.paymentIntents.create({
@@ -173,7 +174,7 @@ export const paymentService = {
     if (offer.amount < 100) return { ...view, state: 'blocked', reason: 'Ponudba nima končnega zneska, zato je še ni mogoče plačati. Dogovorite se z mojstrom.' }
     if (!open && offer.cancelled) return { ...view, state: 'blocked', reason: CANCELLED }
     if (!open && !canAcceptNewEscrowPayment()) return { ...view, state: 'blocked', reason: 'Plačilo prek LiftGO še ni na voljo.' }
-    if (!(await isPayoutReady(offer.craftsman.stripe_account_id))) return { ...view, state: 'blocked', reason: NOT_READY }
+    if (!(await canBePaid(offer.craftsman.stripe_account_id))) return { ...view, state: 'blocked', reason: NOT_READY }
     return { ...view, state: open ? 'started' : 'open' }
   },
 }
@@ -265,14 +266,12 @@ function assertSamePayment(escrow: any, pi: Stripe.PaymentIntent, offer: { amoun
 }
 
 /**
- * Whether the craftsman can be paid, asked at Stripe because our copy can be old. The same
- * rule as isPayoutReady in lib/stripe/connect.ts of PR #871; use that one after its merge.
+ * Whether the craftsman can be paid, asked at Stripe because our copy can be old.
  */
-async function isPayoutReady(accountId: string | null): Promise<boolean> {
+async function canBePaid(accountId: string | null): Promise<boolean> {
   if (!accountId) return false
   try {
-    const account = await stripe.accounts.retrieve(accountId)
-    return account.details_submitted === true && account.payouts_enabled === true && account.capabilities?.transfers === 'active'
+    return isPayoutReady(await stripe.accounts.retrieve(accountId))
   } catch (err) {
     // The account was closed or belongs to another platform
     if (['StripePermissionError', 'StripeInvalidRequestError'].includes((err as { type?: string })?.type ?? '')) return false

@@ -32,6 +32,7 @@ let db: ReturnType<typeof fakeSupabase>
 let profile: any
 
 beforeEach(() => {
+  process.env.STRIPE_CONNECT_ONBOARDING_ENABLED = 'true'
   jest.spyOn(console, 'error').mockImplementation(() => {})
   jest.spyOn(console, 'log').mockImplementation(() => {})
   mockUser = { id: 'p1', email: 'mojster@staging.invalid' }
@@ -113,6 +114,31 @@ describe('Stripe Connect registration', () => {
     profile.stripe_onboarding_complete = !complete
     await handleAccountUpdated({ type: 'account.updated', data: { object: { id: 'acct_1' } } } as any)
     expect(profile.stripe_onboarding_complete).toBe(complete)
+  })
+
+  it.each([undefined, 'false', '1'])('refuses new registrations when the switch is %s', async (value) => {
+    if (value === undefined) delete process.env.STRIPE_CONNECT_ONBOARDING_ENABLED
+    else process.env.STRIPE_CONNECT_ONBOARDING_ENABLED = value
+
+    expect((await createAccount()).status).toBe(503)
+    expect((await (await getStatus()).json())).toMatchObject({ hasAccount: false, onboardingEnabled: false })
+    profile.stripe_account_id = 'acct_1'
+    expect((await createAccount()).status).toBe(503)
+    expect((await link()).status).toBe(503)
+    expect(mockApi.accounts.create).not.toHaveBeenCalled()
+    expect(mockApi.accountLinks.create).not.toHaveBeenCalled()
+    expect(db.writes).toEqual([])
+    mockUser = null
+    expect((await createAccount()).status).toBe(401)
+  })
+
+  it('keeps the state of existing accounts current when the switch is off', async () => {
+    delete process.env.STRIPE_CONNECT_ONBOARDING_ENABLED
+    profile.stripe_account_id = 'acct_1'
+    expect(await (await getStatus()).json()).toMatchObject({ isComplete: true, onboardingEnabled: false })
+    profile.stripe_onboarding_complete = false
+    await handleAccountUpdated({ type: 'account.updated', data: { object: { id: 'acct_1' } } } as any)
+    expect(profile.stripe_onboarding_complete).toBe(true)
   })
 
   it('ignores the webhook of an unknown account', async () => {
