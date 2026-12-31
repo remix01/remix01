@@ -14,12 +14,14 @@ import { OfferComparisonAgent } from '@/components/agent/OfferComparisonAgent'
 import { SchedulingAssistant } from '@/components/agent/SchedulingAssistant'
 import { PovprasevanjeActions } from '@/components/narocnik/povprasevanje-actions'
 import Link from 'next/link'
-import { canRelease, PAYMENT_STAGE_CUSTOMER_TEXT, type PaymentStage } from '@/lib/payments/stage'
+import { OpenDispute } from '@/components/payments/OpenDispute'
+import { canDispute, canRelease, PAYMENT_STAGE_CUSTOMER_TEXT, type PaymentStage } from '@/lib/payments/stage'
 
 export function PovprasevanjeDetailClient({
   povprasevanje,
   ponudbe,
   paymentStage,
+  escrowId,
   canPay,
   id,
   createdDate,
@@ -244,6 +246,7 @@ export function PovprasevanjeDetailClient({
             >
               {releasing ? 'Sproščam plačilo...' : '✅ Potrdi opravljeno delo'}
             </button>}
+            {escrowId && canDispute(paymentStage) && <OpenDispute escrowId={escrowId} onOpened={() => router.refresh()} />}
           </div>
         )}
       </div>
