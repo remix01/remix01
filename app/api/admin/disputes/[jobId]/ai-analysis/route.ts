@@ -2,12 +2,14 @@ import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/admin-auth'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { chat } from '@/lib/ai/providers'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
+import { claimEndpointCall } from '@/lib/rate-limit/limiters'
 
 interface RouteContext { params: Promise<{ jobId: string }> }
 
 export async function GET(_: Request, context: RouteContext) {
   try {
-    await requireAdmin()
+    const { userId } = await requireAdmin()
     const { jobId } = await context.params
 
     const { data: job } = await supabaseAdmin
@@ -30,10 +32,13 @@ export async function GET(_: Request, context: RouteContext) {
 
     const prompt = `Analiziraj spor in odgovori v slovenščini.\n\nProjekt: ${(job as any).title}\nStatus: ${(job as any).status}\nPlačilo: €${Number(payment?.amount || 0).toFixed(2)}\nProvizija: €${Number(payment?.platform_fee || 0).toFixed(2)}\nRazlog spora: ${payment?.dispute_reason || 'ni naveden'}\n\nPogovor:\n${transcript}\n\nVrni točno v formatu:\nPOVZETEK:\n...\n\nPREVERBA PRAVIL:\n...\n\nPREDLOG REŠITVE:\n...`
 
-    const ai = await chat([{ role: 'user', content: prompt }], { temperature: 0.2, maxTokens: 700 })
+    const claim = await claimEndpointCall(userId, 'admin-dispute-analysis')
+    const ai = await claim.spend(() => chat([{ role: 'user', content: prompt }], { temperature: 0.2, maxTokens: 700 }))
 
     return NextResponse.json({ analysis: ai.content })
   } catch (error: any) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
     const status = error?.message === 'UNAUTHORIZED' ? 401 : error?.message === 'FORBIDDEN' ? 403 : 500
     return NextResponse.json({ error: 'Napaka pri AI analizi.' }, { status })
   }

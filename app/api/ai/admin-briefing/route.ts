@@ -3,6 +3,8 @@ import { requireAdmin, toAdminAuthFailure } from '@/lib/admin-auth'
 import { UNRESOLVED_DISPUTE } from '@/lib/services/escrowDispute'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { chat } from '@/lib/ai/providers'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
+import { claimEndpointCall } from '@/lib/rate-limit/limiters'
 import { getRedis } from '@/lib/cache/redis-client'
 
 const CACHE_KEY = 'admin:ai:dnevni-pregled:v1'
@@ -20,8 +22,9 @@ function rowsFromResult<T = any>(result: any): T[] {
 }
 
 export async function GET() {
+  let userId: string
   try {
-    await requireAdmin()
+    userId = (await requireAdmin()).userId
   } catch (error: unknown) {
     const failure = toAdminAuthFailure(error)
     return NextResponse.json({ ok: false, error: 'Napaka pri AI briefingu.', code: failure.code, briefing: FALLBACK_BRIEFING, cached: false, fallback: true }, { status: failure.status })
@@ -83,7 +86,8 @@ Format:
 Bodi konkreten in kratek.`
 
     try {
-      const ai = await chat([{ role: 'user', content: briefingPrompt }], { temperature: 0.2, maxTokens: 500 })
+      const claim = await claimEndpointCall(userId, 'admin-briefing')
+      const ai = await claim.spend(() => chat([{ role: 'user', content: briefingPrompt }], { temperature: 0.2, maxTokens: 500 }))
       if (redis) {
         try {
           await redis.set(CACHE_KEY, ai.content, { ex: TTL_SECONDS })
@@ -93,6 +97,8 @@ Bodi konkreten in kratek.`
       }
       return NextResponse.json({ ok: true, briefing: ai.content, cached: false, fallback: false })
     } catch (aiError: any) {
+      const refused = aiLimitResponse(aiError)
+      if (refused) return refused
       console.error('[admin-briefing] AI unavailable', aiError)
       return NextResponse.json({ ok: true, briefing: FALLBACK_BRIEFING, cached: false, fallback: true, error: 'AI_BRIEFING_UNAVAILABLE' })
     }

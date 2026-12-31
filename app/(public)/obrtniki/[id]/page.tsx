@@ -9,7 +9,6 @@ import { Star, MapPin, ArrowLeft, Briefcase, Globe, Facebook, Instagram, AlertCi
 import { Breadcrumb } from '@/components/seo/breadcrumb'
 import { getObrtnikiById, getObrtnikiPovprasevanja } from '@/lib/dal/obrtniki'
 import { createClient } from '@/lib/supabase/client'
-import { PublicPhoneLink } from '@/components/partner/public-phone-link'
 
 interface Props {
   params: Promise<{ id: string }>
@@ -225,10 +224,6 @@ export default async function ObrtnikProfilePage(props: Props) {
             <div className="grid md:grid-cols-2 gap-6">
               {/* Contact Cards */}
               <div className="space-y-3">
-                <PublicPhoneLink
-                  craftsmanId={obrtnik.id}
-                  className="flex items-center gap-3 p-3 rounded-lg bg-slate-50 hover:bg-slate-100 transition"
-                />
                 {obrtnik.website_url && (
                   <a href={obrtnik.website_url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 p-3 rounded-lg bg-slate-50 hover:bg-slate-100 transition">
                     <Globe className="w-5 h-5 text-blue-600 flex-shrink-0" />

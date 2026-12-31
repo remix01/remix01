@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { executeAgent } from '@/lib/ai/orchestrator'
 import { executeRedisOperation } from '@/lib/cache/redis-client'
 import { inquiryAnalysisSchema, parseAnalysis } from '@/lib/ai/analysis-output'
@@ -90,6 +91,8 @@ Vrni JSON oblike:
 
     return NextResponse.json({ success: true, data: parsed })
   } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
     console.error('[analyze-inquiry] error:', error)
     return NextResponse.json({ success: false, error: 'Napaka pri AI analizi' }, { status: 500 })
   }

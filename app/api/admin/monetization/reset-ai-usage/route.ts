@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/server'
+import { resetDailyMessageClaims } from '@/lib/agents/route-access-policy'
 import { requireAdmin, toAdminAuthFailure } from '@/lib/admin-auth'
 
 export async function POST(request: NextRequest) {
@@ -31,6 +32,8 @@ export async function POST(request: NextRequest) {
       .eq('id', userId)
 
     if (resetError) throw resetError
+    // An error here reports the reset as failed, so that the admin repeats it.
+    await resetDailyMessageClaims(userId)
 
     // Log the action
     const { error: auditError } = await supabase

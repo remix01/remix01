@@ -3,6 +3,7 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import * as Sentry from "@sentry/nextjs";
+import { withoutPaymentSecrets } from "@/lib/observability/payment-secrets";
 import { followAnalyticsConsent } from "@/lib/analytics-consent";
 
 const tracesSampleRate = process.env.NODE_ENV === "production" ? 0.05 : 1;
@@ -35,6 +36,10 @@ Sentry.init({
   // Avoid sending user PII (Personally Identifiable Information)
   // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
   sendDefaultPii: false,
+
+  beforeSend: (event) => withoutPaymentSecrets(event),
+  beforeSendTransaction: (event) => withoutPaymentSecrets(event),
+  beforeSendLog: (log) => withoutPaymentSecrets(log),
 
   release: sentryRelease,
   initialScope: {

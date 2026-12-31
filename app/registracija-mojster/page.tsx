@@ -1,6 +1,11 @@
 import { Suspense } from 'react'
 import type { Metadata } from 'next'
+import { getActiveCategoriesPublic } from '@/lib/dal/categories.read'
+import { signUpSpecializations } from '@/lib/registration/specializations'
 import RegistracijaMojsterForm from './registracija-form'
+
+// A page built in advance would have no categories: they are not read during the build
+export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
   title: 'Registracija za obrtnike | LiftGO',
@@ -21,10 +26,12 @@ function LoadingFallback() {
   )
 }
 
-export default function RegistracijaMojsterPage() {
+export default async function RegistracijaMojsterPage() {
+  const specializations = signUpSpecializations(await getActiveCategoriesPublic())
+
   return (
     <Suspense fallback={<LoadingFallback />}>
-      <RegistracijaMojsterForm />
+      <RegistracijaMojsterForm specializations={specializations} />
     </Suspense>
   )
 }
