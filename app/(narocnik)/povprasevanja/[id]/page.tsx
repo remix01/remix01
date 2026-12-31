@@ -4,6 +4,7 @@ import { getOwnLocationNotes, getPovprasevanje } from '@/lib/dal/povprasevanja'
 import { getPonudbeForPovprasevanje } from '@/lib/dal/ponudbe'
 import { findEscrow } from '@/lib/services/escrowAccess'
 import { paymentStage } from '@/lib/payments/stage'
+import { isCustomerCheckoutEnabled } from '@/lib/payments/liveGuard'
 import { PovprasevanjeDetailClient } from './client'
 
 interface Props {
@@ -42,6 +43,8 @@ export default async function PovprasevanjeDetailPage({ params }: Props) {
       })
     : undefined
   const stage = escrow === undefined ? null : paymentStage(escrow)
+  const canPay = isCustomerCheckoutEnabled() && stage === 'accepted' &&
+    (povprasevanje.status as string) !== 'preklicano' && (accepted?.price_estimate ?? 0) >= 1
 
   const createdDate = new Date(povprasevanje.created_at).toLocaleDateString('sl-SI', {
     weekday: 'long',
@@ -84,6 +87,7 @@ export default async function PovprasevanjeDetailPage({ params }: Props) {
       ponudbe={ponudbe}
       paymentStage={stage}
       escrowId={escrow?.id}
+      canPay={canPay}
       id={id}
       createdDate={createdDate}
       urgencyLabels={urgencyLabels}

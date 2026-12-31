@@ -22,6 +22,7 @@ export function PovprasevanjeDetailClient({
   ponudbe,
   paymentStage,
   escrowId,
+  canPay,
   id,
   createdDate,
   urgencyLabels,
@@ -233,6 +234,11 @@ export function PovprasevanjeDetailClient({
                 ? PAYMENT_STAGE_CUSTOMER_TEXT[paymentStage as PaymentStage]
                 : 'Stanja plačila trenutno ni mogoče preveriti. Osvežite stran.'}
             </p>
+            {canPay && (
+              <Button asChild size="lg" className="mt-4 w-full">
+                <Link href={`/povprasevanja/${id}/placilo`} prefetch={false}>Plačaj ponudbo</Link>
+              </Button>
+            )}
             {canRelease(paymentStage) && <button
               onClick={handleReleasePayment}
               disabled={releasing}
