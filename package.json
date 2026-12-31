@@ -73,7 +73,7 @@
     "@stripe/react-stripe-js": "^5.6.0",
     "@stripe/stripe-js": "^8.7.0",
     "@supabase/ssr": "^0.8.0",
-    "@supabase/supabase-js": "^2.95.3",
+    "@supabase/supabase-js": "^2.106.2",
     "@twilio/conversations": "^2.7.0",
     "@upstash/qstash": "^2.9.0",
     "@upstash/redis": "^1.36.2",
