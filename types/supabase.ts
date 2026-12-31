@@ -1570,7 +1570,9 @@ export type Database = {
       }
       email_logs: {
         Row: {
+          bounced_at: string | null
           created_at: string
+          delivered_at: string | null
           email: string
           error_message: string | null
           id: string
@@ -1583,6 +1585,8 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
+          bounced_at?: string | null
+          delivered_at?: string | null
           created_at?: string
           email: string
           error_message?: string | null
@@ -1596,6 +1600,8 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          bounced_at?: string | null
+          delivered_at?: string | null
           created_at?: string
           email?: string
           error_message?: string | null
@@ -5938,7 +5944,7 @@ export type Database = {
         Args: { p_limit?: number }
         Returns: { name: string }[]
       }
-      record_expiry_notice: { Args: { p_inquiry_id: string }; Returns: undefined }
+      record_expiry_notice: { Args: { p_inquiry_id: string; p_email_id?: string }; Returns: undefined }
       release_inquiry_file_claims: { Args: { p_names: string[] }; Returns: undefined }
       run_inquiry_retention: {
         Args: { p_delete?: boolean; p_limit?: number }

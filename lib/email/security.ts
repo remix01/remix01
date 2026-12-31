@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { RateLimiter } from '@/lib/rate-limit/rate-limiter'
+import { RateLimiter, hashAddress } from '@/lib/rate-limit/rate-limiter'
 
 export type EmailActionType = 'contact_inquiry' | 'signup_welcome' | 'admin_test'
 
@@ -77,13 +77,14 @@ export async function checkEmailRateLimit(params: {
     }
 > {
   const { request, action, email, userId } = params
-  const ip = getClientIp(request)
+  // Redis keys hold no address, neither IP nor e-mail
+  const ip = hashAddress(getClientIp(request))
 
   const checks: Array<{ name: string; result: Awaited<ReturnType<RateLimiter['check']>> }> = []
 
   if (action === 'contact_inquiry') {
     checks.push({ name: 'ip', result: await rateLimiters.contactIp.check(`ip:${ip}`) })
-    if (email) checks.push({ name: 'email', result: await rateLimiters.contactEmail.check(`email:${email.toLowerCase()}`) })
+    if (email) checks.push({ name: 'email', result: await rateLimiters.contactEmail.check(`email:${hashAddress(email.toLowerCase())}`) })
     if (userId) checks.push({ name: 'user_id', result: await rateLimiters.contactUser.check(`user:${userId}`) })
   }
 

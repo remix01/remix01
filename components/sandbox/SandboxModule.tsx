@@ -100,7 +100,7 @@ export function SandboxModule() {
             <Select value={model} onValueChange={(v) => setModel(v as ModelOption)}>
               <SelectTrigger className="w-[220px]"><SelectValue placeholder="Model" /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="gpt-4o">gpt-4o</SelectItem>
+                <SelectItem value="gpt-4o">GPT</SelectItem>
                 <SelectItem value="claude-3.5-sonnet">Claude Sonnet</SelectItem>
               </SelectContent>
             </Select>
