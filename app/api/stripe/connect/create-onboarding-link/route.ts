@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { stripe } from '@/lib/stripe'
-import { isConnectOnboardingEnabled, ONBOARDING_DISABLED } from '@/lib/stripe/connect'
 import { env } from '@/lib/env'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
@@ -23,8 +22,6 @@ export async function POST(request: Request) {
         { status: 401 }
       )
     }
-
-    if (!isConnectOnboardingEnabled()) return NextResponse.json(ONBOARDING_DISABLED, { status: 503 })
 
     try {
       await assertCanAccessProviderDashboard(user.id, { allowStates: ['payout_incomplete'] })

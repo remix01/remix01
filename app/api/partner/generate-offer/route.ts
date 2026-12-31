@@ -2,7 +2,6 @@ import { createClient } from "@/lib/supabase/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { ok, fail } from "@/lib/api/response";
 import { canAccessFeature } from "@/lib/access-policy";
-import { aiLimitResponse } from "@/lib/rate-limit/ai-quota";
 import { checkAIRateLimit, withinDailyAILimit } from "@/lib/rate-limit/limiters";
 
 export async function POST(req: Request) {
@@ -146,8 +145,6 @@ Nauči se biti profesionalen, jasen in prepričljiv. Ponudba naj bo napisana tak
 
     return ok({ offerText });
   } catch (error) {
-    const refused = aiLimitResponse(error);
-    if (refused) return refused;
     console.error("[generate-offer] error:", error);
     return fail(
       "GENERATE_OFFER_FAILED",

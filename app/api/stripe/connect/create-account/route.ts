@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
 import { stripe } from '@/lib/stripe'
-import { isConnectOnboardingEnabled, ONBOARDING_DISABLED } from '@/lib/stripe/connect'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { CANONICAL_TABLES, CANONICAL_PROVIDER_RELATIONSHIP } from '@/lib/db/schema-contract'
@@ -17,8 +16,6 @@ export async function POST() {
         { status: 401 }
       )
     }
-
-    if (!isConnectOnboardingEnabled()) return NextResponse.json(ONBOARDING_DISABLED, { status: 503 })
 
     // The same rule as for the link, so that no account is left without one
     try {
