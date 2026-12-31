@@ -1,7 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk'
 import { randomUUID } from 'crypto'
 import { after } from 'next/server'
-import { CLAUDE_COSTS, CLAUDE_HAIKU } from '@/lib/ai/models'
+import { CLAUDE_COSTS, CLAUDE_HAIKU, GEMINI_COSTS, OPENAI_COSTS } from '@/lib/ai/models'
 import { AIQuotaExhaustedError, AIQuotaUnavailableError, isUnbilled, nextUtcMidnight, nextUtcMonth } from '@/lib/rate-limit/ai-quota'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 
@@ -61,13 +61,13 @@ export type Payer = { userId: string } | { job: keyof typeof JOB_LIMITS; adminId
 /** USD per 1M tokens. A model that is not listed counts as the most expensive one. */
 const PRICES: Record<string, { input: number; output: number }> = {
   ...CLAUDE_COSTS,
+  ...OPENAI_COSTS,
+  ...GEMINI_COSTS,
   'claude-haiku-4-5-20251001': { input: 1, output: 5 },
   'claude-sonnet-4-6': { input: 3, output: 15 },
   'claude-opus-4-8': { input: 5, output: 25 },
   'gpt-4o': { input: 2.5, output: 10 },
   'gpt-4o-mini': { input: 0.15, output: 0.6 },
-  'gemini-1.5-flash': { input: 0.075, output: 0.3 },
-  'gemini-1.5-pro': { input: 1.25, output: 5 },
 }
 
 export function costUsd(model: string, tokensIn: number, tokensOut: number): number {

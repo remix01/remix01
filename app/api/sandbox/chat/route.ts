@@ -1,5 +1,5 @@
 import { costUsd, maxCostUsd, reserveBudget, type Reservation } from '@/lib/ai/budget'
-import { CLAUDE_SONNET } from '@/lib/ai/models'
+import { CLAUDE_SONNET, OPENAI_MODEL } from '@/lib/ai/models'
 import { anthropic } from '@ai-sdk/anthropic'
 import { openai } from '@ai-sdk/openai'
 import { streamText, type LanguageModel } from 'ai'
@@ -12,8 +12,8 @@ const MAX_MESSAGES = 40
 const MAX_INPUT_CHARS = 40_000
 
 const modelMap = {
-  'gpt-4o': openai('gpt-4o'),
-  // The key is the public request value; the model behind it is current
+  // The keys are public request values; the models behind them are current
+  'gpt-4o': openai(OPENAI_MODEL),
   'claude-3.5-sonnet': anthropic(CLAUDE_SONNET),
 } as const
 
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
   if (messages.length > MAX_MESSAGES || JSON.stringify(messages).length > MAX_INPUT_CHARS) {
     return NextResponse.json({ ok: false, error: 'Pogovor je predolg. Začnite novega.' }, { status: 413 })
   }
-  const modelId = model === 'claude-3.5-sonnet' ? CLAUDE_SONNET : 'gpt-4o'
+  const modelId = model === 'claude-3.5-sonnet' ? CLAUDE_SONNET : OPENAI_MODEL
   let budget: Reservation
   try {
     if (!(await withinDailyAILimit(security.context.userId, 'sandbox-chat'))) {
