@@ -61,14 +61,27 @@ export interface EscrowCase {
   open: boolean
 }
 
+const PAGE = 200
+
 /** Everything that waits for an admin: disputes, and payments on which Stripe and our records disagree. */
 export async function getEscrowCases(): Promise<EscrowCase[]> {
+  // A reversed transfer stays here for good, so a limit would hide newer disputes behind old cases
+  const cases: EscrowCase[] = []
+  for (;;) {
+    const page = await casesFrom(cases.length)
+    cases.push(...page)
+    if (page.length < PAGE) return cases
+  }
+}
+
+async function casesFrom(start: number): Promise<EscrowCase[]> {
   const { data: escrows, error } = await supabaseAdmin
     .from('escrow_transactions')
     .select('id, status, stripe_capture_status, stripe_release_status, notes, amount_total_cents, payout_cents, customer_email, partner_id, inquiry_id')
     .or(`status.in.(disputed,resolving),stripe_release_status.in.(review,${REFUND_FAILED},${TRANSFER_REVERSED})`)
     .order('created_at', { ascending: true })
-    .limit(200)
+    .order('id', { ascending: true })
+    .range(start, start + PAGE - 1)
   if (error) throw new Error(`[ESCROW] cases: ${error.message}`)
   if (!escrows.length) return []
 

@@ -106,4 +106,15 @@ describe('cases for the admin', () => {
     await reversed()
     expect(await getEscrowCases()).toEqual([expect.objectContaining({ stage: 'review', open: false, note: expect.stringContaining('razveljavljeno') })])
   })
+
+  it('shows a new dispute behind more than 200 old cases', async () => {
+    const old = { ...escrow(), stripe_release_status: 'transfer_reversed', created_at: '2026-01-01' }
+    mockDb.tables.escrow_transactions = [
+      ...Array.from({ length: 400 }, (_, i) => ({ ...old, id: `old-${String(i).padStart(3, '0')}` })),
+      { ...old, id: 'new', status: 'disputed', stripe_release_status: null, created_at: '2026-12-01' },
+    ]
+    const cases = await getEscrowCases()
+    expect(new Set(cases.map((c) => c.id)).size).toBe(401)
+    expect(cases.at(-1)).toMatchObject({ id: 'new', open: true })
+  })
 })
