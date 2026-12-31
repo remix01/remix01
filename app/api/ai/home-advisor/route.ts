@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { executeAgent } from '@/lib/ai/orchestrator'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
 
@@ -31,6 +32,8 @@ ${JSON.stringify(logs)}
     const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : '{"tips":[]}')
     return NextResponse.json({ success: true, data: parsed })
   } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
     console.error('[home-advisor] error:', error)
     return NextResponse.json({ success: false, error: 'Napaka pri AI priporočilih.' }, { status: 500 })
   }

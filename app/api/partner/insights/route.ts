@@ -2,6 +2,7 @@ import { ok, fail } from "@/lib/api/response";
 import { createClient } from "@/lib/supabase/server";
 import { canAccessFeature } from "@/lib/access-policy";
 import { executeAgent } from "@/lib/ai/orchestrator";
+import { aiLimitResponse } from "@/lib/rate-limit/ai-quota";
 
 export async function GET() {
   try {
@@ -70,6 +71,8 @@ export async function GET() {
       recommendations: ai.response,
     });
   } catch (error) {
+    const refused = aiLimitResponse(error);
+    if (refused) return refused;
     console.error("[partner-insights] error:", error);
     return fail("INSIGHTS_FETCH_FAILED", "Napaka pri pridobivanju uvidov", 500);
   }
