@@ -17,6 +17,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { StatusBadge } from '@/components/admin/StatusBadge'
 import { ConfirmDialog } from '@/components/admin/ConfirmDialog'
+import { Certificates } from '@/components/partner/certificates'
 import { EditPartnerForm } from '@/components/admin/EditPartnerForm'
 import {
   odobriPartnerja,
@@ -157,6 +158,15 @@ export function PartnerDetailClient({
             <div className="text-sm font-medium text-muted-foreground">Število prevozov</div>
             <div className="mt-1 text-base">{partner.steviloPrevozov}</div>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Certifikati</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Certificates userId={partnerId} readOnly />
         </CardContent>
       </Card>
 

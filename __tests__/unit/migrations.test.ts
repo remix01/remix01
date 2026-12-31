@@ -11,7 +11,9 @@ describe('supabase/migrations', () => {
   })
 
   it('has no version twice', () => {
-    const versions = files.map((f) => f.slice(0, 14))
+    // Files waiting for a release move to migrations/ later and keep their version
+    const waiting = readdirSync(join(process.cwd(), 'supabase/migrations_after_release')).filter((f) => f.endsWith('.sql'))
+    const versions = [...files, ...waiting].map((f) => f.slice(0, 14))
     expect(versions.filter((v, i) => versions.indexOf(v) !== i)).toEqual([])
   })
 })

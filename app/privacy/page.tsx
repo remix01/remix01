@@ -64,7 +64,7 @@ export default function PrivacyPage() {
               Politika zasebnosti
             </h1>
             <p className="mt-4 text-muted-foreground">
-              Zadnja posodobitev: 31. december 2026
+              Zadnja posodobitev: 2. januar 2027
             </p>
 
             <div className="mt-12 space-y-10 text-muted-foreground">
@@ -111,9 +111,15 @@ export default function PrivacyPage() {
                   ["Uporabniški račun, sporočila, plačila", "izvajanje pogodbe, člen 6(1)(b) GDPR"],
                   ["Računi in davčne evidence", "zakonska obveznost, člen 6(1)(c) GDPR"],
                   ["Varnost, preprečevanje zlorab, odprava napak", "zakoniti interes, člen 6(1)(f) GDPR"],
+                  ["Preverjanje usposobljenosti mojstrov in preprečevanje zlorab, tudi s certifikati, ki jih mojster naloži", "zakoniti interes, člen 6(1)(f) GDPR"],
                   ["Analitika in snemanje uporabe strani", "privolitev, člen 6(1)(a) GDPR"],
                   ["Trženjska sporočila", "privolitev, člen 6(1)(a) GDPR"],
                 ]} />
+                <p>
+                  Naš zakoniti interes pri preverjanju mojstrov je, da delo ponujajo usposobljeni izvajalci in da
+                  naročnike zaščitimo pred lažnim predstavljanjem. Obdelavi na podlagi zakonitega interesa lahko kadar
+                  koli ugovarjate: pišite na {MAIL}.
+                </p>
                 <p>Za oddajo povpraševanja privolitve ne potrebujemo. Ta politika je dostopna v nogi domače strani.</p>
               </Section>
 
@@ -128,9 +134,16 @@ export default function PrivacyPage() {
                   kadar je to potrebno za obdelavo, pomoč uporabnikom ali preprečevanje zlorab.
                 </p>
                 <p>
-                  <span className="font-medium text-foreground">Priloge</span> so shranjene na naslovu, ki je dostopen
-                  vsakomur, ki ima neposredno povezavo. Povezave ne objavljamo. Prosimo, ne nalagajte osebnih
-                  dokumentov.
+                  <span className="font-medium text-foreground">Priloge povpraševanj, ponudb in sporočil</span> so
+                  shranjene na naslovu, ki je dostopen vsakomur, ki ima neposredno povezavo. Povezave ne objavljamo.
+                  Prosimo, ne nalagajte osebnih dokumentov.
+                </p>
+                <p>
+                  <span className="font-medium text-foreground">Certifikati mojstrov</span> so shranjeni ločeno, v
+                  zasebni shrambi. Vidita jih samo mojster, ki jih je naložil, in pooblaščeni aktivni skrbnik LiftGO.
+                  Ponudnik shrambe Supabase jih obdeluje za nas po pogodbi. Certifikati nimajo javnih povezav, niso v
+                  javnem predpomnilniku in jih ne pošiljamo sistemom umetne inteligence. Mojster lahko osebne podatke,
+                  ki za dokazovanje usposobljenosti niso potrebni, pred nalaganjem prekrije.
                 </p>
               </Section>
 
@@ -139,14 +152,14 @@ export default function PrivacyPage() {
                   ["Supabase", "baza podatkov, prijava, datoteke", "vsi podatki iz točke 2"],
                   ["Vercel", "gostovanje, statistika obiska in hitrosti", "tehnični podatki, podatki v prenosu"],
                   ["Resend", "pošiljanje e-pošte", "e-poštni naslov, vsebina sporočila"],
-                  ["Anthropic", "AI-pomočnik in druge funkcije AI", "besedilo, ki ga vpišete, in podatki povpraševanja"],
-                  ["OpenAI", "iskanje podobnih vsebin in rezervni ponudnik za funkcije AI", "besedilo, ki ga vpišete, besedilo povpraševanj, ponudb in sporočil"],
+                  ["Anthropic", "AI-pomočnik in druge funkcije AI", "besedilo in slike, ki jih pošljete funkcijam AI, in podatki povpraševanja"],
+                  ["OpenAI", "iskanje podobnih vsebin in rezervni ponudnik za funkcije AI", "besedilo in slike, ki jih pošljete funkcijam AI, besedilo povpraševanj, ponudb in sporočil"],
                   ["Upstash", "čakalna vrsta opravil, omejevanje zlorab", "podatki, potrebni za opravilo, tudi e-poštni naslov"],
                   ["Stripe", "plačila in naročnine", "podatki o plačilu"],
                   ["Sentry", "odkrivanje napak, snemanje dela sej", "tehnični podatki, potek uporabe strani"],
                   ["PostHog", "analitika uporabe", "obiskane strani, dejanja na strani"],
                   ["Google", "Analytics, prijava z Google računom, zemljevidi", "podatki o obisku, podatki računa ob prijavi, vpisani kraj"],
-                  ["Google (Gemini)", "rezervni ponudnik za funkcije AI", "besedilo in slike, ki jih pošljete funkcijam AI, in podatki povpraševanja"],
+                  ["Google (Gemini)", "rezervni ponudnik za funkcije AI", "besedilo, ki ga vpišete, in podatki povpraševanja"],
                 ]} />
                 <p>
                   Nekateri ponudniki podatke obdelujejo zunaj Evropskega gospodarskega prostora. V tem primeru
@@ -158,17 +171,31 @@ export default function PrivacyPage() {
 
               <Section title="6. Kako dolgo jih hranimo">
                 <Table head={["Podatki", "Rok"]} rows={[
-                  ["Povpraševanje gosta brez ponudbe", "90 dni po preklicu"],
-                  ["Povpraševanje gosta s ponudbo, ki ni bila izvedena", "180 dni po preklicu"],
-                  ["Povpraševanje s plačano storitvijo", "3 leta po zaključku storitve"],
+                  ["Odprto povpraševanje brez sprejete ponudbe", "po 30 dneh ga prekličemo; vsaj 7 dni prej vas obvestimo po e-pošti in ga lahko podaljšate za 30 dni"],
+                  ["Preklicano povpraševanje gosta brez ponudbe", "90 dni po preklicu"],
+                  ["Preklicano povpraševanje gosta s ponudbo, ki ni bila izvedena", "180 dni po preklicu"],
+                  ["Povpraševanje in drugi podatki o izvedeni storitvi", "3 leta po zaključku storitve, tudi če plačilo ni potekalo prek LiftGO"],
+                  ["Naložene priloge, ki niso bile uporabljene", "7 dni po nalaganju"],
+                  ["Zapisi o poslani e-pošti, ki niso povezani z računom ali povpraševanjem", "90 dni"],
                   ["Računi in davčne evidence", "10 let"],
                   ["Seja AI-pomočnika", "poteče po 24 urah, nato jo izbriše dnevno opravilo"],
                   ["Podatki računa", "do izbrisa računa, nato v skladu z zgornjimi roki"],
-                  ["Podatki mojstra", "do prenehanja sodelovanja in še 5 let"],
+                  ["Certifikati mojstrov", "med veljavnostjo in sodelovanjem, nato praviloma največ 30 dni; zamenjane, umaknjene ali zavrnjene odstranimo najpozneje v 30 dneh"],
+                  ["Drugi podatki mojstra", "do prenehanja sodelovanja in še 5 let"],
                 ]} />
                 <p>
-                  Odprto povpraševanje hranimo, dokler ni preklicano ali zaključeno. Skupaj s povpraševanjem izbrišemo
-                  tudi njegove priloge in zapise o poslani e-pošti.
+                  Povpraševanja ne prekličemo, če glede njega poteka dogovor, izvedba ali spor. Skupaj s povpraševanjem
+                  izbrišemo tudi njegove priloge in zapise o poslani e-pošti. Mojster lahko svoj certifikat kadar koli
+                  izbriše sam.
+                </p>
+                <p>
+                  Dlje hranimo samo podatke, ki jih potrebujemo zaradi zakonske obveznosti, pravnih zahtevkov, odprtega
+                  spora, nedokončanega plačila, sprejete ponudbe, varnostnega incidenta ali zahteve za uveljavljanje
+                  vaših pravic, in samo toliko časa, kolikor je za to potrebno.
+                </p>
+                <p>
+                  Izbrisani podatki iz baze lahko ostanejo v varnostnih kopijah še največ 28 dni. V tem času jih ne
+                  uporabljamo, razen če je treba po okvari obnoviti celotno bazo.
                 </p>
               </Section>
 
