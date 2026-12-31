@@ -8,7 +8,7 @@ export type EscrowStatus =
 
 export type AuditEventType =
   | 'created' | 'paid' | 'released' | 'refunded'
-  | 'dispute_opened' | 'dispute_resolved' | 'cancelled' | 'transfer_reversed'
+  | 'dispute_opened' | 'dispute_resolved' | 'cancelled'
 
 export const ALLOWED_ESCROW_TRANSITIONS: Record<EscrowStatus, EscrowStatus[]> = {
   pending: ['paid', 'cancelled'],
@@ -72,17 +72,6 @@ export async function getEscrowByPaymentIntent(stripePaymentIntentId: string) {
     .maybeSingle()
   if (error) throw new Error(`[ESCROW] getByPI: ${error.message}`)
   if (!data) return null
-  return data
-}
-
-/** The escrow that was paid out with this transfer. */
-export async function getEscrowByTransfer(stripeTransferId: string) {
-  const { data, error } = await supabaseAdmin
-    .from('escrow_transactions')
-    .select('*')
-    .eq('stripe_transfer_id', stripeTransferId)
-    .maybeSingle()
-  if (error) throw new Error(`[ESCROW] getByTransfer: ${error.message}`)
   return data
 }
 

@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
@@ -12,7 +11,7 @@ import {
   loadAiUsageProfile,
   normalizeDailyUsageWindow,
   evaluateAgentTierAccess,
-  claimDailyMessage,
+  incrementDailyUsage,
 } from '@/lib/agents/route-access-policy'
 import { logAgentUsage } from '@/lib/agents/usage-logging'
 import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
@@ -159,27 +158,16 @@ export async function POST(req: NextRequest, { params }: Params) {
     const noContextProvided = !context || Object.keys(context).length === 0
     const cacheKey = useCache && noContextProvided ? buildCacheKey(JSON.stringify([agentType, user.id, claudeMessages, message])) : null
 
-    // Saved answers count too
-    const claim = await claimDailyMessage(user.id, profile, usedToday, dailyLimit)
-    if (!claim.allowed) {
-      return fail(
-        `Dnevni limit dosežen (${dailyLimit} sporočil). Poskusite jutri.`,
-        429,
-        'LIMIT_REACHED',
-        { limit_reached: true, used: claim.used, limit: dailyLimit }
-      )
-    }
-
     if (cacheKey) {
       const cached = await getCachedResponse(cacheKey)
       if (cached) {
         await persistConversation(user.id, agentType, typedConv, history, message, cached)
-        await logUsage(user.id, agentType, 'cached', 0, 0, 0, 0, cacheKey, message)
+        await logUsage(user.id, usedToday, agentType, 'cached', 0, 0, 0, 0, cacheKey, message)
         return success({
           message: cached,
           cached: true,
           agent: agentType,
-          usage: { used: claim.used, limit: dailyLimit === Infinity ? null : dailyLimit },
+          usage: { used: usedToday + 1, limit: dailyLimit === Infinity ? null : dailyLimit },
         })
       }
     }
@@ -196,12 +184,12 @@ export async function POST(req: NextRequest, { params }: Params) {
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
     const startTime = Date.now()
 
-    const response = await claim.spend(() => client.messages.create({
+    const response = await client.messages.create({
       model: modelSelection.modelId,
       max_tokens: AI_CONFIG.MAX_TOKENS,
       system: systemPrompt,
       messages: [...claudeMessages, { role: 'user', content: message }],
-    }))
+    })
 
     const responseMs = Date.now() - startTime
     const assistantText = response.content
@@ -216,7 +204,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     if (cacheKey) await setCachedResponse(cacheKey, assistantText)
     await persistConversation(user.id, agentType, typedConv, history, message, assistantText)
-    await logUsage(user.id, agentType, modelShortName, inputTokens, outputTokens, costUsd, responseMs, cacheKey, message)
+    await logUsage(user.id, usedToday, agentType, modelShortName, inputTokens, outputTokens, costUsd, responseMs, cacheKey, message)
 
     console.log(`[agent/${agentType}] model=${modelSelection.modelId} tokens=${inputTokens}+${outputTokens} cost=$${costUsd.toFixed(6)}`)
 
@@ -225,11 +213,9 @@ export async function POST(req: NextRequest, { params }: Params) {
       cached: false,
       agent: agentType,
       model: modelSelection.modelId,
-      usage: { used: claim.used, limit: dailyLimit === Infinity ? null : dailyLimit },
+      usage: { used: usedToday + 1, limit: dailyLimit === Infinity ? null : dailyLimit },
     })
   } catch (error) {
-    const refused = aiLimitResponse(error)
-    if (refused) return refused
     console.error('[agent/dynamic] error:', error)
     const status = error instanceof Anthropic.APIError ? error.status : 500
     return fail('Napaka pri procesiranju. Poskusite znova.', status, error instanceof Anthropic.APIError ? 'AI_API_ERROR' : 'INTERNAL_ERROR')
@@ -322,6 +308,7 @@ async function persistConversation(
 
 async function logUsage(
   userId: string,
+  usedToday: number,
   agentType: string,
   modelShortName: string,
   inputTokens: number,
@@ -331,8 +318,9 @@ async function logUsage(
   cacheKey: string | null,
   message: string,
 ) {
-  // Awaited: this row is what counts the question (trigger trg_ai_usage_increment)
-  await logAgentUsage({
+  await incrementDailyUsage(userId, usedToday + 1)
+
+  logAgentUsage({
     userId,
     modelUsed: modelShortName,
     tokensInput: inputTokens,
@@ -344,5 +332,5 @@ async function logUsage(
     responseTimeMs: responseMs,
     agentType,
     messagePreviewLimit: AI_CONFIG.MESSAGE_LOG_PREVIEW_LENGTH,
-  })
+  }).catch((err) => console.error(`[agent/${agentType}] usage log failed:`, err))
 }

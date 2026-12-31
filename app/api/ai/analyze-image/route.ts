@@ -1,18 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { aiLimitResponse, isAIQuotaGuardOn, noClaim } from '@/lib/rate-limit/ai-quota'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { analyzeImage, claimAgentCall } from '@/lib/ai/orchestrator'
-import { mapLegacyAgentType } from '@/lib/agents/ai-router'
+import { analyzeImage } from '@/lib/ai/orchestrator'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
-import { logAgentUsage } from '@/lib/agents/usage-logging'
+import { safeLogAgentUsage } from '@/lib/agents/usage-logging'
 
 interface AnalyzeImageRequest {
   imageUrl: string
   analysisType?: 'diagnosis' | 'estimate' | 'general'
 }
-
-/** claimAgentCall reads its count from rows with this name, so the call must be logged under it. */
-const usageAgent = () => (isAIQuotaGuardOn() ? mapLegacyAgentType('video_diagnosis') : 'video_diagnosis')
 
 export async function POST(request: NextRequest) {
   try {
@@ -33,18 +28,17 @@ export async function POST(request: NextRequest) {
     }
 
     const startTime = Date.now()
-    const claim = isAIQuotaGuardOn() ? await claimAgentCall(secCtx.userId, 'video_diagnosis') : noClaim()
-    const result = await claim.spend(() => analyzeImage(body.imageUrl, body.analysisType || 'diagnosis'))
+    const result = await analyzeImage(body.imageUrl, body.analysisType || 'diagnosis')
     const durationMs = Date.now() - startTime
 
-    await logAgentUsage({
+    safeLogAgentUsage({
       userId: secCtx.userId,
       modelUsed: 'claude-sonnet-4-6',
       tokensInput: 1500,
       tokensOutput: 500,
       costUsd: 0.015,
       responseCached: false,
-      agentType: usageAgent(),
+      agentType: 'video_diagnosis',
       responseTimeMs: durationMs,
       endpoint: 'ai/analyze-image',
     })
@@ -61,8 +55,6 @@ export async function POST(request: NextRequest) {
       },
     })
   } catch (error) {
-    const refused = aiLimitResponse(error)
-    if (refused) return refused
     console.error('Image analysis error:', error)
 
     return NextResponse.json(
@@ -117,21 +109,20 @@ export async function PUT(request: NextRequest) {
     } = supabaseAdmin.storage.from('task-images').getPublicUrl(fileName)
 
     const startTime = Date.now()
-    const claim = isAIQuotaGuardOn() ? await claimAgentCall(secCtx.userId, 'video_diagnosis') : noClaim()
-    const result = await claim.spend(() => analyzeImage(
+    const result = await analyzeImage(
       publicUrl,
       analysisType as 'diagnosis' | 'estimate' | 'general'
-    ))
+    )
     const durationMs = Date.now() - startTime
 
-    await logAgentUsage({
+    safeLogAgentUsage({
       userId: secCtx.userId,
       modelUsed: 'claude-sonnet-4-6',
       tokensInput: 1500,
       tokensOutput: 500,
       costUsd: 0.015,
       responseCached: false,
-      agentType: usageAgent(),
+      agentType: 'video_diagnosis',
       responseTimeMs: durationMs,
       endpoint: 'ai/analyze-image',
     })
@@ -145,8 +136,6 @@ export async function PUT(request: NextRequest) {
       recommendations: result.recommendations,
     })
   } catch (error) {
-    const refused = aiLimitResponse(error)
-    if (refused) return refused
     console.error('Image upload/analysis error:', error)
     return NextResponse.json(
       {

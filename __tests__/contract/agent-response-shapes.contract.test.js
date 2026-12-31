@@ -302,7 +302,7 @@ describe('Generic /api/agent/[agentType] compatibility contract', () => {
   it('POST keeps message field and adds canonical ok/data', () => {
     expect(routeSrc.genericAgent).toMatch(/return success\(\{\s*message: cached,/)
     expect(routeSrc.genericAgent).toMatch(/return success\(\{\s*message: assistantText,/)
-    expect(routeSrc.genericAgent).toMatch(/usage:\s*\{ used: claim\.used, limit:/)
+    expect(routeSrc.genericAgent).toMatch(/usage:\s*\{ used: usedToday \+ 1, limit:/)
   })
 
   it('DELETE keeps success field and adds canonical ok/data', () => {
@@ -367,8 +367,7 @@ describe('Phase-1 dual-shape compatibility (offer-comparison/task-description/vi
 describe('Usage logging / cost tracking side-effect contract', () => {
   it('chat keeps ai usage log + cost estimation side-effects', () => {
     expect(routeSrc.chat).toMatch(/from\('ai_usage_logs'\)\.insert\(|logAgentUsage\(/)
-    // The trigger on ai_usage_logs adds the lifetime totals; the route must not add them again
-    expect(routeSrc.chat).not.toMatch(/ai_total_tokens_used:/)
+    expect(routeSrc.chat).toMatch(/ai_total_tokens_used/)
     expect(routeSrc.chat).toMatch(/estimateCost\(/)
   })
 

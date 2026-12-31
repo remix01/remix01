@@ -1,18 +1,15 @@
 import 'server-only'
 
-import { randomUUID } from 'crypto'
 import {
   AgentAccessError,
   QuotaExceededError,
   assertAgentAllowed,
-  claimAgentCall,
   executeAgent,
   type AgentExecutionOptions,
 } from '@/lib/ai/orchestrator'
 import { isAIAvailable } from '@/lib/ai/ai-guard'
 import { mapLegacyAgentType } from '@/lib/agents/ai-router'
 import { callLLM } from '@/lib/llm/pool'
-import { AIQuotaUnavailableError, isAIQuotaGuardOn } from '@/lib/rate-limit/ai-quota'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { isFlagOn } from './flags'
 
@@ -27,9 +24,7 @@ Never promise prices, make decisions for the user, or recommend a specific craft
  * When it stops before those checks (no API key, open circuit) they run here,
  * so a pool with only Ollama configured still works and still counts.
  */
-export async function runConciergeAgent(input: AgentExecutionOptions): Promise<{ response: string }> {
-  // Claude and the pool answer the same question, so they share one id and one place in the quota.
-  const options = isAIQuotaGuardOn() ? { ...input, requestId: input.requestId ?? randomUUID() } : input
+export async function runConciergeAgent(options: AgentExecutionOptions): Promise<{ response: string }> {
   try {
     return await executeAgent(options)
   } catch (error) {
@@ -37,14 +32,12 @@ export async function runConciergeAgent(input: AgentExecutionOptions): Promise<{
       !isFlagOn('LLM_POOL_ENABLED') ||
       error instanceof AgentAccessError ||
       error instanceof QuotaExceededError ||
-      error instanceof AIQuotaUnavailableError ||
       options.abortSignal?.aborted ||
       options.imageUrl // the pool is text only
     ) {
       throw error
     }
-    if (isAIQuotaGuardOn()) await claimAgentCall(options.userId, options.agentType, options.requestId)
-    else if (!isAIAvailable()) await assertAgentAllowed(options.userId, options.agentType)
+    if (!isAIAvailable()) await assertAgentAllowed(options.userId, options.agentType)
 
     const result = await callLLM([{ role: 'user', content: options.userMessage }], {
       systemPrompt: [options.systemPromptOverride ?? POOL_SYSTEM_PROMPT, options.additionalContext]

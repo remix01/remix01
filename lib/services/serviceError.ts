@@ -9,8 +9,6 @@ export type ServiceErrorCode =
   | 'RATE_LIMIT'
   | 'CONFLICT'
   | 'PAYMENTS_DISABLED'
-  | 'CRAFTSMAN_NOT_READY'
-  | 'STRIPE_UNAVAILABLE'
 
 export class ServiceError extends Error {
   constructor(

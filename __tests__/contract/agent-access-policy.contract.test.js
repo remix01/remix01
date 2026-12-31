@@ -18,9 +18,7 @@ describe('Agent routes use shared access policy (progressive migration)', () => 
     for (const source of [dynamicRoute, materialsRoute, jobSummaryRoute, quoteRoute, chatRoute]) {
       expect(source).toMatch(/loadAiUsageProfile/)
       expect(source).toMatch(/normalizeDailyUsageWindow/)
-      // One row in ai_usage_logs counts the question; a second counter would count it twice
-      expect(source).toMatch(/await (logAgentUsage|logUsage)\(/)
-      expect(source).not.toMatch(/ai_messages_used_today: |incrementDailyUsage/)
+      expect(source).toMatch(/incrementDailyUsage/)
     }
 
     for (const source of [dynamicRoute, materialsRoute, jobSummaryRoute, quoteRoute]) {
