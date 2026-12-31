@@ -35,8 +35,9 @@ Brez `ANTHROPIC_API_KEY` usmerjevalnik ne pomaga: namenjen je izpadu, ne zamenja
 
 ## Pred vklopom
 
-1. Preizkus s pravim ključem OpenAI. Oblika zahtevka je preverjena samo proti lažnemu strežniku.
-2. Primerjava slovenskih odgovorov obeh modelov, tudi z orodji in sliko.
-3. Staging z `AI_BUDGET_MODE=measure`, nato posebna odobritev lastnika za produkcijo.
+1. ~~Pravi OpenAI~~ in ~~staging z `AI_BUDGET_MODE=measure`~~: opravljeno 31. 12. 2026.
+2. Staging skupaj z `AI_QUOTA_GUARD_ENABLED=true`, kot je v produkciji.
+3. Primerjava slovenskih odgovorov s Claudom.
+4. Posebna odobritev lastnika za produkcijo.
 
 Umik: `LLM_ROUTER_ENABLED=false` in nova objava.
