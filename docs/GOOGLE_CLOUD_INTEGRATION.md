@@ -36,7 +36,7 @@ VERIFIED = potrjeno na pravih podatkih.
 | Zunanji izvajalci iz AJPES | IMPLEMENTED, TESTED, **NOT CONNECTED** | v produkciji ni tabel in ne zastavic; ključ `AJPES_HVD_API_KEY` je nastavljen |
 | AI Concierge (`/api/v1/concierge`) | IMPLEMENTED, CONNECTED, TESTED | Claude |
 | `/api/agent/chat` | IMPLEMENTED, CONNECTED, TESTED | Claude |
-| Gemini, besedilo in slike | IMPLEMENTED, **ne deluje** | `gemini-1.5-flash` je ugasnjen; popravek je v #876 |
+| Gemini, besedilo in slike | CONNECTED | #876 je v `main`: `gemini-3.5-flash-lite` namesto ugasnjenega `gemini-1.5-flash` |
 | Gemini, vektorji (`rag.ts`) | IMPLEMENTED, **ne deluje** | `text-embedding-004` je po ugotovitvi iz #876 ugasnjen |
 | Skupni LLM router | NOT CONNECTED | #875, osnutek |
 | Kvote / proračuni AI | IMPLEMENTED, izklopljeno / NOT CONNECTED | #873 združen, #874 osnutek |
