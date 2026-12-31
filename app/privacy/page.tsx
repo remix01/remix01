@@ -146,7 +146,7 @@ export default function PrivacyPage() {
                   ["Sentry", "odkrivanje napak, snemanje dela sej", "tehnični podatki, potek uporabe strani"],
                   ["PostHog", "analitika uporabe", "obiskane strani, dejanja na strani"],
                   ["Google", "Analytics, prijava z Google računom, zemljevidi", "podatki o obisku, podatki računa ob prijavi, vpisani kraj"],
-                  ["Google (Gemini)", "rezervni ponudnik za funkcije AI", "besedilo in slike, ki jih pošljete funkcijam AI, in podatki povpraševanja"],
+                  ["Google (Gemini)", "rezervni ponudnik za funkcije AI", "besedilo, ki ga vpišete, in podatki povpraševanja"],
                 ]} />
                 <p>
                   Nekateri ponudniki podatke obdelujejo zunaj Evropskega gospodarskega prostora. V tem primeru
