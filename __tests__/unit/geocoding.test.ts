@@ -70,6 +70,17 @@ describe('geocodeLocation', () => {
     expect(logged).not.toMatch(/Skrivna|test-key/)
   })
 
+  it('logs why Google refused, with the key masked', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ status: 'REQUEST_DENIED', results: [], error_message: 'Key test-key: referer restrictions' }) })
+    expect(await geocodeLocation('Neznani kraj')).toBeNull()
+    expect(warn.mock.calls.flat().join(' ')).toContain('Key ***: referer restrictions')
+  })
+
+  it('does not ask Google about a place that names a foreign country', async () => {
+    expect(await geocodeLocation('Jesenice, Češka')).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('stays silent when the place does not exist', async () => {
     answer('ZERO_RESULTS')
     expect(await geocodeLocation('Neznani kraj')).toBeNull()

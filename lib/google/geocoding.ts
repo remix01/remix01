@@ -1,5 +1,5 @@
 import { env, hasGoogleMaps } from '@/lib/env'
-import { distanceKm, knownTown, toCoordinates } from '@/lib/geo/slovenia'
+import { distanceKm, knownTown, namesForeignCountry, toCoordinates } from '@/lib/geo/slovenia'
 
 // The customer waits for this while submitting an inquiry
 const TIMEOUT_MS = 3000
@@ -22,7 +22,8 @@ function findAddressComponent(components: any[], type: string): string | null {
 }
 
 /** Only the reason: neither the address nor the key may reach the logs. */
-const warn = (reason: string) => console.warn(JSON.stringify({ level: 'warn', event: 'geocoding_failed', reason }))
+const warn = (reason: string, detail?: string) =>
+  console.warn(JSON.stringify({ level: 'warn', event: 'geocoding_failed', reason, detail }))
 
 /**
  * A place in Slovenia. Towns we know are answered without a call; the rest costs one Google request.
@@ -31,7 +32,8 @@ const warn = (reason: string) => console.warn(JSON.stringify({ level: 'warn', ev
  */
 export async function geocodeLocation(input: string): Promise<GeocodeResult | null> {
   const query = input.trim()
-  if (!query || !hasGoogleMaps()) return null
+  // Google is asked for Slovenia only and could turn "Jesenice, Češka" into our Jesenice
+  if (!query || !hasGoogleMaps() || namesForeignCountry(query)) return null
 
   const town = knownTown(query)
   if (town) {
@@ -56,7 +58,9 @@ export async function geocodeLocation(input: string): Promise<GeocodeResult | nu
     if (data?.status === 'ZERO_RESULTS') return null
     if (data?.status !== 'OK' || !Array.isArray(data?.results)) {
       // REQUEST_DENIED: wrong key restriction or API not enabled. OVER_QUERY_LIMIT: quota or billing.
-      warn(String(data?.status ?? 'invalid answer'))
+      // Google's message says which one it is; it does not name the address.
+      const message = typeof data?.error_message === 'string' ? data.error_message : undefined
+      warn(String(data?.status ?? 'invalid answer'), message?.replaceAll(env.GOOGLE_MAPS_API_KEY, '***').slice(0, 200))
       return null
     }
 

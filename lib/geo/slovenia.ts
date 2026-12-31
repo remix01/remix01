@@ -175,6 +175,8 @@ const FOREIGN_COUNTRY = new RegExp(
   ].join('|')})$`
 )
 
+export const namesForeignCountry = (value: string) => FOREIGN_COUNTRY.test(normalizeCity(value))
+
 function townByPostal(postal: number): Town | undefined {
   // Delivery offices of the big cities: 1101–1133 Ljubljana, 2101–2116 Maribor, ...
   const main = postal > 1000 && postal < 1200 ? 1000 : postal > 2000 && postal < 2200 ? 2000 : postal
@@ -191,7 +193,7 @@ function townByName(value: string): Town | undefined {
 }
 
 function findTown(value: string | null | undefined): Town | undefined {
-  if (!value || FOREIGN_COUNTRY.test(normalizeCity(value))) return undefined
+  if (!value || namesForeignCountry(value)) return undefined
 
   // A postal code stands before the town and decides between towns of the same name.
   // Elsewhere four digits may be a house number, so there the name goes first.
