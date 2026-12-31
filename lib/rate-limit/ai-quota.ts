@@ -181,12 +181,21 @@ export function nextUtcMonth(now = new Date()): number {
   return Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
 }
 
+const followedPaidAttempt = new WeakSet<Error>()
+
+/** The error stays what it is for the routes, but an earlier attempt for the same question may have been billed. */
+export function markPaid<T>(error: T): T {
+  if (error instanceof Error) followedPaidAttempt.add(error)
+  return error
+}
+
 /**
  * True when the provider certainly did not run (and bill) the call. A timeout, a dropped
  * connection and a server error prove nothing. When the SDK repeats calls by itself, a refusal
  * for overload may follow an attempt that did run.
  */
 export function isUnbilled(error: unknown, { mayHaveRetried = false } = {}): boolean {
+  if (error instanceof Error && followedPaidAttempt.has(error)) return false
   if (error instanceof UnbilledError) return true
   if (error instanceof AIQuotaExhaustedError || error instanceof AIQuotaUnavailableError) return true // never sent
   if (!(error instanceof Anthropic.APIError) || error.status === undefined) return false

@@ -299,6 +299,7 @@ export async function POST(req: NextRequest) {
 
     let costUsd = maxCostUsd
     let unclearUsd = 0
+    let refused = false
     let answer: ModelAnswer | null = null
     if (claudeReady) {
       try {
@@ -306,14 +307,16 @@ export async function POST(req: NextRequest) {
         costUsd = result.costUsd
         unclearUsd = result.unclearUsd
         answer = result.data
-        if (isRouterOn()) reportOutcome('anthropic', result.tokensIn > 0)
+        refused = isRouterOn() && result.refused
+        // A wrong request says nothing about Claude.
+        if (isRouterOn() && (result.tokensIn > 0 || !refused)) reportOutcome('anthropic', result.tokensIn > 0)
         Object.assign(usage, { tokens_in: result.tokensIn, tokens_out: result.tokensOut, cost_usd: costUsd })
       } finally {
         if (!user) await settleGuestBudget(requestId, costUsd)
       }
     }
 
-    if (!answer && user && usePool) {
+    if (!answer && user && usePool && !refused) {
       const poolStartedAt = Date.now()
       // Together with Claude the question never costs more or takes longer than these two limits.
       const { data, model: pooledModel, spent } = await generateStructuredFromPool(request, {

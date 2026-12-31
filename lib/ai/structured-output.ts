@@ -9,6 +9,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { z } from 'zod'
 import { CLAUDE_COSTS, claudeParams } from '@/lib/ai/models'
+import { isProviderFault } from '@/lib/llm/router'
 import { isAIQuotaGuardOn, isUnbilled } from '@/lib/rate-limit/ai-quota'
 import { zodToOpenApiSchema } from '@/lib/openapi/zodToOpenApi'
 
@@ -284,7 +285,8 @@ export const maxStructuredCost = <T>(request: StructuredRequest<T>) => maxAttemp
  */
 export async function generateStructured<T>(client: Anthropic, request: StructuredRequest<T>) {
   // unclearUsd: what a failed call may have cost although costUsd does not count it
-  const result = { data: null as T | null, tokensIn: 0, tokensOut: 0, costUsd: 0, unclearUsd: 0 }
+  // refused: the model declined the question, or the request itself is wrong. Not for another provider.
+  const result = { data: null as T | null, tokensIn: 0, tokensOut: 0, costUsd: 0, unclearUsd: 0, refused: false }
 
   for (let attempt = 1; attempt <= STRUCTURED_ATTEMPTS && result.data === null; attempt++) {
     try {
@@ -299,9 +301,11 @@ export async function generateStructured<T>(client: Anthropic, request: Structur
 
       const text = response.content.map((block) => (block.type === 'text' ? block.text : '')).join('')
       // With any other stop reason (max_tokens, refusal) the output may not match the schema.
+      if (response.stop_reason === 'refusal') result.refused = true
       if (response.stop_reason === 'end_turn') result.data = request.parse(parseJson(text))
       if (result.data === null) console.warn(`[structured-output] Invalid output, attempt ${attempt}, stop: ${response.stop_reason}`)
     } catch (error) {
+      if (!isProviderFault(error)) result.refused = true
       // An error response is not billed. After a timeout or a dropped connection
       // the call may still have run, so its full cost is counted.
       // A server error proves nothing either, so the guard counts it as well.

@@ -39,7 +39,7 @@ import { GET as getEvidence } from '@/app/api/concierge/evidence/[requestId]/rou
 import { POST } from '@/app/api/v1/concierge/route'
 import { assertAgentAllowed, QuotaExceededError } from '@/lib/ai/orchestrator'
 import { FALLBACK_REPLY } from '@/lib/concierge/reply'
-import { reportOutcome } from '@/lib/llm/router'
+import { isPaused, reportOutcome } from '@/lib/llm/router'
 
 const FLAGS = ['CONCIERGE_TRACE_ENABLED', 'CONCIERGE_EVIDENCE_ENABLED', 'LLM_POOL_ENABLED', 'LLM_ROUTER_ENABLED']
 const output = {
@@ -219,6 +219,23 @@ describe('LLM pool', () => {
     } finally {
       reportOutcome('anthropic', true)
     }
+  })
+
+  it.each([
+    ['a refusal', () => create.mockResolvedValue({ content: [], stop_reason: 'refusal', usage: { input_tokens: 10, output_tokens: 1 } })],
+    ...[400, 413, 422].map((status) => [`${status}`, () => create.mockRejectedValue(Anthropic.APIError.generate(status, {}, 'no', new Headers()))] as const),
+  ])('the router does not take the question to OpenAI after %s, and Claude is not paused', async (_name, prepare) => {
+    process.env.LLM_ROUTER_ENABLED = 'true'
+    signIn('u1')
+    prepare()
+    const request = jest.spyOn(global, 'fetch')
+    for (let i = 0; i < 4; i++) expect((await ask()).data.reply).toBe(FALLBACK_REPLY.sl)
+    expect(request).not.toHaveBeenCalled()
+    expect(isPaused('anthropic')).toBe(false)
+    // Without the router the pool works as before
+    delete process.env.LLM_ROUTER_ENABLED
+    process.env.LLM_POOL_ENABLED = 'true'
+    expect((await ask()).data.reply).toContain('Zaprite ventil.')
   })
 
   it('does not go around the quota, and is not for guests', async () => {

@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { env } from '@/lib/env'
-import { UnbilledError, isUnbilled } from '@/lib/rate-limit/ai-quota'
+import { UnbilledError, isUnbilled, markPaid } from '@/lib/rate-limit/ai-quota'
 
 /**
  * One way to the language models for all agents (docs/LLM_ROUTER.md, LLM_ROUTER_ENABLED).
@@ -161,7 +161,7 @@ const isAccountProblem = (error: unknown) =>
   ((error instanceof Anthropic.APIError || error instanceof UnbilledError) && (error.status === 401 || error.status === 403))
 
 /** False when the request itself is at fault: the next provider would refuse it too. */
-function isProviderFault(error: unknown): boolean {
+export function isProviderFault(error: unknown): boolean {
   if (!(error instanceof Anthropic.APIError) && !(error instanceof UnbilledError)) return true
   return isAccountProblem(error) || ![400, 413, 422].includes(error.status ?? 0)
 }
@@ -191,6 +191,9 @@ export async function routeMessage(params: Params, options: Anthropic.RequestOpt
   const order: Provider[] = isPaused('anthropic') && !isPaused('openai') ? ['openai', 'anthropic'] : ['anthropic', 'openai']
   const errors: Partial<Record<Provider, unknown>> = {}
   let empty: Anthropic.Message | undefined
+  // The caller gives the place in the quota back after an unbilled error, so none may hide a paid attempt.
+  let paid = false
+  const failed = (error: unknown) => (paid ? markPaid(error) : error)
 
   for (const provider of order) {
     try {
@@ -201,14 +204,16 @@ export async function routeMessage(params: Params, options: Anthropic.RequestOpt
         return answer
       }
       empty ??= answer
+      paid = true
       console.warn(`[llm/router] ${provider} sent an empty answer`)
     } catch (error) {
-      if (attempts.isRefused(error)) throw error
-      if (options?.signal?.aborted) throw error
+      if (!isUnbilled(error)) paid = true
+      if (attempts.isRefused(error)) throw failed(error)
+      if (options?.signal?.aborted) throw failed(error)
       errors[provider] = error
       if (!isProviderFault(error)) {
         // The routes know the errors of Claude. What OpenAI does not accept says nothing about Claude.
-        if (provider === 'anthropic') throw error
+        if (provider === 'anthropic') throw failed(error)
         console.warn('[llm/router] openai did not accept the request')
         continue
       }
@@ -218,11 +223,7 @@ export async function routeMessage(params: Params, options: Anthropic.RequestOpt
     }
   }
   if (empty) return empty
-  // The caller gives the place in the quota back after an unbilled error, so none may hide a paid attempt.
-  if (isUnbilled(errors.anthropic, { mayHaveRetried: true }) && !isUnbilled(errors.openai)) {
-    throw new Error('All LLM providers failed', { cause: errors.anthropic })
-  }
-  throw errors.anthropic
+  throw failed(errors.anthropic)
 }
 
 /** The model that a call is recorded and priced under. */

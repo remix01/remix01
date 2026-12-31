@@ -133,6 +133,35 @@ describe('when both fail', () => {
   })
 })
 
+describe('the place in the quota after a paid first attempt', () => {
+  const place = async () => isUnbilled(await ask().catch((e) => e), { mayHaveRetried: true })
+  const endBudgetAt = (model: string) =>
+    mockRpc.mockImplementation(async (_fn, args) => ({ data: args.p_model === model ? 'users/day' : null, error: null }))
+
+  it.each([
+    ['a timeout', () => create.mockRejectedValue(new APIConnectionTimeoutError()), false],
+    ['an empty answer', () => create.mockResolvedValue(claudeSays(' ')), false],
+    ['an overload, which is not billed', () => create.mockRejectedValue(failure(529)), true],
+  ])('%s of Claude, then the budget ends: given back: %s', async (_name, prepare, back) => {
+    prepare()
+    endBudgetAt('gpt-6-luna')
+    const error = await ask().catch((e) => e)
+    expect(error).toBeInstanceOf(AIQuotaExhaustedError) // still 429 for the routes
+    expect(isUnbilled(error, { mayHaveRetried: true })).toBe(back)
+  })
+  it.each([
+    ['fails', () => fetchMock.mockRejectedValue(new Error('down')), false],
+    ['sends nothing', () => fetchMock.mockResolvedValue(openaiSays({ content: '' })), false],
+    ['refuses the key', () => fetchMock.mockResolvedValue({ ok: false, status: 401 }), true],
+  ])('OpenAI is first and %s, then Claude answers 400', async (_name, prepare, back) => {
+    for (let i = 0; i < 3; i++) reportOutcome('anthropic', false)
+    prepare()
+    create.mockRejectedValue(failure(400))
+    expect(await place()).toBe(back)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('pause', () => {
   it('skips Claude after three failures, asks it again after a minute', async () => {
     const now = jest.spyOn(Date, 'now')
