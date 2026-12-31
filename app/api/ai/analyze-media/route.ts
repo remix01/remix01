@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { executeAgent } from '@/lib/ai/orchestrator'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
 
@@ -24,6 +25,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true, data: ai.response })
   } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
     console.error('[analyze-media] error:', error)
     return NextResponse.json({ success: false, error: 'Napaka pri AI analizi medija' }, { status: 500 })
   }

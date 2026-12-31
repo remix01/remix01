@@ -7,6 +7,7 @@ import {
   normalizeDailyUsageWindow,
   evaluateAgentTierAccess,
 } from '@/lib/agents/route-access-policy'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import type { AIAgentType } from '@/lib/agents/ai-router'
 
 export interface AISecurityContext {
@@ -51,7 +52,14 @@ export async function validateAIRequest(
   const rateLimitResponse = await checkAIRateLimit(request, user.id)
   if (rateLimitResponse) return { error: rateLimitResponse }
 
-  const profile = await loadAiUsageProfile(user.id)
+  let profile: Awaited<ReturnType<typeof loadAiUsageProfile>>
+  try {
+    profile = await loadAiUsageProfile(user.id)
+  } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return { error: refused }
+    throw error
+  }
   const tier = (profile?.subscription_tier ?? 'start') as string
   const usedToday = await normalizeDailyUsageWindow(user.id, profile)
 

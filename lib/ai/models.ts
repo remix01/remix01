@@ -26,3 +26,37 @@ export function claudeParams(model: string, replyTokens: number, temperature?: n
     ? { model, max_tokens: replyTokens + THINKING_HEADROOM, output_config: { effort: 'low' as const } }
     : { model, max_tokens: replyTokens, temperature }
 }
+
+/**
+ * The other providers, asked when Claude fails.
+ * Retirements: https://developers.openai.com/api/docs/deprecations, https://ai.google.dev/gemini-api/docs/deprecations
+ */
+export const OPENAI_MODEL = 'gpt-6-luna'
+export const GEMINI_MODEL = 'gemini-3.5-flash-lite'
+
+/** USD per 1M tokens */
+export const OPENAI_COSTS = {
+  // Prompts up to 272,000 tokens; longer ones cost more
+  [OPENAI_MODEL]: { input: 0.1, output: 0.5 },
+}
+export const GEMINI_COSTS = {
+  // The output includes thinking
+  [GEMINI_MODEL]: { input: 0.3, output: 2.5 },
+}
+
+/**
+ * Chat Completions parameters. The model above takes `max_completion_tokens`, reasons unless told
+ * otherwise, and then rejects tools and `temperature`. Older models keep theirs.
+ */
+export function openaiParams(model: string, replyTokens: number, temperature?: number) {
+  return model in OPENAI_COSTS
+    ? { model, max_completion_tokens: replyTokens, reasoning_effort: 'none' as const }
+    : { model, max_tokens: replyTokens, temperature }
+}
+
+/** Thinking cannot be turned off, only kept at its lowest level. */
+export function geminiConfig(model: string, replyTokens: number, temperature?: number) {
+  return model in GEMINI_COSTS
+    ? { maxOutputTokens: replyTokens, thinkingConfig: { thinkingLevel: 'minimal' as const } }
+    : { maxOutputTokens: replyTokens, temperature }
+}

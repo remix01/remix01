@@ -1,5 +1,6 @@
 import { createHash } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { executeAgent } from '@/lib/ai/orchestrator'
 import { executeRedisOperation } from '@/lib/cache/redis-client'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
@@ -89,6 +90,8 @@ ${JSON.stringify(offers)}
 
     return NextResponse.json({ success: true, data: parsed, cached: false })
   } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
     console.error('[analyze-offers] error:', error)
     return NextResponse.json({ success: false, error: 'Napaka pri AI analizi ponudb.' }, { status: 500 })
   }

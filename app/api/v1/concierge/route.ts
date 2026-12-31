@@ -7,7 +7,7 @@ import { isAIAvailable } from '@/lib/ai/ai-guard'
 import { detectLanguage } from '@/lib/ai/concierge-language'
 import { determineRouting } from '@/lib/ai/concierge-routing'
 import { CLAUDE_HAIKU, CLAUDE_SONNET } from '@/lib/ai/models'
-import { AgentAccessError, assertAgentAllowed, QuotaExceededError } from '@/lib/ai/orchestrator'
+import { AgentAccessError, assertAgentAllowed, claimAgentCall, QuotaExceededError } from '@/lib/ai/orchestrator'
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
 import {
   ConciergeReplySchema,
@@ -44,6 +44,7 @@ import { logExplorationEvent } from '@/lib/concierge/trace'
 import { logMatches } from '@/lib/concierge/worker'
 import { getActiveCategoriesPublic } from '@/lib/dal/categories'
 import { Logger } from '@/lib/logger/logger'
+import { AIQuotaUnavailableError, isAIQuotaGuardOn, type AIClaim } from '@/lib/rate-limit/ai-quota'
 import {
   checkAIRateLimit,
   reserveGuestBudget,
@@ -158,6 +159,16 @@ export async function POST(req: NextRequest) {
     }
     const fixed = (texts: typeof FALLBACK_REPLY) => fixedAnswer(texts, language, state.slots, categories)
     const fallback = () => ok(toReply(fixed(FALLBACK_REPLY), { fallback: true }))
+    /** The limits could not be checked, so no AI call was made (AI_QUOTA_GUARD_ENABLED). */
+    const unavailable = () =>
+      NextResponse.json(
+        {
+          ok: false as const,
+          error: { code: 'AI_UNAVAILABLE', message: FALLBACK_REPLY[language] },
+          data: toReply(fixed(FALLBACK_REPLY), { fallback: true, limit: 'unavailable' }),
+        },
+        { status: 503, headers: { 'Retry-After': '30' } }
+      )
     const limited = (texts: typeof DAILY_LIMIT_REPLY, limit: string, retryAfter: number | string) =>
       NextResponse.json(
         {
@@ -169,6 +180,7 @@ export async function POST(req: NextRequest) {
       )
 
     const tooFast = await checkAIRateLimit(req, user?.id)
+    if (tooFast?.status === 503) return unavailable()
     if (tooFast) return limited(TOO_FAST_REPLY, 'minute', tooFast.headers.get('Retry-After') ?? 60)
 
     await logExplorationEvent(requestId, 'description_received', {
@@ -225,22 +237,33 @@ export async function POST(req: NextRequest) {
     const cached = await readCache(cacheKey)
     if (cached) return await respond(cached, mergeSlots(state.slots, cached), true)
 
+    let claim: AIClaim | null = null
     if (user) {
       try {
-        await assertAgentAllowed(user.id, QUOTA_AGENT)
+        if (isAIQuotaGuardOn()) claim = await claimAgentCall(user.id, QUOTA_AGENT, requestId)
+        else await assertAgentAllowed(user.id, QUOTA_AGENT)
       } catch (error) {
+        if (error instanceof AIQuotaUnavailableError) return unavailable()
         if (error instanceof QuotaExceededError) return limited(DAILY_LIMIT_REPLY, 'user_daily', secondsToUtcMidnight())
         if (error instanceof AgentAccessError) return fail('FORBIDDEN', 'Vaš paket ne vključuje AI pomočnika.', 403)
         throw error
       }
-    } else if (!(await withinGuestDailyLimit(req))) {
-      return limited(DAILY_LIMIT_REPLY, 'guest_daily', secondsToUtcMidnight())
+    } else {
+      try {
+        if (!(await withinGuestDailyLimit(req, requestId))) return limited(DAILY_LIMIT_REPLY, 'guest_daily', secondsToUtcMidnight())
+      } catch (error) {
+        if (error instanceof AIQuotaUnavailableError) return unavailable()
+        throw error
+      }
     }
 
     // Signed-in only: the shared guest budget is reserved at the price of one known model.
     const usePool = Boolean(user) && isFlagOn('LLM_POOL_ENABLED')
     const claudeReady = isAIAvailable() && Boolean(process.env.ANTHROPIC_API_KEY)
-    if (!claudeReady && !usePool) return fallback()
+    if (!claudeReady && !usePool) {
+      await claim?.release()
+      return fallback()
+    }
 
     const request = {
       model,
@@ -255,7 +278,7 @@ export async function POST(req: NextRequest) {
     if (!user) {
       const budget = await reserveGuestBudget({ requestId, maxCostUsd, model, intent })
       if (budget === 'exhausted') return limited(DAILY_LIMIT_REPLY, 'guest_budget', secondsToUtcMidnight())
-      if (budget === 'unavailable') return fallback()
+      if (budget === 'unavailable') return isAIQuotaGuardOn() ? unavailable() : fallback()
     }
 
     let costUsd = maxCostUsd
@@ -285,6 +308,8 @@ export async function POST(req: NextRequest) {
       usage.tokens_out += spent.outputTokens
       usage.cost_usd += spent.costUsd
     }
+    // Every provider refused the question before running it, so it does not count.
+    if (!answer && usage.cost_usd === 0 && (!claudeReady || costUsd === 0)) await claim?.release()
     // One row per question, whoever answered: the daily quota counts rows.
     if (user && usage.tokens_in > 0) {
       await logUsage(user.id, usage.tokens_in, usage.tokens_out, usage.cost_usd, Date.now() - startedAt, servedBy)
