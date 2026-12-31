@@ -1,6 +1,6 @@
 # Pripravljenost za objavo
 
-Stanje 31. decembra 2026, `main` pri `4fcf6c9`. Nič od spodnjega ni združeno ali vklopljeno v produkciji.
+Stanje 31. decembra 2026, `main` pri `fad1224`. Od spodnjega je združen samo #871; vklopljeno ni nič.
 
 **PASS** = preverjeno v tem pregledu. **PASS (PR)** = izid je zapisan v opisu PR-ja in tu ni bil ponovljen. **NOT RUN** = ni preizkušeno.
 
@@ -10,9 +10,8 @@ Stanje 31. decembra 2026, `main` pri `4fcf6c9`. Nič od spodnjega ni združeno a
 
 | PR | Zadnji commit | Odvisnost | CI | Staging | Migracija | Flag | GO/NO-GO | Kaj potrebuje lastnik |
 |---|---|---|---|---|---|---|---|---|
-| #871 Stripe Connect mojstra | `4a909cc` | – | zelen | testni način PASS (PR); obrazec pri Stripu NOT RUN | – | – | **GO** | Vedeti, da gumb »Poveži Stripe« po objavi deluje za prave mojstre |
-| #872 plačilna stran | `8df18cf` | po #871 | zelen, razen GitGuardian (testna vrednost) | NOT RUN; API PASS (PR); kartica in 3-D Secure v brskalniku NOT RUN | – | `CUSTOMER_CHECKOUT_ENABLED` izklopljen | **GO** z izklopljeno zastavico | Prijavo GitGuardian 44510787 označiti kot lažno |
-| #881 spori, idempotentnost, razveljavitve | glej PR | po #871 in #872 | glej PR | NOT RUN; dogodki iz Stripe Sandboxa PASS | – | – | **GO** po razrešitvi treh konfliktov | V Stripu vključiti tri dogodke (spodaj) |
+| #872 plačilna stran | `309073c` | – | zelen, razen GitGuardian (testna vrednost) | NOT RUN; API PASS (PR); kartica in 3-D Secure v brskalniku NOT RUN | – | `CUSTOMER_CHECKOUT_ENABLED` izklopljen | **GO** z izklopljeno zastavico | Prijavo GitGuardian 44510787 označiti kot lažno |
+| #881 spori, idempotentnost, razveljavitve | glej PR | po #872 | glej PR | NOT RUN; dogodki iz Stripe Sandboxa PASS | – | – | **GO** po razrešitvi dveh konfliktov z #872 | V Stripu vključiti tri dogodke (spodaj) |
 | #874 finančni limiti AI | `bc60159` | – | zelen | `off`, `measure`, `enforce` s pravim OpenAI PASS; pravi Claude in opozorila NOT RUN | dve v `migrations_after_release`, ob združitvi se ne izvedeta | `AI_BUDGET_MODE` ni nastavljen = `off` | **GO** z `off` | Pozneje odobriti `measure`, nato `enforce` |
 | #880 politika zasebnosti | `c29284e` | po 1. 1. 2027 | zelen | ni potreben | – | – | **NO-GO do 1. 1. 2027**, nato GO | Potrditi besedilo. Pravnega pregleda ni bilo |
 | #875 usmerjevalnik LLM | `67ae1ab` | po #874 | zelen | PASS na zadnji različici, pravi OpenAI; pravi Claude NOT RUN | – | `LLM_ROUTER_ENABLED` izklopljen | **GO** po #874 in #880 | Pozneje odobriti vklop |
@@ -25,6 +24,7 @@ Stanje 31. decembra 2026, `main` pri `4fcf6c9`. Nič od spodnjega ni združeno a
 
 ## A. Že združeno in preverjeno
 
+- **#871 Stripe Connect mojstra:** združen 31. 12. 2026 (`fad1224`), produkcija READY. PASS: `/api/health`, javne strani, poti Connect brez prijave 401, nepodpisan webhook 400, brez novih napak v dnevniku. NOT RUN: prava registracija mojstra pri Stripu. V Stripu preverite, da webhook prejema `account.updated` povezanih računov.
 - **#878 registracija mojstra:** kategorija, kraj in območje dela se zapišejo v profil. PASS (testi). Če zapis ne uspe, se račun odstrani.
 - **#879 mizarstvo:** kategorija je v produkciji, izklopljena. Izklopljena ni v katalogu in nima strani; povpraševanje čaka skrbnika. Ko jo vklopite, postane samostojna izbira pri registraciji, kovinarstvo pa ostane ločeno. PASS (testi).
 - **#864–#867, #868, #873, #876:** v `main`. Pri #868 je bila najdena napaka: rok za odpoved je začel teči že ob sprejemu e-pošte pri ponudniku. Popravek je v #870. V produkciji napaka nima učinka, dokler so obvestila izklopljena.
@@ -33,7 +33,7 @@ Znana vrzel: mojster, ki se registrira z Googlom, nima kategorije, kraja in obmo
 
 ## B. Pripravljeno za združitev (zastavice izklopljene)
 
-#871, #872, #881, #874, #875 (po #874 in #880), #877. Z odobritvijo migracij še #870 in #869.
+#872, #881, #874, #875 (po #874 in #880), #877. Z odobritvijo migracij še #870 in #869.
 
 ## C. Blokirano
 
@@ -72,7 +72,7 @@ Vrednosti produkcijskih zastavic niso bile prebrane, preverjena so samo imena. P
 
 ## Vrstni red
 
-1. #871 → #872 → #881
+1. #872 → #881 (#871 je že združen)
 2. #874 (`off`)
 3. #877
 4. #870 → #869 (vsaka združitev izvede migracijo)
