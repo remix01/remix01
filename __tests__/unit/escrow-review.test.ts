@@ -55,8 +55,13 @@ describe('transfer.reversed', () => {
     expect(mockDb.writes).toEqual([])
   })
 
-  it('ignores another transfer', async () => {
-    await reversed({ id: 'tr_other' })
+  it('finds a transfer that was made by hand, without metadata', async () => {
+    await reversed({ metadata: {} })
+    expect(escrow()).toMatchObject({ status: 'released', stripe_release_status: 'transfer_reversed' })
+  })
+
+  it.each([{ payment_intent_id: 'pi_1' }, {}])('ignores another transfer (%j)', async (metadata) => {
+    await reversed({ id: 'tr_other', metadata })
     expect(mockDb.writes).toEqual([])
   })
 

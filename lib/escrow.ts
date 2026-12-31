@@ -75,6 +75,17 @@ export async function getEscrowByPaymentIntent(stripePaymentIntentId: string) {
   return data
 }
 
+/** The escrow that was paid out with this transfer. */
+export async function getEscrowByTransfer(stripeTransferId: string) {
+  const { data, error } = await supabaseAdmin
+    .from('escrow_transactions')
+    .select('*')
+    .eq('stripe_transfer_id', stripeTransferId)
+    .maybeSingle()
+  if (error) throw new Error(`[ESCROW] getByTransfer: ${error.message}`)
+  return data
+}
+
 /**
  * Takes a dispute back whose record could not be saved. Not an allowed transition
  * (disputed -> paid), because a webhook must never lift a real dispute.

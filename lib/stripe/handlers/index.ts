@@ -7,7 +7,7 @@ import { handleAccountUpdated, handleConnectAccount } from './connectAccount'
 import { handleInvoicePaymentFailed, handleInvoicePaymentSucceeded } from './invoiceEvents'
 import { applyStripePaymentEvent } from '@/lib/services/paymentStateService'
 import { confirmedRefund, refundFailed, refundRepeated, verifiedTransfer } from '@/lib/services/escrowSettlement'
-import { getEscrowByPaymentIntent } from '@/lib/escrow'
+import { getEscrowByPaymentIntent, getEscrowByTransfer } from '@/lib/escrow'
 import { transferReversed } from '@/lib/services/escrowReview'
 
 /** States in which LiftGO still holds the money or is moving it. */
@@ -52,7 +52,8 @@ async function handleTransferCreated(event: Stripe.Event) {
 async function handleTransferReversed(event: Stripe.Event) {
   const transfer = event.data.object as Stripe.Transfer
   const piId = transfer.metadata?.payment_intent_id
-  const escrow = piId ? await getEscrowByPaymentIntent(piId) : null
+  // A transfer made by hand in Stripe has no metadata, only its recorded id
+  const escrow = (piId ? await getEscrowByPaymentIntent(piId) : null) ?? await getEscrowByTransfer(transfer.id)
   if (escrow) await transferReversed(escrow, transfer, event.id)
 }
 
