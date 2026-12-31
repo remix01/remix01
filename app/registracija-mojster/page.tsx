@@ -1,7 +1,7 @@
 import { Suspense } from 'react'
 import type { Metadata } from 'next'
 import { getActiveCategoriesPublic } from '@/lib/dal/categories.read'
-import { SPECIALIZATIONS_WITHOUT_CATEGORY } from '@/lib/registration/specializations'
+import { signUpSpecializations } from '@/lib/registration/specializations'
 import RegistracijaMojsterForm from './registracija-form'
 
 // A page built in advance would have no categories: they are not read during the build
@@ -27,8 +27,7 @@ function LoadingFallback() {
 }
 
 export default async function RegistracijaMojsterPage() {
-  const categories = await getActiveCategoriesPublic()
-  const specializations = [...categories.map((category) => category.name), ...SPECIALIZATIONS_WITHOUT_CATEGORY]
+  const specializations = signUpSpecializations(await getActiveCategoriesPublic())
 
   return (
     <Suspense fallback={<LoadingFallback />}>
