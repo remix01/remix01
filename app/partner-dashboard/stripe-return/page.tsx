@@ -1,69 +1,44 @@
 "use client"
 
-import { useEffect, useState, Suspense } from 'react'
-import { useSearchParams, useRouter } from 'next/navigation'
-import { CheckCircle2, XCircle, RefreshCw } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { CheckCircle2, Clock, XCircle, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { fetchConnectStatus, openStripeOnboarding } from '@/components/stripe/connect'
 
-function StripeReturnContent() {
-  const searchParams = useSearchParams()
+/** Stripe sends the craftsman back here, also when nothing was filled in or the link has expired. */
+export default function StripeReturnPage() {
   const router = useRouter()
-  const [status, setStatus] = useState<'checking' | 'success' | 'refresh' | 'error'>('checking')
-  const [stripeStatus, setStripeStatus] = useState<any>(null)
+  const [status, setStatus] = useState<'checking' | 'success' | 'refresh' | 'pending' | 'error'>('checking')
+  const [opening, setOpening] = useState(false)
 
-  const isSuccess = searchParams.get('success') === 'true'
-  const isRefresh = searchParams.get('refresh') === 'true'
+  const checkStripeStatus = () =>
+    fetchConnectStatus()
+      .then((data) => setStatus(data.isComplete ? 'success' : !data.hasAccount || data.needsInfo ? 'refresh' : 'pending'))
+      .catch((error) => {
+        console.error('Error checking status:', error)
+        setStatus('error')
+      })
 
   useEffect(() => {
     checkStripeStatus()
   }, [])
 
-  const checkStripeStatus = async () => {
-    try {
-      const response = await fetch('/api/stripe/connect/status')
-      if (!response.ok) throw new Error('Failed to fetch status')
-      
-      const data = await response.json()
-      setStripeStatus(data)
-
-      if (isSuccess) {
-        if (data.isComplete) {
-          setStatus('success')
-        } else if (data.needsInfo) {
-          setStatus('refresh')
-        } else {
-          setStatus('checking')
-        }
-      } else if (isRefresh) {
-        setStatus('refresh')
-      }
-    } catch (error) {
-      console.error('Error checking status:', error)
-      setStatus('error')
-    }
-  }
-
   const handleContinueOnboarding = async () => {
+    setOpening(true)
     try {
-      const response = await fetch('/api/stripe/connect/create-onboarding-link', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accountId: stripeStatus?.accountId })
-      })
-
-      if (!response.ok) throw new Error('Failed to create link')
-      
-      const { url } = await response.json()
-      window.location.href = url
+      await openStripeOnboarding()
     } catch (error) {
       console.error('Error creating onboarding link:', error)
       setStatus('error')
+    } finally {
+      setOpening(false)
     }
   }
 
   const handleGoToDashboard = () => {
-    router.push('/partner-dashboard')
+    router.push('/partner-dashboard?tab=payments')
   }
 
   if (status === 'checking') {
@@ -106,7 +81,6 @@ function StripeReturnContent() {
               <h3 className="font-semibold mb-2">Kaj sledi?</h3>
               <ul className="space-y-2 text-sm text-muted-foreground">
                 <li>✓ Vaš Stripe račun je aktiven</li>
-                <li>✓ Lahko začnete prejemati ponudbe za delo</li>
                 <li>✓ Plačila bodo samodejno nakazana na vaš bančni račun</li>
               </ul>
             </div>
@@ -137,17 +111,42 @@ function StripeReturnContent() {
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              Vaša seja je potekla ali pa Stripe potrebuje dodatne informacije za dokončanje verifikacije.
+              Stripe potrebuje še vaše podatke, preden vam lahko nakažemo plačilo.
             </p>
 
             <div className="flex gap-3">
-              <Button onClick={handleContinueOnboarding} className="flex-1">
+              <Button onClick={handleContinueOnboarding} disabled={opening} className="flex-1">
                 Nadaljuj registracijo
               </Button>
               <Button onClick={handleGoToDashboard} variant="outline">
                 Pozneje
               </Button>
             </div>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
+  if (status === 'pending') {
+    return (
+      <div className="container mx-auto max-w-2xl py-12">
+        <Card className="border-amber-500/50">
+          <CardHeader>
+            <div className="flex items-center gap-3">
+              <div className="rounded-full bg-amber-500/10 p-2">
+                <Clock className="h-6 w-6 text-amber-600" />
+              </div>
+              <div>
+                <CardTitle className="text-amber-600">Stripe preverja vaše podatke</CardTitle>
+                <CardDescription>Podatki so oddani, za zdaj ni treba storiti ničesar</CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <Button onClick={handleGoToDashboard} className="w-full">
+              Nazaj na nadzorno ploščo
+            </Button>
           </CardContent>
         </Card>
       </div>
@@ -189,20 +188,4 @@ function StripeReturnContent() {
   }
 
   return null
-}
-
-export default function StripeReturnPage() {
-  return (
-    <Suspense fallback={
-      <div className="container mx-auto max-w-2xl py-12">
-        <Card>
-          <CardContent className="py-12 text-center">
-            <div className="h-6 w-6 mx-auto animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          </CardContent>
-        </Card>
-      </div>
-    }>
-      <StripeReturnContent />
-    </Suspense>
-  )
 }

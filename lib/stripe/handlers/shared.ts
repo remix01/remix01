@@ -1,5 +1,5 @@
-import Stripe from 'stripe'
-import { env } from '@/lib/env'
+import { stripe } from '@/lib/stripe/client'
+import { isPayoutReady } from '@/lib/stripe/connect'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 
 export async function syncConnectedAccountStatus(connectedAccountId: string) {
@@ -17,14 +17,12 @@ export async function syncConnectedAccountStatus(connectedAccountId: string) {
     return
   }
 
-  const stripeClient = new Stripe(env.STRIPE_SECRET_KEY, {
-    apiVersion: '2026-02-25.clover' as any,
-  })
-  const account = await stripeClient.accounts.retrieve(connectedAccountId)
+  // The current state, because events can arrive late or in another order
+  const account = await stripe.accounts.retrieve(connectedAccountId)
 
   const { error: updateError } = await supabaseAdmin
     .from('obrtnik_profiles')
-    .update({ stripe_onboarding_complete: !!(account.details_submitted && account.payouts_enabled) })
+    .update({ stripe_onboarding_complete: isPayoutReady(account) })
     .eq('id', canonicalPartner.id)
   if (updateError) throw new Error(`[WEBHOOK] Connect account update failed: ${updateError.message}`)
 
