@@ -12,10 +12,14 @@ export default function StripeReturnPage() {
   const router = useRouter()
   const [status, setStatus] = useState<'checking' | 'success' | 'refresh' | 'pending' | 'error'>('checking')
   const [opening, setOpening] = useState(false)
+  const [canContinue, setCanContinue] = useState(false)
 
   const checkStripeStatus = () =>
     fetchConnectStatus()
-      .then((data) => setStatus(data.isComplete ? 'success' : !data.hasAccount || data.needsInfo ? 'refresh' : 'pending'))
+      .then((data) => {
+        setCanContinue(data.onboardingEnabled)
+        setStatus(data.isComplete ? 'success' : !data.hasAccount || data.needsInfo ? 'refresh' : 'pending')
+      })
       .catch((error) => {
         console.error('Error checking status:', error)
         setStatus('error')
@@ -112,12 +116,15 @@ export default function StripeReturnPage() {
           <CardContent className="space-y-4">
             <p className="text-sm text-muted-foreground">
               Stripe potrebuje še vaše podatke, preden vam lahko nakažemo plačilo.
+              {!canContinue && ' Registracija trenutno ni na voljo, poskusite pozneje.'}
             </p>
 
             <div className="flex gap-3">
-              <Button onClick={handleContinueOnboarding} disabled={opening} className="flex-1">
-                Nadaljuj registracijo
-              </Button>
+              {canContinue && (
+                <Button onClick={handleContinueOnboarding} disabled={opening} className="flex-1">
+                  Nadaljuj registracijo
+                </Button>
+              )}
               <Button onClick={handleGoToDashboard} variant="outline">
                 Pozneje
               </Button>
