@@ -43,7 +43,6 @@ Znana vrzel: mojster, ki se registrira z Googlom, nima kategorije, kraja in obmo
 | #862 | Zadnja različica politike in datum objave | lastnik |
 | Geocoding (#877) | Ključ nima dovoljenega Geocoding API | lastnik, Google Cloud |
 | Prava dostavljena in zavrnjena e-pošta na stagingu | Resend ima webhook samo za produkcijo | lastnik: webhook in skrivnost za staging |
-| Mesečni proračun gostov na stagingu | Manjka migracija `ai_guest_monthly_budget` | lastnik: dovoljenje |
 | `off`/`measure`/`enforce` s pravim ponudnikom | Klici stanejo | lastnik: odobritev stroška |
 
 ## D. Aktivacija v produkciji
@@ -104,6 +103,7 @@ Po vsaki združitvi: objava v stanju READY, `/api/health`, prijava, oddaja povpr
 | Marketplace testi, vsaka veja | 18 PASS, 2 FAIL. Ista imena kot na `main` |
 | ESLint spremenjenih datotek | Novih napak v preverjenih datotekah ni. Stare napake v `profil/page.tsx` in `client.tsx` ostajajo |
 | Dostava obvestila in 7-dnevni rok, lokalni PostgreSQL | PASS |
+| Migracija `20261230150000_ai_guest_monthly_budget` na stagingu: zapis v ledgerju, pravice, dnevni in mesečni limit gostov | PASS |
 | Podpisi commitov, konflikti z `main`, odprti komentarji (devet starih PR-jev) | PASS |
 
 Stari padajoči testi niso dokaz pravilnosti. Finančne in zasebnostne poti pokrivajo novi ciljni testi, med njimi `escrow-review`, `idempotency`, `inquiry-email-log`, `privacy-policy` in `budget-alerts`.
