@@ -20,7 +20,7 @@ import {
   type AIProvider,
 } from '@/lib/env'
 import { AI_TIMEOUT_MS, isAIAvailable } from '@/lib/ai/ai-guard'
-import { CLAUDE_COSTS, CLAUDE_SONNET, claudeParams } from '@/lib/ai/models'
+import { CLAUDE_COSTS, CLAUDE_SONNET, GEMINI_COSTS, GEMINI_MODEL, OPENAI_COSTS, OPENAI_MODEL, claudeParams, geminiConfig, openaiParams } from '@/lib/ai/models'
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Adaptive Provider Tracking
@@ -189,7 +189,7 @@ export async function chat(
   throw lastError || new Error('No chat provider available')
 }
 
-const DEFAULT_CHAT_MODELS: Partial<Record<AIProvider, string>> = { openai: 'gpt-4o-mini', gemini: 'gemini-1.5-flash' }
+const DEFAULT_CHAT_MODELS: Partial<Record<AIProvider, string>> = { openai: OPENAI_MODEL, gemini: GEMINI_MODEL }
 
 function chatWithProvider(provider: AIProvider, messages: ChatMessage[], options: ChatOptions): Promise<ChatResult> {
   const { payer, ...rest } = options
@@ -276,7 +276,7 @@ async function chatWithOpenAI(
   messages: ChatMessage[],
   options: ChatOptions
 ): Promise<ChatResult> {
-  const model = options.model || 'gpt-4o-mini'
+  const model = options.model || OPENAI_MODEL
 
   const openaiMessages = messages.map((m) => ({
     role: m.role,
@@ -294,10 +294,8 @@ async function chatWithOpenAI(
       Authorization: `Bearer ${env.OPENAI_API_KEY}`,
     },
     body: JSON.stringify({
-      model,
+      ...openaiParams(model, options.maxTokens || 2048, options.temperature),
       messages: openaiMessages,
-      max_tokens: options.maxTokens || 2048,
-      temperature: options.temperature,
     }),
     signal: requestSignal(options),
   })
@@ -321,11 +319,19 @@ async function chatWithOpenAI(
   }
 }
 
+/** Throws when there is no answer (blocked, or cut off before the first word), so the next provider can try. */
+function geminiText(data: { candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; thought?: boolean }> } }> }): string {
+  const candidate = data.candidates?.[0]
+  const text = (candidate?.content?.parts ?? []).filter((part) => !part.thought).map((part) => part.text ?? '').join('')
+  if (!text) throw new Error(`Gemini sent no answer: ${candidate?.finishReason ?? 'blocked'}`)
+  return text
+}
+
 async function chatWithGemini(
   messages: ChatMessage[],
   options: ChatOptions
 ): Promise<ChatResult> {
-  const model = options.model || 'gemini-1.5-flash'
+  const model = options.model || GEMINI_MODEL
 
   // Convert messages to Gemini format
   const geminiMessages = messages
@@ -338,19 +344,14 @@ async function chatWithGemini(
   const systemInstruction = options.systemPrompt || messages.find((m) => m.role === 'system')?.content
 
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY! },
       body: JSON.stringify({
         contents: geminiMessages,
         systemInstruction: systemInstruction ? { parts: [{ text: systemInstruction }] } : undefined,
-        generationConfig: {
-          maxOutputTokens: options.maxTokens || 2048,
-          temperature: options.temperature,
-        },
+        generationConfig: geminiConfig(model, options.maxTokens || 2048, options.temperature),
       }),
       signal: requestSignal(options),
     }
@@ -361,11 +362,9 @@ async function chatWithGemini(
   }
 
   const data = await response.json()
-  const content = data.candidates[0].content.parts[0].text
-
-  // Gemini doesn't provide token counts in the same way
-  const inputTokens = Math.ceil(JSON.stringify(geminiMessages).length / 4)
-  const outputTokens = Math.ceil(content.length / 4)
+  const content = geminiText(data)
+  const { promptTokenCount: inputTokens = 0, candidatesTokenCount = 0, thoughtsTokenCount = 0 } = data.usageMetadata ?? {}
+  const outputTokens = candidatesTokenCount + thoughtsTokenCount
 
   return {
     content,
@@ -546,7 +545,7 @@ async function analyzeWithOpenAI(
   prompt: string,
   options: VisionOptions
 ): Promise<VisionResult> {
-  const model = options.model || 'gpt-4o'
+  const model = options.model || OPENAI_MODEL
 
   const response = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
@@ -555,7 +554,7 @@ async function analyzeWithOpenAI(
       Authorization: `Bearer ${env.OPENAI_API_KEY}`,
     },
     body: JSON.stringify({
-      model,
+      ...openaiParams(model, options.maxTokens || 2048),
       messages: [
         {
           role: 'user',
@@ -565,7 +564,6 @@ async function analyzeWithOpenAI(
           ],
         },
       ],
-      max_tokens: options.maxTokens || 2048,
     }),
   })
 
@@ -586,7 +584,7 @@ async function analyzeWithGemini(
   prompt: string,
   options: VisionOptions
 ): Promise<VisionResult> {
-  const model = options.model || 'gemini-1.5-flash'
+  const model = options.model || GEMINI_MODEL
 
   // Fetch image and convert to base64
   const imageResponse = await fetch(imageUrl)
@@ -595,11 +593,12 @@ async function analyzeWithGemini(
   const mimeType = imageResponse.headers.get('content-type') || 'image/jpeg'
 
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY! },
       body: JSON.stringify({
+        generationConfig: geminiConfig(model, options.maxTokens || 2048),
         contents: [
           {
             parts: [
@@ -623,7 +622,7 @@ async function analyzeWithGemini(
 
   const data = await response.json()
   return {
-    analysis: data.candidates[0].content.parts[0].text,
+    analysis: geminiText(data),
     provider: 'gemini',
     model,
   }
@@ -684,13 +683,10 @@ const COSTS: Record<string, Record<string, { input: number; output: number }>> =
     'claude-haiku-4-5-20251001': { input: 1.0, output: 5.0 },
   },
   openai: {
-    'gpt-6-luna': { input: 0.1, output: 0.5 },
-    'gpt-4o': { input: 2.5, output: 10.0 },
-    'gpt-4o-mini': { input: 0.15, output: 0.6 },
+    ...OPENAI_COSTS,
   },
   gemini: {
-    'gemini-1.5-flash': { input: 0.075, output: 0.3 },
-    'gemini-1.5-pro': { input: 1.25, output: 5.0 },
+    ...GEMINI_COSTS,
   },
 }
 

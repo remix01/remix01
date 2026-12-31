@@ -2,6 +2,7 @@ import { maxCostUsd, withBudget } from '@/lib/ai/budget'
 import { NextRequest, NextResponse } from 'next/server'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { z } from 'zod'
+import { OPENAI_MODEL } from '@/lib/ai/models'
 import { runLangGraphChat } from '@/lib/ai/langgraph'
 import { getLangSmithStatus } from '@/lib/ai/langsmith'
 import { getAICapabilityStatus, hasMinimumAIStackReady } from '@/lib/ai/capabilities'
@@ -9,8 +10,9 @@ import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
 import { withinDailyAILimit } from '@/lib/rate-limit/limiters'
 import { safeLogAgentUsage } from '@/lib/agents/usage-logging'
 
-const ALLOWED_MODELS = ['gpt-4o-mini', 'gpt-4o'] as const
-const DEFAULT_MODEL = 'gpt-4o-mini'
+// A request for a retired model gets the default one
+const ALLOWED_MODELS = [OPENAI_MODEL] as const
+const DEFAULT_MODEL = OPENAI_MODEL
 
 const requestSchema = z.object({
   prompt: z.string().min(1, 'Prompt is required').max(8000),

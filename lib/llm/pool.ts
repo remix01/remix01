@@ -1,4 +1,4 @@
-import { CLAUDE_COSTS, claudeParams } from '@/lib/ai/models'
+import { CLAUDE_COSTS, claudeParams, GEMINI_MODEL, OPENAI_MODEL } from '@/lib/ai/models'
 import { costUsd } from '@/lib/ai/budget'
 import { calculateCost, chat, type ChatMessage } from '@/lib/ai/providers'
 import { askOpenAI, fallbackModel, isRouterOn, reportOutcome } from '@/lib/llm/router'
@@ -63,8 +63,8 @@ const DEFAULT_MAX_TOKENS = 2048
 function viaExistingClient(provider: 'anthropic' | 'openai' | 'gemini'): Pick<Provider, 'call' | 'maxCost'> {
   // The same models that chat() takes by default
   const modelFor = (messages: ChatMessage[]) => {
-    if (provider === 'openai') return 'gpt-4o-mini'
-    if (provider === 'gemini') return 'gemini-1.5-flash'
+    if (provider === 'openai') return OPENAI_MODEL
+    if (provider === 'gemini') return GEMINI_MODEL
     return selectModel([...messages].reverse().find((m) => m.role === 'user')?.content ?? '').modelId
   }
   return {

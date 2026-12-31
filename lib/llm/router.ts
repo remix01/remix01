@@ -1,3 +1,4 @@
+import { OPENAI_MODEL } from '@/lib/ai/models'
 import Anthropic from '@anthropic-ai/sdk'
 import { env } from '@/lib/env'
 import { UnbilledError, isUnbilled, markPaid } from '@/lib/rate-limit/ai-quota'
@@ -11,7 +12,7 @@ import { UnbilledError, isUnbilled, markPaid } from '@/lib/rate-limit/ai-quota'
  * the budget of the same payer. The daily quota is taken before that, once per question.
  */
 export const isRouterOn = () => process.env.LLM_ROUTER_ENABLED === 'true'
-export const fallbackModel = () => process.env.LLM_ROUTER_OPENAI_MODEL || 'gpt-6-luna'
+export const fallbackModel = () => process.env.LLM_ROUTER_OPENAI_MODEL || OPENAI_MODEL
 
 type Params = Anthropic.MessageCreateParamsNonStreaming
 type Provider = 'anthropic' | 'openai'
