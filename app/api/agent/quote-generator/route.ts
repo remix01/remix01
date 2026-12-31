@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
@@ -7,7 +6,7 @@ import { estimateCost } from '@/lib/model-router'
 import { getAgentDefinition } from '@/lib/agents/ai-definitions'
 import { buildRAGContext, formatRAGContextForPrompt } from '@/lib/ai/rag'
 import type { AIAgentType } from '@/lib/agents/ai-router'
-import { loadAiUsageProfile, normalizeDailyUsageWindow, evaluateAgentTierAccess, claimDailyMessage } from '@/lib/agents/route-access-policy'
+import { loadAiUsageProfile, normalizeDailyUsageWindow, evaluateAgentTierAccess, incrementDailyUsage } from '@/lib/agents/route-access-policy'
 import { logAgentUsage, recordAgentCost } from '@/lib/agents/usage-logging'
 import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
 import { validateAgentOutput, QuoteGeneratorSchema, buildStructuredOutputInstruction } from '@/lib/ai/structured-output'
@@ -60,14 +59,7 @@ export async function POST(req: NextRequest) {
       extra_notes,
     }
 
-    // Before the search, because that can already pay for an embedding
-    const claim = await claimDailyMessage(user.id, profile, effectiveUsed, dailyLimit)
-    if (!claim.allowed) {
-      return NextResponse.json({ error: `Dnevni limit dosežen (${dailyLimit}).`, limit_reached: true }, { status: 429 })
-    }
-
     let ragSection = ''
-    let embeddingPaid = false
     try {
       const ragContext = await buildRAGContext(pov.title || pov.description || '', {
         includeTasks: true,
@@ -75,7 +67,6 @@ export async function POST(req: NextRequest) {
         includeOffers: false,
         taskId: povprasevanje_id,
         maxPerSource: 3,
-        onSpend: () => { embeddingPaid = true },
       })
       ragSection = formatRAGContextForPrompt(ragContext)
     } catch {
@@ -87,14 +78,12 @@ export async function POST(req: NextRequest) {
 
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
     const startTime = Date.now()
-    const ask = () => client.messages.create({
+    const response = await client.messages.create({
       model: 'claude-sonnet-4-6',
       max_tokens: 900,
       system: systemPrompt,
       messages: [{ role: 'user', content: 'Generiraj osnutek ponudbe za to povpraševanje.' }],
     })
-    // The place is given back only if nothing was paid.
-    const response = await (embeddingPaid ? ask() : claim.spend(ask))
 
     const rawText = response.content.filter(b => b.type === 'text').map(b => (b as any).text).join('')
     const inputTokens = response.usage.input_tokens
@@ -122,6 +111,7 @@ export async function POST(req: NextRequest) {
       .select('id')
       .single()
 
+    await incrementDailyUsage(user.id, effectiveUsed + 1)
     await recordAgentCost(user.id, 'quote_generator', inputTokens, outputTokens, costUsd)
     await logAgentUsage({
       userId: user.id,
@@ -139,11 +129,9 @@ export async function POST(req: NextRequest) {
       draft_text: draftText,
       draft_id: draft?.id,
       structured: validated.success ? validated.data : null,
-      usage: { used: claim.used, limit: dailyLimit },
+      usage: { used: effectiveUsed + 1, limit: dailyLimit },
     })
   } catch (error) {
-    const refused = aiLimitResponse(error)
-    if (refused) return refused
     console.error('[agent/quote-generator] POST:', error)
     return NextResponse.json({ error: 'Napaka pri generiranju ponudbe.' }, { status: 500 })
   }

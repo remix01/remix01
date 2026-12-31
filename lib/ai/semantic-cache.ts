@@ -39,11 +39,10 @@ export interface SemanticCacheResult {
 export async function getSemanticCachedResponse(
   userMessage: string,
   agentType: string,
-  userId: string,
-  onSpend?: () => void
+  userId: string
 ): Promise<SemanticCacheResult> {
   try {
-    const embedding = await generateEmbedding(userMessage, onSpend)
+    const embedding = await generateEmbedding(userMessage)
 
     const { data, error } = await supabaseAdmin.rpc('match_semantic_cache', {
       query_embedding: JSON.stringify(embedding),

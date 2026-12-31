@@ -22,7 +22,7 @@ const CATEGORIES = [
   ['fasaderstvo', 'Fasaderstvo'], ['selitev', 'Selitvene storitve'], ['stresna-dela', 'Strešna dela'],
   ['ciscenje', 'Čiščenje'], ['keramika', 'Keramičarska dela'], ['vrtnarstvo', 'Vrtnarstvo'],
   ['pohistvo', 'Pohištveni servis'], ['sanacija-vlage', 'Sanacija vlage'], ['kleparstvo', 'Kleparstvo'],
-  ['mizarstvo', 'Mizarstvo'], ['vzdrzevanje-popravila', 'Vzdrževanje & popravila'],
+  ['vzdrzevanje-popravila', 'Vzdrževanje & popravila'],
 ].map(([slug, name], i) => ({ slug, name, is_active: true, sort_order: i }))
 const categories = must(await db.from('categories').upsert(CATEGORIES, { onConflict: 'slug' }).select('id, slug'))
 const categoryId = (slug) => categories.find((category) => category.slug === slug).id

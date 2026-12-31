@@ -28,7 +28,6 @@ interface FormData {
   companyName: string
   taxNumber: string
   specialization: string
-  locationCity: string
   workArea: string
   planSelected: 'start' | 'pro'
   referralCode: string
@@ -42,7 +41,19 @@ interface Errors {
   [key: string]: string
 }
 
-export default function RegistracijaMojsterForm({ specializations }: { specializations: string[] }) {
+const specializations = [
+  'Gradnja & adaptacije',
+  'Vodovod & ogrevanje',
+  'Elektrika & pametni sistemi',
+  'Mizarstvo & kovinarstvo',
+  'Zaključna dela',
+  'Okna, vrata & senčila',
+  'Okolica & zunanja ureditev',
+  'Vzdrževanje & popravila',
+  'Poslovne storitve',
+]
+
+export default function RegistracijaMojsterForm() {
   const searchParams = useSearchParams()
   const router = useRouter()
   const [currentStep, setCurrentStep] = useState(1)
@@ -66,7 +77,6 @@ export default function RegistracijaMojsterForm({ specializations }: { specializ
     companyName: '',
     taxNumber: '',
     specialization: '',
-    locationCity: '',
     workArea: '',
     planSelected: initialPlan,
     referralCode: referralCodeParam,
@@ -135,7 +145,6 @@ export default function RegistracijaMojsterForm({ specializations }: { specializ
       if (formData.companyName.trim().length < 3) newErrors.companyName = 'Ime podjetja mora imeti vsaj 3 znake'
       if (!formData.taxNumber.trim()) newErrors.taxNumber = 'Davčna številka je obvezna'
       if (!formData.specialization) newErrors.specialization = 'Izbira specialnosti je obvezna'
-      if (!formData.locationCity.trim()) newErrors.locationCity = 'Kraj je obvezen'
       if (!formData.workArea.trim()) newErrors.workArea = 'Območje dela je obvezno'
     } else if (step === 3) {
       if (!formData.termsAccepted) newErrors.termsAccepted = 'Sprejeti morate pogoje uporabe'
@@ -524,21 +533,6 @@ export default function RegistracijaMojsterForm({ specializations }: { specializ
                     </Select>
                     {errors.specialization && (
                       <p className="text-red-500 text-sm mt-1">{errors.specialization}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <Label htmlFor="locationCity">Kraj</Label>
-                    <Input
-                      id="locationCity"
-                      name="locationCity"
-                      value={formData.locationCity}
-                      onChange={handleInputChange}
-                      className={errors.locationCity ? 'border-red-500' : ''}
-                      placeholder="npr. Domžale"
-                    />
-                    {errors.locationCity && (
-                      <p className="text-red-500 text-sm mt-1">{errors.locationCity}</p>
                     )}
                   </div>
 

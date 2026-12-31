@@ -11,7 +11,6 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { executeAgent, AgentAccessError, QuotaExceededError } from '@/lib/ai/orchestrator'
 import type { AIAgentType } from '@/lib/agents/ai-router'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
@@ -65,8 +64,6 @@ export async function POST(request: NextRequest) {
       toolCalls: result.toolCalls,
     })
   } catch (error) {
-    const refused = aiLimitResponse(error)
-    if (refused) return refused
     console.error('AI Chat error:', error)
 
     if (error instanceof AgentAccessError) {

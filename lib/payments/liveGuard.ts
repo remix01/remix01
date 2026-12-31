@@ -7,11 +7,3 @@ import { env } from '@/lib/env'
  */
 export const canAcceptNewEscrowPayment = () =>
   /^(sk|rk)_test_/.test(env.STRIPE_SECRET_KEY.trim()) || process.env.ESCROW_LIVE_PAYMENTS_ENABLED === 'true'
-
-/**
- * The payment page of the customer. Off unless CUSTOMER_CHECKOUT_ENABLED=true, and never
- * without permission for new payments. The page is only the way in: every new payment is
- * still checked by paymentService.
- */
-export const isCustomerCheckoutEnabled = () =>
-  process.env.CUSTOMER_CHECKOUT_ENABLED === 'true' && canAcceptNewEscrowPayment()

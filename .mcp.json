@@ -37,8 +37,16 @@
       }
     },
     "upstash": {
-      "type": "http",
-      "url": "https://mcp.upstash.com/mcp"
+      "command": "npx",
+      "args": [
+        "-y",
+        "@upstash/mcp-server"
+      ],
+      "env": {
+        "UPSTASH_REDIS_REST_URL": "${UPSTASH_REDIS_REST_URL}",
+        "UPSTASH_REDIS_REST_TOKEN": "${UPSTASH_REDIS_REST_TOKEN}",
+        "QSTASH_TOKEN": "${QSTASH_TOKEN}"
+      }
     },
     "stripe": {
       "command": "npx",

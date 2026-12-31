@@ -8,7 +8,6 @@ import { determineRouting } from '@/lib/ai/concierge-routing'
 import { detectLanguage } from '@/lib/ai/concierge-language'
 import type { ConciergeLanguage } from '@/lib/ai/concierge-types'
 import { buildCacheKey, getCachedResponse, setCachedResponse } from '@/lib/ai-cache'
-import { AIQuotaUnavailableError, isAIQuotaGuardOn } from '@/lib/rate-limit/ai-quota'
 import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
 import { isFlagOn } from '@/lib/concierge/flags'
 import { decodePlannerCache, encodePlannerCache, plannerCacheScope } from '@/lib/concierge/planner-cache'
@@ -256,7 +255,7 @@ export async function POST(req: NextRequest) {
         : null
     if (plannedReply) fallbackAgents = ['work_description']
 
-    const attempts: Array<{ agentType: AIAgentType; response: string; failure?: 'quota' | 'unchecked' | 'unavailable' }> = plannedReply ? [{ agentType: fallbackAgents[0], response: plannedReply }] : await Promise.all(
+    const attempts: Array<{ agentType: AIAgentType; response: string; failure?: 'quota' | 'unavailable' }> = plannedReply ? [{ agentType: fallbackAgents[0], response: plannedReply }] : await Promise.all(
       fallbackAgents.map(async (agentType) => {
         try {
           const response = await runConciergeAgent({
@@ -267,21 +266,18 @@ export async function POST(req: NextRequest) {
             additionalContext: JSON.stringify({ userContext, language, routingIntent: routing.intent }),
             useTools: true,
             useRAG: true,
-            requestId,
           })
           return { agentType, response: response.response }
         } catch (error) {
           // Error messages name internal agents, so they are logged and not shown.
           console.warn(`[ai/concierge] ${agentType} failed:`, error instanceof Error ? error.message : error)
-          return { agentType, response: '', failure: error instanceof QuotaExceededError ? 'quota' as const : error instanceof AIQuotaUnavailableError ? 'unchecked' as const : 'unavailable' as const }
+          return { agentType, response: '', failure: error instanceof QuotaExceededError ? 'quota' as const : 'unavailable' as const }
         }
       })
     )
     const answered = attempts.filter((attempt) => attempt.response.trim())
     if (answered.length === 0) {
       const quotaReached = attempts.some((attempt) => attempt.failure === 'quota')
-      const unchecked = attempts.some((attempt) => attempt.failure === 'unchecked')
-      const refusedStatus = !isAIQuotaGuardOn() ? 200 : quotaReached ? 429 : unchecked ? 503 : 200
       return NextResponse.json({
         message: (quotaReached ? QUOTA_REPLY : UNAVAILABLE_REPLY)[language],
         language,
@@ -290,7 +286,7 @@ export async function POST(req: NextRequest) {
         canSubmitInquiry: true,
         topCategories: userContext.topCategories,
         ...traceField,
-      }, { status: refusedStatus })
+      })
     }
 
     const proactiveSuggestion = buildWeatherSuggestion(language, body.location?.city)

@@ -54,8 +54,8 @@ export function PaymentsSection({ partnerId }: PaymentsSectionProps) {
           const payload = await response.json()
           const earnings = extractEarningsPayload(payload)
           setData(earnings)
-          // Whether the registration is open, and whether Stripe has finished its check
-          if (earnings && !earnings.stripeOnboardingComplete) {
+          // Stripe may have finished its check since the last visit
+          if (earnings?.stripeAccountId && !earnings.stripeOnboardingComplete) {
             fetchConnectStatus().then(setConnect).catch((err) => console.error('Error fetching Stripe status:', err))
           }
         }
@@ -147,7 +147,7 @@ export function PaymentsSection({ partnerId }: PaymentsSectionProps) {
             </span>
           </div>
           <div className="flex gap-2">
-            {connect?.onboardingEnabled && !stripeReady && !inReview && (
+            {!stripeReady && !inReview && (
               <Button size="sm" onClick={handleConnect} disabled={connecting}>
                 {connecting ? 'Odpiram Stripe ...' : data.stripeAccountId ? 'Nadaljuj registracijo' : 'Poveži Stripe'}
               </Button>

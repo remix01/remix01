@@ -28,8 +28,7 @@ export async function POST(request: NextRequest) {
   try {
     event = constructStripeEvent(rawBody, sig)
   } catch (err) {
-    // Only the message: the error object holds the whole event with its client secret
-    console.error('[WEBHOOK] Signature fail:', err instanceof Error ? err.message : 'unknown')
+    console.error('[WEBHOOK] Signature fail:', err)
     return fail('Neveljaven podpis')
   }
 

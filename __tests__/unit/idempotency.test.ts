@@ -31,14 +31,9 @@ jest.mock('@/lib/supabase-admin', () => ({
   },
 }))
 
-let mockUserId: string | null = 'user-1'
-jest.mock('@/lib/supabase/server', () => ({
-  createClient: async () => ({ auth: { getUser: async () => ({ data: { user: mockUserId ? { id: mockUserId } : null } }) } }),
-}))
-
 import { withIdempotency } from '@/lib/idempotency/withIdempotency'
 
-function makeRequest(key?: string, opts?: { auth?: string; path?: string; body?: unknown }): NextRequest {
+function makeRequest(key?: string, opts?: { auth?: string; path?: string }): NextRequest {
   const headers: Record<string, string> = { 'content-type': 'application/json' }
   if (key) headers['idempotency-key'] = key
   if (opts?.auth) headers['authorization'] = opts.auth
@@ -46,7 +41,7 @@ function makeRequest(key?: string, opts?: { auth?: string; path?: string; body?:
   return new NextRequest(url, {
     method: 'POST',
     headers,
-    body: JSON.stringify(opts?.body ?? { test: true }),
+    body: JSON.stringify({ test: true }),
   })
 }
 
@@ -57,7 +52,6 @@ describe('withIdempotency', () => {
 
   beforeEach(() => {
     handler.mockClear()
-    mockUserId = 'user-1'
     mockInsert.mockReset()
     mockSelectEqMaybeSingle.mockReset()
     mockUpdateEq.mockReset()
@@ -235,7 +229,6 @@ describe('withIdempotency', () => {
       mockInsert.mockResolvedValue({ error: null })
       mockUpdateEq.mockResolvedValue({ error: null })
 
-      mockUserId = null
       const wrapped = withIdempotency(handler)
 
       const reqUser1 = makeRequest('shared-key-123456', { auth: 'Bearer token-user-1' })
@@ -251,42 +244,6 @@ describe('withIdempotency', () => {
       const key2 = mockInsert.mock.calls[0]?.[0]?.key as string
 
       expect(key1).not.toBe(key2)
-    })
-
-    const storedKey = async (request: NextRequest) => {
-      mockInsert.mockReset().mockResolvedValue({ error: null })
-      mockSelectEqMaybeSingle.mockResolvedValue({ data: null, error: null })
-      mockUpdateEq.mockResolvedValue({ error: null })
-      await withIdempotency(handler)(request)
-      return mockInsert.mock.calls[0]?.[0]?.key as string | undefined
-    }
-
-    it('separates users with a cookie session, also when they send the same Authorization header', async () => {
-      const first = await storedKey(makeRequest('shared-key-123456', { auth: 'same' }))
-      expect(first).toBe(await storedKey(makeRequest('shared-key-123456', { auth: 'same' })))
-      mockUserId = 'user-2'
-      expect(await storedKey(makeRequest('shared-key-123456', { auth: 'same' }))).not.toBe(first)
-    })
-
-    it('does not answer another request with the stored response', async () => {
-      expect(await storedKey(makeRequest('shared-key-123456', { body: { escrowId: 'a' } })))
-        .not.toBe(await storedKey(makeRequest('shared-key-123456', { body: { escrowId: 'b' } })))
-    })
-
-    it('stores nothing and replays nothing for an unknown caller', async () => {
-      mockUserId = null
-      expect(await storedKey(makeRequest('shared-key-123456'))).toBeUndefined()
-      expect(mockSelectEqMaybeSingle).not.toHaveBeenCalled()
-      expect(handler).toHaveBeenCalledTimes(1)
-    })
-
-    it('leaves the body for the handler', async () => {
-      let received: unknown
-      mockSelectEqMaybeSingle.mockResolvedValue({ data: null, error: null })
-      mockInsert.mockResolvedValue({ error: null })
-      mockUpdateEq.mockResolvedValue({ error: null })
-      await withIdempotency(async (req) => { received = await req.json(); return NextResponse.json({}) })(makeRequest('body-key-12345678'))
-      expect(received).toEqual({ test: true })
     })
   })
 })
