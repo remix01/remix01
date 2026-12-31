@@ -4423,18 +4423,6 @@ export type Database = {
         }
         Relationships: []
       }
-      public_phone_choices: {
-        Row: {
-          chosen_at: string
-          craftsman_id: string
-          id: number
-          phone: string | null
-          text_version: string
-        }
-        Insert: never
-        Update: never
-        Relationships: []
-      }
       profiles: {
         Row: {
           ai_messages_reset_at: string | null
@@ -5946,8 +5934,6 @@ export type Database = {
         Args: { p_limit?: number }
         Returns: { inquiry_id: string; title: string; email: string; counted_from: string }[]
       }
-      public_phone: { Args: { p_craftsman_id: string }; Returns: string | null }
-      set_public_phone: { Args: { p_phone: string | null; p_text_version: string }; Returns: undefined }
       orphaned_certificates: {
         Args: { p_limit?: number }
         Returns: { name: string }[]

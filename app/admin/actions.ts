@@ -570,8 +570,8 @@ export async function updateStrankaStatus(id: string, status: 'AKTIVEN' | 'SUSPE
 }
 
 /**
- * Blocks the customer's login and keeps all data. Deleting the account instead takes its inquiries,
- * offers and messages with it, and the database refuses it while account_must_stay(id) is true.
+ * Blocks the customer's login and keeps all data. A profile cannot be deleted:
+ * escrow_audit_log is immutable, so the foreign key cannot clear performed_by.
  * updateStrankaStatus(id, 'AKTIVEN') reverses it.
  */
 export async function deactivateStranka(id: string): Promise<{ success: boolean; error?: string }> {

@@ -6,8 +6,8 @@
  * cached in `idempotency_keys`.  Subsequent calls with the same key
  * return the cached response without re-executing the handler.
  *
- * Keys are scoped to method + path + caller so the same raw key from
- * different endpoints or users never collides.
+ * Keys are scoped to method + path + verified caller + body, so the same raw
+ * key never replays the response of another endpoint, user or request.
  *
  * Keys expire after 24 hours.
  *
@@ -15,7 +15,9 @@
  *   export const POST = withIdempotency(async (req) => { ... })
  */
 
+import { createHash } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 
 const IDEMPOTENCY_HEADER = 'idempotency-key'
@@ -28,30 +30,17 @@ export interface IdempotencyOptions {
 }
 
 /**
- * Build a scoped key that includes method, path, and caller identity
- * so the same raw Idempotency-Key from different endpoints/users
- * never replays another request's cached response.
+ * Who is asking. A signed-in user is known from the session, a caller with a token from the
+ * token. Null means that nobody can be told apart: such responses are never stored.
  */
-function buildScopedKey(req: NextRequest, rawKey: string): string {
-  const method = req.method
-  const path = req.nextUrl.pathname
-  // Use Authorization header hash as caller fingerprint (works for both
-  // Bearer tokens and cookie-based auth forwarded by middleware)
-  const authHeader = req.headers.get('authorization') ?? ''
-  const callerFingerprint = authHeader
-    ? simpleHash(authHeader)
-    : 'anon'
-  return `${method}:${path}:${callerFingerprint}:${rawKey}`
+async function callerOf(req: NextRequest): Promise<string | null> {
+  const { data: { user } } = await (await createClient()).auth.getUser()
+  if (user) return `user:${user.id}`
+  const authorization = req.headers.get('authorization')
+  return authorization && `token:${sha256(authorization)}`
 }
 
-/** Fast non-crypto hash — sufficient for key scoping, not for security. */
-function simpleHash(input: string): string {
-  let h = 0
-  for (let i = 0; i < input.length; i++) {
-    h = ((h << 5) - h + input.charCodeAt(i)) | 0
-  }
-  return Math.abs(h).toString(36)
-}
+const sha256 = (input: string) => createHash('sha256').update(input).digest('hex')
 
 export function withIdempotency(
   handler: RouteHandler,
@@ -77,7 +66,10 @@ export function withIdempotency(
       )
     }
 
-    const key = buildScopedKey(req, rawKey)
+    // Everyone with a cookie session used to share one key, and got each other's responses
+    const caller = await callerOf(req)
+    if (!caller) return handler(req, ctx)
+    const key = [req.method, req.nextUrl.pathname, caller, sha256(await req.clone().text()), rawKey].join(':')
 
     const cached = await getCachedResponse(key)
     if (cached) {

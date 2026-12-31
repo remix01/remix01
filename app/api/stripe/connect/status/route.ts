@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { stripe } from '@/lib/stripe'
-import { isPayoutReady } from '@/lib/stripe/connect'
+import { isConnectOnboardingEnabled, isPayoutReady } from '@/lib/stripe/connect'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { CANONICAL_TABLES, CANONICAL_PROVIDER_RELATIONSHIP } from '@/lib/db/schema-contract'
@@ -64,6 +64,7 @@ export async function GET() {
       return NextResponse.json({
         isComplete: false,
         hasAccount: false,
+        onboardingEnabled: isConnectOnboardingEnabled(),
         accountId: null,
         needsInfo: false,
         chargesEnabled: false,
@@ -107,6 +108,7 @@ export async function GET() {
     return NextResponse.json({
       isComplete,
       hasAccount: true,
+      onboardingEnabled: isConnectOnboardingEnabled(),
       accountId: providerProfile.stripe_account_id,
       needsInfo,
       chargesEnabled: account.charges_enabled ?? false,
