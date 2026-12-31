@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { confirmSchedulingRequest } from '@/lib/agent/scheduling/confirmAppointment'
-import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
+import { checkAIRateLimit, claimEndpointCall } from '@/lib/rate-limit/limiters'
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
 
 function success(payload: Record<string, unknown>) {
@@ -130,12 +131,13 @@ Predlagaj 3 konkretne termine v naslednjih 14 dneh. Vrni JSON:
   "calendarIntegration": ${!!narocnikCal || !!obrtnikCal}
 }`
 
-    const response = await getAnthropicClient().messages.create({
+    const claim = await claimEndpointCall(user.id, 'scheduling')
+    const response = await claim.spend(() => getAnthropicClient().messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 600,
       system: systemPrompt,
       messages: [{ role: 'user', content: userPrompt }],
-    })
+    }))
 
     const text = response.content
       .filter(b => b.type === 'text')
@@ -156,6 +158,8 @@ Predlagaj 3 konkretne termine v naslednjih 14 dneh. Vrni JSON:
       existingAppointment: existingAppt,
     })
   } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
     console.error('[agent/scheduling] error:', error)
     return fail('Napaka pri pripravi urnika.', 500, 'INTERNAL_ERROR')
   }

@@ -28,8 +28,8 @@ type RouteHandler = (
  */
 export function withRateLimit(limiter: RateLimiter, handler: RouteHandler): RouteHandler {
   return async (request: NextRequest, context: RouteContext) => {
-    const userId = request.headers.get('x-user-id') || undefined
-    const identifier = getIdentifier(request, userId)
+    // Never a user id from a header: the caller could pick a new one for every request.
+    const identifier = getIdentifier(request)
     const result = await limiter.check(identifier)
 
     const headers = {
