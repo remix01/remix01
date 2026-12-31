@@ -15,7 +15,7 @@ describe('Slovenian locations', () => {
   })
 
   it('returns null for what it does not know', () => {
-    for (const text of [null, '', 'Zgornji Kašelj', 'Zagreb', '9999', '10000 Zagreb', '1000 Bruselj, Belgija', 'Kranj, Hrvaška']) expect(locateCity(text)).toBeNull()
+    for (const text of [null, '', 'Zgornji Kašelj', 'Zagreb', '9999', '10000 Zagreb', '1000 Bruselj, Belgija', 'Kranj, Hrvaška', 'Jesenice, Češka', 'Brezovica, Slovaška', 'Brezovica (Slovaška)']) expect(locateCity(text)).toBeNull()
   })
 
   it('normalises and measures', () => {

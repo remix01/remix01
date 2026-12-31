@@ -165,8 +165,15 @@ for (const [name, postal, lat, lng] of TOWNS) {
 }
 
 // Foreign postal codes look like ours: "1000 Bruselj, Belgija" is not Ljubljana
-const FOREIGN_COUNTRY =
-  /\b(hrvaska|croatia|avstrija|austria|italija|italy|madzarska|hungary|nemcija|germany|svica|switzerland|belgija|belgium|srbija|serbia|bosna|bih|crna gora|severna makedonija)$/
+const FOREIGN_COUNTRY = new RegExp(
+  `\\b(${[
+    'hrvaska|croatia|avstrija|austria|italija|italy|madzarska|hungary|nemcija|germany|svica|switzerland|liechtenstein',
+    'ceska|ceska republika|cesko|czechia|czech republic|slovaska|slovakia|poljska|poland|romunija|romania|bolgarija|bulgaria',
+    'srbija|serbia|bosna|bosna in hercegovina|bih|bosnia and herzegovina|crna gora|montenegro|severna makedonija|north macedonia|kosovo|albanija|albania|grcija|greece',
+    'belgija|belgium|nizozemska|netherlands|luksemburg|luxembourg|francija|france|spanija|spain|portugalska|portugal|danska|denmark|svedska|sweden|norveska|norway|finska|finland',
+    'irska|ireland|velika britanija|united kingdom|ukrajina|ukraine|turcija|turkey',
+  ].join('|')})$`
+)
 
 function townByPostal(postal: number): Town | undefined {
   // Delivery offices of the big cities: 1101–1133 Ljubljana, 2101–2116 Maribor, ...
