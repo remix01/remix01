@@ -13,9 +13,9 @@ Stanje 31. decembra 2026, `main` pri `4fcf6c9`. Nič od spodnjega ni združeno a
 | #871 Stripe Connect mojstra | `4a909cc` | – | zelen | testni način PASS (PR); obrazec pri Stripu NOT RUN | – | – | **GO** | Vedeti, da gumb »Poveži Stripe« po objavi deluje za prave mojstre |
 | #872 plačilna stran | `8df18cf` | po #871 | zelen, razen GitGuardian (testna vrednost) | NOT RUN; API PASS (PR); kartica in 3-D Secure v brskalniku NOT RUN | – | `CUSTOMER_CHECKOUT_ENABLED` izklopljen | **GO** z izklopljeno zastavico | Prijavo GitGuardian 44510787 označiti kot lažno |
 | #881 spori, idempotentnost, razveljavitve | glej PR | po #871 in #872 | glej PR | NOT RUN; dogodki iz Stripe Sandboxa PASS | – | – | **GO** po razrešitvi treh konfliktov | V Stripu vključiti tri dogodke (spodaj) |
-| #874 finančni limiti AI | `bc60159` | – | zelen | `measure` PASS (PR); opozorila NOT RUN; pravi ponudnik NOT RUN | dve v `migrations_after_release`, ob združitvi se ne izvedeta | `AI_BUDGET_MODE` ni nastavljen = `off` | **GO** z `off` | Pozneje odobriti `measure`, nato `enforce` |
+| #874 finančni limiti AI | `bc60159` | – | zelen | `off`, `measure`, `enforce` s pravim OpenAI PASS; pravi Claude in opozorila NOT RUN | dve v `migrations_after_release`, ob združitvi se ne izvedeta | `AI_BUDGET_MODE` ni nastavljen = `off` | **GO** z `off` | Pozneje odobriti `measure`, nato `enforce` |
 | #880 politika zasebnosti | `c29284e` | po 1. 1. 2027 | zelen | ni potreben | – | – | **NO-GO do 1. 1. 2027**, nato GO | Potrditi besedilo. Pravnega pregleda ni bilo |
-| #875 usmerjevalnik LLM | `67ae1ab` | po #874 | zelen | PASS (PR), tudi pravi OpenAI; po uskladitvi NOT RUN | – | `LLM_ROUTER_ENABLED` izklopljen | **GO** po #874 in #880 | Pozneje odobriti vklop |
+| #875 usmerjevalnik LLM | `67ae1ab` | po #874 | zelen | PASS na zadnji različici, pravi OpenAI; pravi Claude NOT RUN | – | `LLM_ROUTER_ENABLED` izklopljen | **GO** po #874 in #880 | Pozneje odobriti vklop |
 | #877 geolokacija | `f48af9c` | – | zelen | pravi Google **FAIL** (PR): `REQUEST_DENIED`; oddaja ob izpadu PASS (PR) | – | – | **GO** za kodo; iskanje neznanih krajev ne deluje do popravka ključa | V Google Cloud ključu dovoliti Geocoding API |
 | #870 izbris računa in dostava obvestil | `e917bd4` | pred #869 in #862 | zelen | izbris PASS (PR); prava dostava e-pošte NOT RUN | `20261231100000`, `20261231110000`, **se izvedeta ob združitvi** | `INQUIRY_EXPIRY_NOTICES_ENABLED`, `RETENTION_DELETE_ENABLED` ostaneta izklopljena | **GO** po odobritvi migracij | Odobriti migraciji |
 | #869 javni telefon | `5a15815` | po #870 | zelen | PASS (PR) | `20261231120000`, **ob združitvi** | – | **GO** po odobritvi migracije | Odobriti migracijo in besedilo izbire |
@@ -43,7 +43,7 @@ Znana vrzel: mojster, ki se registrira z Googlom, nima kategorije, kraja in obmo
 | #862 | Zadnja različica politike in datum objave | lastnik |
 | Geocoding (#877) | Ključ nima dovoljenega Geocoding API | lastnik, Google Cloud |
 | Prava dostavljena in zavrnjena e-pošta na stagingu | Resend ima webhook samo za produkcijo | lastnik: webhook in skrivnost za staging |
-| `off`/`measure`/`enforce` s pravim ponudnikom | Klici stanejo | lastnik: odobritev stroška |
+| Preizkus s pravim Claudom | Staging ima samo nadomestni ključ | lastnik: ločen ključ Anthropic za staging z nizkim limitom |
 
 ## D. Aktivacija v produkciji
 
@@ -52,7 +52,7 @@ Nič ni pripravljeno za takojšen vklop. Pogoji:
 | Funkcija | Pogoji |
 |---|---|
 | `AI_BUDGET_MODE=measure` | #874, migracija `20261230140000`, nastavljen `ADMIN_EMAIL`, odobritev. Nato najmanj 14 dni merjenja |
-| `AI_BUDGET_MODE=enforce` | Pregled merjenja, migracija `20261230150000`, znižane previsoke rezervacije (`docs/AI_BUDGETS.md`), odobritev |
+| `AI_BUDGET_MODE=enforce` | Pregled merjenja, migracija `20261230150000`, znižane previsoke rezervacije (`docs/AI_BUDGETS.md`), odobritev. Ob izpadu Clauda (napaka 500) se vprašanje pomočniku šteje kot 0,063 USD, čeprav odgovor OpenAI stane 0,0002 USD: uporabnik START bi lahko postavil 6 vprašanj na dan namesto 10 |
 | `LLM_ROUTER_ENABLED` | #880 objavljen, #875 združen, merjenje stroškov teče, odobritev |
 | `CUSTOMER_CHECKOUT_ENABLED`, `ESCROW_LIVE_PAYMENTS_ENABLED` | Na stagingu PASS: registracija mojstra pri Stripu, plačilo s 3-D Secure v brskalniku, spor obeh strani, vračilo in izplačilo z webhookom. Vključeni dogodki `transfer.reversed`, `refund.updated`, `refund.failed`. Odobritev |
 | Obvestila o izteku in brisanje po rokih | #870 v produkciji, `RESEND_WEBHOOK_SECRET` nastavljen, preizkus dostavljene in zavrnjene e-pošte PASS, potrjena besedila, pregled števila zadetkov brez brisanja |
@@ -104,6 +104,9 @@ Po vsaki združitvi: objava v stanju READY, `/api/health`, prijava, oddaja povpr
 | ESLint spremenjenih datotek | Novih napak v preverjenih datotekah ni. Stare napake v `profil/page.tsx` in `client.tsx` ostajajo |
 | Dostava obvestila in 7-dnevni rok, lokalni PostgreSQL | PASS |
 | Migracija `20261230150000_ai_guest_monthly_budget` na stagingu: zapis v ledgerju, pravice, dnevni in mesečni limit gostov | PASS |
+| Staging `67ae1ab` (#875 z vsem #874), nadomestni Claude odpove, odgovori pravi `gpt-6-luna`: `off` ne zapiše nič; `measure` klic čez limit označi in izvede; `enforce` ga zavrne z 429 brez klica | PASS |
+| Isto, `enforce`: 5 hkratnih klicev, prostora za 2 → uspeta natanko 2; mesečni limit uporabnika in gostov 429 | PASS |
+| Nedosegljiva baza (503) na stagingu | NOT RUN; lokalno PASS (PR) |
 | Podpisi commitov, konflikti z `main`, odprti komentarji (devet starih PR-jev) | PASS |
 
 Stari padajoči testi niso dokaz pravilnosti. Finančne in zasebnostne poti pokrivajo novi ciljni testi, med njimi `escrow-review`, `idempotency`, `inquiry-email-log`, `privacy-policy` in `budget-alerts`.
