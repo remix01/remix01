@@ -3,6 +3,6 @@
  * SHA-256 of its visible text. A test fails when the text changes; then set the date and the hash.
  */
 export const PRIVACY_POLICY = {
-  version: '2026-12-31',
-  hash: '965be67702b39a7b8908a69e9df33a293b67d24fbb2c86515e024b186a08daef',
+  version: '2027-01-01',
+  hash: 'ce6cb2a4870a2bd1398076fc2588b3e043ff20472c7c5b99fc50cc09979b1c80',
 } as const
