@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { EarningsBankPayoutDto, EarningsPayoutDto, EarningsResponseDto } from './types'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { stripe } from '@/lib/stripe/client'
-import { isHeld, isReceived, REFUND_FAILED } from '@/lib/payments/stage'
+import { isHeld, isReceived, REFUND_FAILED, TRANSFER_REVERSED } from '@/lib/payments/stage'
 
 interface PartnerRow {
   id: string
@@ -87,8 +87,8 @@ export const earningsService = {
       throw new EarningsServiceError('PAYOUTS_FETCH_FAILED', 'Failed to fetch payouts', 500)
     }
 
-    // Money of a refund that failed is still held, but it belongs to the customer
-    const rows = (escrows ?? []).filter((e) => e.stripe_release_status !== REFUND_FAILED)
+    // Money of a refund that failed is still held, but it belongs to the customer. A reversed transfer was taken back.
+    const rows = (escrows ?? []).filter((e) => ![REFUND_FAILED, TRANSFER_REVERSED].includes(e.stripe_release_status ?? ''))
     const payoutList = rows
       .filter((e) => e.status === 'released')
       .map(toPayoutDto)

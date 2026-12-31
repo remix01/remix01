@@ -8,6 +8,7 @@ import { handleInvoicePaymentFailed, handleInvoicePaymentSucceeded } from './inv
 import { applyStripePaymentEvent } from '@/lib/services/paymentStateService'
 import { confirmedRefund, refundFailed, refundRepeated, verifiedTransfer } from '@/lib/services/escrowSettlement'
 import { getEscrowByPaymentIntent } from '@/lib/escrow'
+import { transferReversed } from '@/lib/services/escrowReview'
 
 /** States in which LiftGO still holds the money or is moving it. */
 const HOLDING = ['paid', 'disputed', 'releasing', 'resolving']
@@ -45,6 +46,14 @@ async function handleTransferCreated(event: Stripe.Event) {
       `[WEBHOOK] transfer.created out-of-order for ${piId} (${reason}, status=${currentStatus ?? 'none'}), needs Stripe retry`
     )
   }
+}
+
+/** The craftsman no longer has the money, or not all of it. That is no refund for the customer. */
+async function handleTransferReversed(event: Stripe.Event) {
+  const transfer = event.data.object as Stripe.Transfer
+  const piId = transfer.metadata?.payment_intent_id
+  const escrow = piId ? await getEscrowByPaymentIntent(piId) : null
+  if (escrow) await transferReversed(escrow, transfer, event.id)
 }
 
 async function handleChargeRefunded(event: Stripe.Event) {
@@ -137,8 +146,12 @@ export const stripeWebhookHandlers: Record<string, StripeWebhookHandler> = {
   'invoice.payment_succeeded': handleInvoicePaymentSucceeded,
   'invoice.payment_failed': handleInvoicePaymentFailed,
   'transfer.created': handleTransferCreated,
+  'transfer.reversed': handleTransferReversed,
   'charge.refunded': handleChargeRefunded,
   'charge.refund.updated': handleRefundUpdated,
+  // Newer names of the same event; Stripe may send several of them for one refund
+  'refund.updated': handleRefundUpdated,
+  'refund.failed': handleRefundUpdated,
   'v2.core.account[requirements].updated': handleConnectAccount,
   'v2.core.account[identity].updated': handleConnectAccount,
   'v2.core.account[configuration.merchant].capability_status_updated': handleConnectAccount,
