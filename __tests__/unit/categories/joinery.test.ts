@@ -22,6 +22,7 @@ jest.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ from: (
 import { resolveCategory } from '@/lib/categories/resolve'
 import { replacementCategorySlug } from '@/lib/categories/retired'
 import { getActiveCategoriesPublic } from '@/lib/dal/categories'
+import { signUpSpecializations } from '@/lib/registration/specializations'
 import { resolveCategorySlugOrFallback } from '@/lib/seo/directory-routing'
 import { slugify } from '@/lib/utils/slugify'
 
@@ -46,6 +47,16 @@ it('once on: listed, has a page, and inquiries get it', async () => {
   expect(await resolveCategorySlugOrFallback('mizarstvo')).toMatchObject({ id: 'joinery' })
   expect(await resolveCategory(' mizarstvo ')).toEqual({ id: 'joinery', autoAssigned: false })
   expect(await resolveCategory('Tesarstvo')).toEqual({ id: 'carpentry', autoAssigned: false })
+})
+
+it('sign-up offers joinery with metalwork while off, and each on its own once on', async () => {
+  const others = ['Okna, vrata & senčila', 'Zaključna dela', 'Poslovne storitve']
+  seed(false)
+  expect(signUpSpecializations(await getActiveCategoriesPublic()))
+    .toEqual(['Tesarstvo', 'Vzdrževanje & popravila', 'Mizarstvo & kovinarstvo', ...others])
+  seed(true)
+  expect(signUpSpecializations(await getActiveCategoriesPublic()))
+    .toEqual(['Mizarstvo', 'Tesarstvo', 'Vzdrževanje & popravila', 'Kovinarstvo', ...others])
 })
 
 it('the migration adds it switched off, with the slug of its name, and changes no other row', () => {
