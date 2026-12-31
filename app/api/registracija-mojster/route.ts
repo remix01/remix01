@@ -10,7 +10,7 @@ import { getDefaultFrom, getResendClient, resolveEmailRecipients } from '@/lib/r
 import { checkEmailRateLimit, escapeHtml, sanitizeText } from '@/lib/email/security'
 import { writeEmailLog } from '@/lib/email/email-logs'
 import { transitionOnboardingState } from '@/lib/onboarding/state-machine'
-import { createCraftsmanProfile } from '@/lib/registration/craftsman-profile'
+import { AccountExistsError, createCraftsmanProfile } from '@/lib/registration/craftsman-profile'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 
 const registrationSchema = z.object({
@@ -110,6 +110,9 @@ async function postHandler(request: NextRequest) {
     try {
       await createCraftsmanProfile(userId, validatedData)
     } catch (profileError) {
+      if (profileError instanceof AccountExistsError) {
+        return conflict('Račun s tem e-naslovom že obstaja. Preverite e-pošto za povezavo za potrditev ali se prijavite.')
+      }
       console.error('[v0] Profile creation error:', profileError)
       // Without this the address stays taken and the craftsman cannot try again
       const { error: deleteError } = await supabaseAdmin.auth.admin.deleteUser(userId)

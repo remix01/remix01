@@ -3,6 +3,7 @@ import { fakeSupabase } from '../../helpers/fakeSupabase'
 
 let db: ReturnType<typeof fakeSupabase>
 let failingTable: string | null
+let failure: { message: string; code?: string }
 const signUp = jest.fn()
 const deleteUser = jest.fn(async (..._a: any[]) => ({ error: null }))
 const transition = jest.fn(async (..._a: any[]) => ({}))
@@ -10,7 +11,7 @@ const transition = jest.fn(async (..._a: any[]) => ({}))
 const from = (table: string) => {
   const query = db.client.from(table)
   if (table !== failingTable) return query
-  const failed = { data: null, error: { message: 'baza ni dosegljiva' } }
+  const failed = { data: null, error: failure }
   return { ...query, insert: async () => failed }
 }
 
@@ -51,6 +52,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   jest.spyOn(console, 'error').mockImplementation(() => {})
   failingTable = null
+  failure = { message: 'baza ni dosegljiva' }
   signUp.mockResolvedValue({ data: { user: { id: 'm1', identities: [{}] } }, error: null })
   db = fakeSupabase({
     categories: [
@@ -96,9 +98,12 @@ describe('POST /api/registracija-mojster', () => {
     expect(db.tables.obrtnik_profiles[0].tagline).toBe('Mizarstvo & kovinarstvo')
   })
 
-  it('does not assign a category that is switched off, but follows a merged one', async () => {
+  it('does not assign a category that is switched off', async () => {
     await register({ specialization: 'Staro' })
     expect(categories()).toEqual([])
+  })
+
+  it('follows a category that was merged into another', async () => {
     await register({ specialization: 'Klimatizacija' })
     expect(categories()).toEqual(['c-ogrevanje'])
   })
@@ -123,6 +128,21 @@ describe('POST /api/registracija-mojster', () => {
       // The change of role sends the welcome e-mail
       expect(db.tables.profiles[0].role).toBeNull()
     })
+
+  it.each(['obrtnik', 'narocnik'])('leaves an unconfirmed account of a %s alone when sign-up is repeated', async (role) => {
+    db.tables.profiles[0].role = role
+    const response = await register({ specialization: 'Klimatizacija' })
+    expect(response.status).toBe(409)
+    expect(db.writes).toEqual([])
+    expect(deleteUser).not.toHaveBeenCalled()
+  })
+
+  it('does not remove the account when the form is sent twice at once', async () => {
+    failingTable = 'obrtnik_profiles'
+    failure = { code: '23505', message: 'duplicate key' }
+    expect((await register()).status).toBe(409)
+    expect(deleteUser).not.toHaveBeenCalled()
+  })
 
   it('writes nothing for an address that is already taken', async () => {
     signUp.mockResolvedValue({ data: { user: { id: 'izmisljen', identities: [] } }, error: null })

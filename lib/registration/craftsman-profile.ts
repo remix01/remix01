@@ -16,6 +16,9 @@ export interface CraftsmanRegistration {
   workArea: string
 }
 
+/** The account was there before this sign-up, so it must be neither changed nor removed. */
+export class AccountExistsError extends Error {}
+
 function check(step: string, error: { message: string } | null) {
   if (error) throw new Error(`${step}: ${error.message}`)
 }
@@ -26,6 +29,12 @@ function check(step: string, error: { message: string } | null) {
  * Throws when any part cannot be saved; the caller then removes the account.
  */
 export async function createCraftsmanProfile(userId: string, form: CraftsmanRegistration) {
+  // Signing up again before confirming the e-mail returns the first account, not a new one
+  const { data: existing, error: readError } = await supabaseAdmin
+    .from('profiles').select('role').eq('id', userId).maybeSingle()
+  check('profiles', readError)
+  if (existing?.role) throw new AccountExistsError()
+
   const category = await resolveCategory(form.specialization)
   const { places, wholeCountry } = parseWorkArea(form.workArea)
 
@@ -41,6 +50,8 @@ export async function createCraftsmanProfile(userId: string, form: CraftsmanRegi
     is_verified: false,
     verification_status: 'pending',
   })
+  // Two submissions at once: the other one is creating this profile
+  if (craftsmanError?.code === '23505') throw new AccountExistsError()
   check('obrtnik_profiles', craftsmanError)
 
   if (!category.autoAssigned) {
