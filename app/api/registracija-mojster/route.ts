@@ -10,6 +10,8 @@ import { getDefaultFrom, getResendClient, resolveEmailRecipients } from '@/lib/r
 import { checkEmailRateLimit, escapeHtml, sanitizeText } from '@/lib/email/security'
 import { writeEmailLog } from '@/lib/email/email-logs'
 import { transitionOnboardingState } from '@/lib/onboarding/state-machine'
+import { AccountExistsError, createCraftsmanProfile } from '@/lib/registration/craftsman-profile'
+import { supabaseAdmin } from '@/lib/supabase-admin'
 
 const registrationSchema = z.object({
   firstName: z.string().min(1, 'First name is required'),
@@ -19,8 +21,10 @@ const registrationSchema = z.object({
   password: z.string().min(8, 'Password must be at least 8 characters'),
   companyName: z.string().min(3, 'Company name must be at least 3 characters'),
   taxNumber: z.string().min(1, 'Tax number is required'),
-  specialization: z.string().min(1, 'Specialization is required'),
-  workArea: z.string().min(1, 'Work area is required'),
+  specialization: z.string().trim().min(1, 'Specialization is required').max(120),
+  // Optional, so a form opened before this field existed can still be sent
+  locationCity: z.string().trim().max(100).optional(),
+  workArea: z.string().trim().min(1, 'Work area is required').max(1000),
   planSelected: z.enum(['start', 'pro']),
   referralCode: z.string().optional(),
   website: z.string().optional(),
@@ -56,6 +60,7 @@ async function postHandler(request: NextRequest) {
           tax_number: validatedData.taxNumber,
           specialization: validatedData.specialization,
           work_area: validatedData.workArea,
+          location_city: validatedData.locationCity,
           plan: validatedData.planSelected,
           user_type: 'craftworker',
           // Metadata is informational (Supabase dashboard traceability), not authorization source.
@@ -79,6 +84,11 @@ async function postHandler(request: NextRequest) {
       return internalError('Failed to create user account')
     }
 
+    // With e-mail confirmation on, Supabase answers a taken address with a made-up user
+    if (authData.user?.identities?.length === 0) {
+      return conflict('This email is already registered.')
+    }
+
     const welcomeRateLimit = await checkEmailRateLimit({
       request,
       action: 'signup_welcome',
@@ -97,21 +107,16 @@ async function postHandler(request: NextRequest) {
       })
     }
     
-    // Everyone starts on START; the Stripe webhook upgrades the plan after payment
-    const { error: profileError } = await supabase
-      .from('obrtnik_profiles')
-      .insert({
-        id: userId,
-        business_name: validatedData.companyName,
-        description: 'Mojster brez opisa',
-        subscription_tier: 'start',
-        is_verified: false,
-        created_at: new Date().toISOString(),
-      } as any)
-
-    if (profileError) {
+    try {
+      await createCraftsmanProfile(userId, validatedData)
+    } catch (profileError) {
+      if (profileError instanceof AccountExistsError) {
+        return conflict('Račun s tem e-naslovom že obstaja. Preverite e-pošto za povezavo za potrditev ali se prijavite.')
+      }
       console.error('[v0] Profile creation error:', profileError)
-      await supabase.auth.admin.deleteUser(userId)
+      // Without this the address stays taken and the craftsman cannot try again
+      const { error: deleteError } = await supabaseAdmin.auth.admin.deleteUser(userId)
+      if (deleteError) console.error('[v0] Account without a profile was not removed:', userId, deleteError.message)
       return internalError('Napaka pri ustvarjanju profila. Poskusite znova.')
     }
 

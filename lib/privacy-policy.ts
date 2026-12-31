@@ -4,8 +4,8 @@
  * and move the old version to PREVIOUS_PRIVACY_POLICIES and its text to docs/privacy-policy/.
  */
 export const PRIVACY_POLICY = {
-  version: '2026-12-29',
-  hash: '5c244600056138906a6cd5ed60cb4030cb7077fbe1a19d63219852622d4faaec',
+  version: '2026-12-31',
+  hash: '965be67702b39a7b8908a69e9df33a293b67d24fbb2c86515e024b186a08daef',
 } as const
 
 /** Replaced versions. Inquiries still refer to them, so never remove one. */

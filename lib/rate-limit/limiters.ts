@@ -1,8 +1,16 @@
-import { createHmac } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { getRedis } from '@/lib/cache/redis-client'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { RateLimiter, getIdentifier } from './rate-limiter'
+import {
+  AIQuotaExhaustedError,
+  aiLimitResponse,
+  claimFixedWindow,
+  isAIQuotaGuardOn,
+  nextUtcMidnight,
+  noClaim,
+  type AIClaim,
+} from './ai-quota'
+import { RateLimiter, getIdentifier, hashAddress } from './rate-limiter'
 
 /**
  * Pre-configured rate limiters for different API endpoints
@@ -134,14 +142,11 @@ export const RATE_LIMITERS = {
   email: emailLimiter,
 } as const
 
-// A plain hash of an IP address can be reversed by trying them all, so it is keyed.
-const hashIp = (value: string) =>
-  createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY || 'development').update(value).digest('hex')
-
 /**
  * Check global AI rate limit for a request.
  * Uses different limits for guest (IP-based) vs authenticated users.
- * Returns null if allowed, or a 429 NextResponse if rate-limited.
+ * Returns null if allowed, or a 429 NextResponse if rate-limited (503 if AI_QUOTA_GUARD_ENABLED
+ * and the limit cannot be checked).
  *
  * Accepts both NextRequest and plain Request (some routes use Request).
  */
@@ -157,14 +162,27 @@ export async function checkAIRateLimit(
   if (userId) {
     identifier = `user:${userId}`
   } else if (forwarded) {
-    identifier = `ip:${hashIp(forwarded.split(',')[0].trim())}`
+    identifier = `ip:${hashAddress(forwarded.split(',')[0].trim())}`
   } else if (realIp) {
-    identifier = `ip:${hashIp(realIp)}`
+    identifier = `ip:${hashAddress(realIp)}`
   } else {
     identifier = 'ip:anonymous'
   }
 
-  const result = await limiter.check(identifier)
+  let result: Awaited<ReturnType<RateLimiter['check']>>
+  if (isAIQuotaGuardOn()) {
+    try {
+      const { allowed, used, resetAt } = await limiter.claim(identifier)
+      const { limit } = limiter.getStats()
+      result = { allowed, limit, resetAt, remaining: Math.max(0, limit - used) }
+    } catch (error) {
+      const refused = aiLimitResponse(error)
+      if (refused) return refused
+      throw error
+    }
+  } else {
+    result = await limiter.check(identifier)
+  }
 
   if (!result.allowed) {
     return NextResponse.json(
@@ -197,7 +215,19 @@ export async function checkAIRateLimit(
 
 /** True while the user is within the daily limit of this endpoint. Counts the request. */
 export async function withinDailyAILimit(userId: string, endpoint: string): Promise<boolean> {
+  if (isAIQuotaGuardOn()) return (await aiDailyLimiter.claim(`${endpoint}:user:${userId}`)).allowed
   return (await aiDailyLimiter.check(`${endpoint}:user:${userId}`)).allowed
+}
+
+/**
+ * The same daily limit for endpoints that had none. Only with AI_QUOTA_GUARD_ENABLED.
+ * @throws AIQuotaExhaustedError | AIQuotaUnavailableError
+ */
+export async function claimEndpointCall(userId: string, endpoint: string): Promise<AIClaim> {
+  if (!isAIQuotaGuardOn()) return noClaim()
+  const claim = await aiDailyLimiter.claim(`${endpoint}:user:${userId}`)
+  if (!claim.allowed) throw new AIQuotaExhaustedError(claim.resetAt)
+  return claim
 }
 
 /** Seconds until the daily limits reset, at midnight UTC. */
@@ -206,11 +236,16 @@ export function secondsToUtcMidnight(now = new Date()): number {
 }
 
 /** True while this IP address has guest AI messages left today (UTC). Counts the request. */
-export async function withinGuestDailyLimit(request: NextRequest): Promise<boolean> {
+export async function withinGuestDailyLimit(request: NextRequest, requestId?: string): Promise<boolean> {
   const day = new Date().toISOString().slice(0, 10)
-  const visitor = hashIp(`${day}:${getIdentifier(request)}`)
+  const visitor = hashAddress(`${day}:${getIdentifier(request)}`)
   // The day in the key starts a new count at midnight UTC.
   const identifier = `${day}:${visitor}`
+
+  if (isAIQuotaGuardOn()) {
+    const { limit } = aiGuestDailyLimiter.getStats()
+    return (await claimFixedWindow(`aiq:guest:${identifier}`, { limit, endsAt: nextUtcMidnight(), requestId })).allowed
+  }
 
   const redis = getRedis()
   if (redis) {

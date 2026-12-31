@@ -40,7 +40,7 @@ export async function emitAITelemetry(
   try {
     const previewLimit = event.messagePreviewLimit ?? DEFAULT_PREVIEW_LIMIT
 
-    await supabaseAdmin.from('ai_usage_logs').insert({
+    const { error } = await supabaseAdmin.from('ai_usage_logs').insert({
       user_id: event.userId,
       model_used: event.modelUsed,
       tokens_input: event.tokensInput,
@@ -68,6 +68,7 @@ export async function emitAITelemetry(
       ...(event.endpoint ? { endpoint: event.endpoint } : {}),
       ...(event.error ? { error: event.error.slice(0, 500) } : {}),
     })
+    if (error) throw new Error(error.message)
 
     if (event.costUsd > 0) {
       anomalyDetector.checkDailyCostThreshold(event.costUsd)

@@ -15,6 +15,9 @@ import { normalizeDirectoryParams, resolveCategorySlugOrFallback } from '@/lib/s
 import { buildSeoContent, getCatalogLink, getInquiryLink, getRelatedCityLinks, RESERVED_DIRECTORY_SLUGS } from '@/lib/seo/programmatic-content'
 import { CATEGORY_TRANSLATIONS } from '@/lib/seo/i18n'
 
+// As on the city pages. Without it, a category switched on or off keeps its old page until the next release.
+export const revalidate = 300
+
 interface Props {
   params: Promise<{ category: string }>
 }

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
+import { checkAIRateLimit, claimEndpointCall } from '@/lib/rate-limit/limiters'
 import { buildRAGContext, formatRAGContextForPrompt } from '@/lib/ai/rag'
 import { validateAgentOutput, OfferComparisonSchema, buildStructuredOutputInstruction } from '@/lib/ai/structured-output'
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
@@ -93,7 +94,11 @@ export async function POST(req: NextRequest) {
 - Sporočilo: ${p.message?.slice(0, 300) || 'Ni sporočila'}`
     }).join('\n\n')
 
+    // Before the search, because that can already pay for an embedding
+    const claim = await claimEndpointCall(user.id, 'offer-comparison')
+
     let ragSection = ''
+    let embeddingPaid = false
     try {
       const ragContext = await buildRAGContext(povprasevanje.title || '', {
         includeTasks: true,
@@ -101,6 +106,7 @@ export async function POST(req: NextRequest) {
         includeOffers: true,
         taskId: povprasevanjeId,
         maxPerSource: 3,
+        onSpend: () => { embeddingPaid = true },
       })
       ragSection = formatRAGContextForPrompt(ragContext)
     } catch {
@@ -136,12 +142,14 @@ Pripravi JSON z naslednjo strukturo:
   "priceRange": "80-150 EUR"
 }`
 
-    const response = await getAnthropicClient().messages.create({
+    const ask = () => getAnthropicClient().messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 1024,
       system: systemPrompt,
       messages: [{ role: 'user', content: userPrompt }],
     })
+    // The place is given back only if nothing was paid.
+    const response = await (embeddingPaid ? ask() : claim.spend(ask))
 
     const text = response.content
       .filter(b => b.type === 'text')
@@ -155,6 +163,8 @@ Pripravi JSON z naslednjo strukturo:
 
     return success({ analysis, ponudbe })
   } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
     console.error('[agent/offer-comparison] error:', error)
     return fail('Napaka pri primerjavi ponudb.', 500, 'INTERNAL_ERROR')
   }
