@@ -21,6 +21,7 @@ type AlertType =
   | 'funnel_drop'
   | 'cron_dead'
   | 'notification_failure'
+  | 'ai_budget'
 
 type Severity = 'warn' | 'critical'
 

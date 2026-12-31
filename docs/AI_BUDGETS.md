@@ -27,8 +27,29 @@ Gosti ostanejo samo v `ai_guest_budget`. Dnevnih 5 USD velja vedno, mesečnih 20
 
 - Vektorji za iskanje ob vprašanju prijavljenega (RAG, semantični predpomnilnik): približno 0,000002 USD na vprašanje.
 - `lib/agents/code-change`, `lib/agents/orchestrator-agent`, `lib/ai/super-agent.ts` in `lib/ai/patterns/dynamic-spawn.ts`: ne kliče jih nobena pot. Test `budget.test.ts` ustavi vsak nov klic brez plačnika.
-- Opozorila pri 50 % porabe še ni. Pred vklopom `enforce` je treba določiti, kam naj pride.
 - `langchain` ne vrne števila žetonov, zato se zapiše ocena navzgor.
+
+## Opozorila
+
+Vsako uro (`/api/cron/metrics-push`) se preverijo skupni limiti: prijavljeni, sistem in gosti, dan in mesec. Štejejo tudi odprte rezervacije, ker štejejo za limit.
+
+| Poraba | Kam |
+|---|---|
+| 50 % | `alert_log` in Slack |
+| 90 %, 100 % | `alert_log`, Slack in e-pošta na `ADMIN_EMAIL` |
+
+Vsak prag se v istem obdobju javi enkrat. Z `off` ni opozoril. Pred vklopom preverite, da je `ADMIN_EMAIL` nastavljen. O limitih posameznega uporabnika opozorila ni, ker ga ustavi njegov lastni limit.
+
+## Previsoke rezervacije
+
+Rezervacija namenoma računa najslabši primer: vsak bajt je en žeton, odgovor doseže `max_tokens`, porabijo se vsi trije poskusi knjižnice. Zato je lahko večkrat višja od stroška in bi pri `enforce` več hkratnih klicev zavrnilo uporabnika, ki limita dejansko ni porabil. Načrt, vsak korak šele po podatkih merjenja:
+
+1. Po 14 dneh `measure` primerjajte `reserved_usd` in `cost_usd` po modelih (poizvedba spodaj) in preštejte klice z `over_limit`, pri katerih dejanska poraba limita ni presegla.
+2. Znižajte `max_tokens` tam, kjer je 99. percentil izhoda daleč pod njim. To zniža rezervacijo brez vpliva na varnost.
+3. Ponovne poskuse knjižnice izklopite (`maxRetries: 0`) in jih izvedite sami, vsakega s svojo rezervacijo. Rezervacija se zniža na tretjino. Usmerjevalnik (#875) tako že dela.
+4. Bajte zamenjajte z oceno žetonov samo, če je ta v vseh meritvah nad dejanskim številom.
+
+Odprtih rezervacij ne sproščajte samodejno: ob nejasnem izidu je ponudnik klic morda zaračunal. Zapadejo s koncem dneva in meseca.
 
 ## Postopek
 
