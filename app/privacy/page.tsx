@@ -64,7 +64,7 @@ export default function PrivacyPage() {
               Politika zasebnosti
             </h1>
             <p className="mt-4 text-muted-foreground">
-              Zadnja posodobitev: 31. december 2026
+              Zadnja posodobitev: 2. januar 2027
             </p>
 
             <div className="mt-12 space-y-10 text-muted-foreground">
@@ -152,14 +152,14 @@ export default function PrivacyPage() {
                   ["Supabase", "baza podatkov, prijava, datoteke", "vsi podatki iz točke 2"],
                   ["Vercel", "gostovanje, statistika obiska in hitrosti", "tehnični podatki, podatki v prenosu"],
                   ["Resend", "pošiljanje e-pošte", "e-poštni naslov, vsebina sporočila"],
-                  ["Anthropic", "AI-pomočnik in druge funkcije AI", "besedilo, ki ga vpišete, in podatki povpraševanja"],
-                  ["OpenAI", "iskanje podobnih vsebin in rezervni ponudnik za funkcije AI", "besedilo, ki ga vpišete, besedilo povpraševanj, ponudb in sporočil"],
+                  ["Anthropic", "AI-pomočnik in druge funkcije AI", "besedilo in slike, ki jih pošljete funkcijam AI, in podatki povpraševanja"],
+                  ["OpenAI", "iskanje podobnih vsebin in rezervni ponudnik za funkcije AI", "besedilo in slike, ki jih pošljete funkcijam AI, besedilo povpraševanj, ponudb in sporočil"],
                   ["Upstash", "čakalna vrsta opravil, omejevanje zlorab", "podatki, potrebni za opravilo, tudi e-poštni naslov"],
                   ["Stripe", "plačila in naročnine", "podatki o plačilu"],
                   ["Sentry", "odkrivanje napak, snemanje dela sej", "tehnični podatki, potek uporabe strani"],
                   ["PostHog", "analitika uporabe", "obiskane strani, dejanja na strani"],
                   ["Google", "Analytics, prijava z Google računom, zemljevidi", "podatki o obisku, podatki računa ob prijavi, vpisani kraj"],
-                  ["Google (Gemini)", "rezervni ponudnik za funkcije AI", "besedilo in slike, ki jih pošljete funkcijam AI, in podatki povpraševanja"],
+                  ["Google (Gemini)", "rezervni ponudnik za funkcije AI", "besedilo, ki ga vpišete, in podatki povpraševanja"],
                 ]} />
                 <p>
                   Nekateri ponudniki podatke obdelujejo zunaj Evropskega gospodarskega prostora. V tem primeru
