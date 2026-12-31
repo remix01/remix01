@@ -2,6 +2,8 @@ export interface ConnectStatus {
   isComplete: boolean
   hasAccount: boolean
   needsInfo: boolean
+  /** The craftsman can start or continue the registration now */
+  onboardingEnabled: boolean
 }
 
 /** Reads the state from Stripe and saves it to the profile. */

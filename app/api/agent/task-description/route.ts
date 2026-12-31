@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { createClient } from '@/lib/supabase/server'
-import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
+import { checkAIRateLimit, claimEndpointCall } from '@/lib/rate-limit/limiters'
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
 
 function success(payload: Record<string, unknown>) {
@@ -63,12 +64,13 @@ Pripravi JSON z naslednjo strukturo:
   "suggestedTitle": "predlagani naslov"
 }`
 
-    const response = await getAnthropicClient().messages.create({
+    const claim = await claimEndpointCall(user.id, 'task-description')
+    const response = await claim.spend(() => getAnthropicClient().messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 800,
       system: systemPrompt,
       messages: [{ role: 'user', content: userPrompt }],
-    })
+    }))
 
     const text = response.content
       .filter(b => b.type === 'text')
@@ -93,6 +95,8 @@ Pripravi JSON z naslednjo strukturo:
 
     return success(parsed)
   } catch (error) {
+    const refused = aiLimitResponse(error)
+    if (refused) return refused
     console.error('[agent/task-description] error:', error)
     return fail('Napaka pri generiranju opisa.', 500, 'INTERNAL_ERROR')
   }

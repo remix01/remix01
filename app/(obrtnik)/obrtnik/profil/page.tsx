@@ -10,7 +10,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { FileUploadZone } from '@/components/file-upload-zone'
 import { uploadFile, generateFilePath } from '@/lib/storage'
 import { AvatarUpload } from '@/components/partner/avatar-upload'
-import { PublicPhoneSetting } from '@/components/partner/public-phone-setting'
 import { isValidCertificateFile } from '@/lib/partner/certificates'
 import { AlertCircle, CheckCircle, LogOut } from 'lucide-react'
 import { CRAFTSMAN_PUBLIC_COLUMNS } from '@/lib/dal/craftsman-columns'
@@ -390,8 +389,6 @@ export default function ProfilPage() {
           {savingPersonal ? 'Shranjujem...' : 'Shrani osebne podatke'}
         </Button>
       </Card>
-
-      {userId && <PublicPhoneSetting craftsmanId={userId} />}
 
       {/* Section 2: Business Info */}
       <Card className="p-6 space-y-4">

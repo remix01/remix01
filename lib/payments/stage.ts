@@ -18,6 +18,9 @@ export type PaymentStage =
 /** stripe_release_status of a refunded escrow whose refund failed later and which cannot be opened again. */
 export const REFUND_FAILED = 'refund_failed'
 
+/** stripe_release_status of a released escrow whose transfer was taken back from the craftsman later. */
+export const TRANSFER_REVERSED = 'transfer_reversed'
+
 export interface EscrowState {
   status: string
   stripe_capture_status?: string | null
@@ -36,7 +39,7 @@ export function paymentStage(escrow: EscrowState | null | undefined): PaymentSta
     case 'disputed':
       return 'disputed'
     case 'released':
-      return 'transferred'
+      return escrow.stripe_release_status === TRANSFER_REVERSED ? 'review' : 'transferred'
     case 'refunded':
       return escrow.stripe_release_status === REFUND_FAILED ? 'review' : 'refunded'
     default:
@@ -71,6 +74,8 @@ export const PAYMENT_STAGE_CUSTOMER_TEXT: Record<PaymentStage, string> = {
 
 /** The customer can release only money that exists and is not already on its way. */
 export const canRelease = (stage: PaymentStage) => stage === 'authorised' || stage === 'held'
+/** Both parties can object until the money leaves LiftGO. During a review an admin decides already. */
+export const canDispute = (stage: PaymentStage | null) => stage === 'authorised' || stage === 'held' || stage === 'waiting'
 /** Collected from the customer and still with LiftGO, also during a dispute or while it is processed. */
 export const isHeld = (e: EscrowState) =>
   e.stripe_capture_status === 'captured' &&

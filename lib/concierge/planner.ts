@@ -66,6 +66,7 @@ export async function planFromDescription(description: string, context: PlannerC
     useRAG: false,
     useTools: false,
     skipSemanticCache: true,
+    requestId: context.requestId,
     abortSignal: AbortSignal.timeout(AI_TIMEOUT_MS.enrichment),
   })
 

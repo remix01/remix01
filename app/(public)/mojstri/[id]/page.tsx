@@ -9,7 +9,6 @@ import { createClient } from '@/lib/supabase/client'
 import type { ServiceAreaDisplay, ServiceAreaRow, ReviewDisplay } from '@/lib/types'
 import { PictureCount, ProjectGallery } from '@/components/portfolio/project-gallery'
 import { toServiceAreaDisplayList } from '@/lib/types'
-import { PublicPhoneLink } from '@/components/partner/public-phone-link'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -193,10 +192,6 @@ export default function MojsterDetailPage({ params }: PageProps) {
                     Pošlji povpraševanje
                   </button>
                 </Link>
-                <PublicPhoneLink
-                  craftsmanId={id}
-                  className="flex min-h-[48px] items-center justify-center gap-2 rounded-lg border border-border px-6 py-3 font-semibold transition-colors hover:bg-muted"
-                />
               </div>
 
               {/* Social Links */}
