@@ -67,7 +67,7 @@ Vrednosti produkcijskih zastavic niso bile prebrane, preverjena so samo imena. P
 | PR | Predlog |
 |---|---|
 | #828 | Zapreti. Zaslužek in potrjevanje plačil sta rešena v #864–#866 |
-| #826, #827, #829 | Ne združiti. Temeljijo na starem `main` in drug na drugem. Pred zaprtjem prenesti samo, kar še manjka: ločevanje klepetov po obeh udeležencih (#827) in zaščito, da dokončana registracija pri Stripu ne vključi začasno izključenega mojstra (#829). Tega ta pregled ni preveril na sedanji kodi |
+| #826, #827, #829 | Ne združiti: temeljijo na starem `main` in drug na drugem. Končana registracija pri Stripu izključenega mojstra ne vključi več (#829 rešeno). Tujih sporočil baza ne pokaže; ali se dva lastna pogovora o istem povpraševanju v pogledu ločita (#827), še ni preverjeno. Nato zapreti |
 | #786, #787, #788, #801 | Verjetno zapreti: `main` že ima strežniški povratni klic za Google. Pred tem na hitro primerjati |
 | #783, #810, #811, #817 | Niso del te objave. Lastnik odloči |
 
