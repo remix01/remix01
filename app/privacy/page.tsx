@@ -147,13 +147,13 @@ export default function PrivacyPage() {
                   ["Vercel", "gostovanje, statistika obiska in hitrosti", "tehnični podatki, podatki v prenosu"],
                   ["Resend", "pošiljanje e-pošte", "e-poštni naslov, vsebina sporočila"],
                   ["Anthropic", "AI-pomočnik, druge funkcije AI, presoja poslovnih kontaktov, analiza sporov", "besedilo in slike, ki jih pošljete funkcijam AI, podatki povpraševanj in ponudb, naziv, kraj, opis in ocena mojstra, pri sporu tudi imena in sporočila strank"],
-                  ["OpenAI", "iskanje podobnih vsebin in rezervni ponudnik za funkcije AI", "besedilo, ki ga vpišete, besedilo povpraševanj, ponudb in sporočil, pri analizi spora tudi imena strank"],
+                  ["OpenAI", "iskanje podobnih vsebin in rezervni ponudnik za funkcije AI", "besedilo, ki ga vpišete, besedilo povpraševanj, ponudb in sporočil, opis mojstra, pri analizi spora tudi imena strank"],
                   ["Upstash", "čakalna vrsta opravil, omejevanje zlorab", "podatki, potrebni za opravilo, tudi e-poštni naslov"],
                   ["Stripe", "plačila, naročnine in, ko bodo na voljo, izplačila mojstrom", "podatki o plačilu, e-poštni naslov in oznaka uporabnika; podatke za izplačila mojster vnese neposredno pri Stripu"],
                   ["Sentry", "odkrivanje napak, snemanje dela sej", "tehnični podatki, potek uporabe strani"],
                   ["PostHog", "analitika uporabe", "obiskane strani, dejanja na strani"],
                   ["Google", "Analytics, prijava z Google računom, zemljevidi", "podatki o obisku, podatki računa ob prijavi, vpisani kraj"],
-                  ["Google (Gemini)", "rezervni ponudnik za analize, ki jih zaženejo skrbniki LiftGO", "besedilo analize, pri sporu tudi imena in sporočila strank"],
+                  ["Google (Gemini)", "rezervni ponudnik za iskanje podobnih vsebin in za analize, ki jih zaženejo skrbniki LiftGO", "besedilo, ki ga vpišete, besedilo povpraševanj, ponudb in sporočil, opis mojstra, pri analizi spora tudi imena strank"],
                   ["Slack", "interna obvestila skrbnikom LiftGO", "oznaka naloge ali uporabnika, ime naročnika in mojstra ob sprejemu ponudbe, opis napake ali zlorabe"],
                 ]} />
                 <p>
