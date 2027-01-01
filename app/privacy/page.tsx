@@ -162,18 +162,19 @@ export default function PrivacyPage() {
                 </p>
                 <p>
                   Nekateri ponudniki lahko podatke obdelujejo zunaj Evropskega gospodarskega prostora, tudi v ZDA.
-                  Pogodbe o obdelavi podatkov s spodnjimi ponudniki določajo to podlago za prenos:
+                  Njihove pogodbe o obdelavi podatkov določajo to podlago za prenos:
                 </p>
                 <Table head={["Ponudnik", "Podlaga za prenos"]} rows={[
                   ["Supabase, Vercel, Resend, Anthropic", "standardne pogodbene klavzule"],
                   ["OpenAI", "podatke iz Evropskega gospodarskega prostora obdeluje OpenAI Ireland Limited; za prenose drugam veljajo standardne pogodbene klavzule ali sklep o ustreznosti"],
                   ["Stripe, Sentry, Upstash, Google (Analytics in Gemini)", "Okvir za varstvo podatkov EU–ZDA; če ga ni mogoče uporabiti, standardne pogodbene klavzule"],
                   ["PostHog", "Okvir za varstvo podatkov EU–ZDA in standardne pogodbene klavzule"],
+                  ["Slack", "Okvir za varstvo podatkov EU–ZDA, zavezujoča poslovna pravila ali standardne pogodbene klavzule"],
                 ]} />
                 <p>
                   Standardne pogodbene klavzule je sprejela Evropska komisija. Okvir za varstvo podatkov EU–ZDA temelji
-                  na njenem sklepu o ustreznosti in velja za družbe, ki so vanj vključene. Za podlago pri drugem
-                  ponudniku, kopijo zaščitnih ukrepov ali pojasnilo pišite na {MAIL}.
+                  na njenem sklepu o ustreznosti in velja za družbe, ki so vanj vključene. Za kopijo zaščitnih ukrepov
+                  ali pojasnilo o posamezni storitvi pišite na {MAIL}.
                 </p>
                 <p>Podatkov ne prodajamo.</p>
               </Section>
