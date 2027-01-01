@@ -64,7 +64,7 @@ export default function PrivacyPage() {
               Politika zasebnosti
             </h1>
             <p className="mt-4 text-muted-foreground">
-              Zadnja posodobitev: 1. januar 2027
+              Zadnja posodobitev: 2. januar 2027
             </p>
 
             <div className="mt-12 space-y-10 text-muted-foreground">
@@ -163,8 +163,10 @@ export default function PrivacyPage() {
                 <p>
                   Nekateri ponudniki lahko podatke obdelujejo zunaj Evropskega gospodarskega prostora, tudi v ZDA. Pri
                   ponudniku Anthropic so podlaga za prenos standardne pogodbene klavzule Evropske komisije, ki so del
-                  njegovih pogodbenih pogojev. Za podlago prenosa pri drugem ponudniku in za kopijo zaščitnih ukrepov
-                  pišite na {MAIL}.
+                  njegovih pogodbenih pogojev. Pri ponudniku OpenAI podatke iz Evropskega gospodarskega prostora obdeluje
+                  družba OpenAI Ireland Limited. Zunaj tega prostora jih po pogodbi o obdelavi podatkov prenaša na podlagi
+                  sklepa Evropske komisije o ustreznosti ali standardnih pogodbenih klavzul. Za podlago prenosa pri drugem
+                  ponudniku in za kopijo zaščitnih ukrepov pišite na {MAIL}.
                 </p>
                 <p>Podatkov ne prodajamo.</p>
               </Section>
