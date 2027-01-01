@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { CheckCircle, AlertCircle, Clock, ExternalLink } from 'lucide-react'
+import { fetchConnectStatus, openStripeOnboarding, type ConnectStatus } from '@/components/stripe/connect'
 import type { EarningsResponseDto } from '@/lib/craftsman/earnings/types'
 
 const BANK_STATUS: Record<string, string> = {
@@ -41,6 +42,9 @@ function extractEarningsPayload(payload: unknown): EarningsResponseDto | null {
 export function PaymentsSection({ partnerId }: PaymentsSectionProps) {
   const [data, setData] = useState<EarningsResponseDto | null>(null)
   const [loading, setLoading] = useState(true)
+  const [connect, setConnect] = useState<ConnectStatus | null>(null)
+  const [connecting, setConnecting] = useState(false)
+  const [connectError, setConnectError] = useState(false)
 
   useEffect(() => {
     const fetchEarnings = async () => {
@@ -50,6 +54,10 @@ export function PaymentsSection({ partnerId }: PaymentsSectionProps) {
           const payload = await response.json()
           const earnings = extractEarningsPayload(payload)
           setData(earnings)
+          // Whether the registration is open, and whether Stripe has finished its check
+          if (earnings && !earnings.stripeOnboardingComplete) {
+            fetchConnectStatus().then(setConnect).catch((err) => console.error('Error fetching Stripe status:', err))
+          }
         }
       } catch (error) {
         console.error('Error fetching earnings:', error)
@@ -79,11 +87,30 @@ export function PaymentsSection({ partnerId }: PaymentsSectionProps) {
     )
   }
 
+  const handleConnect = async () => {
+    setConnecting(true)
+    setConnectError(false)
+    try {
+      await openStripeOnboarding()
+    } catch (error) {
+      console.error('Error opening Stripe:', error)
+      setConnectError(true)
+    } finally {
+      setConnecting(false)
+    }
+  }
+
+  const stripeReady = connect?.isComplete ?? data.stripeOnboardingComplete
+  const inReview = !stripeReady && !!connect?.hasAccount && !connect.needsInfo
+
   const getStripeStatus = () => {
     if (!data.stripeAccountId) {
       return { label: 'Ni povezano', icon: AlertCircle, color: 'text-muted-foreground' }
     }
-    if (!data.stripeOnboardingComplete) {
+    if (inReview) {
+      return { label: 'Stripe preverja vaše podatke', icon: Clock, color: 'text-yellow-600' }
+    }
+    if (!stripeReady) {
       return { label: 'Onboarding v teku', icon: Clock, color: 'text-yellow-600' }
     }
     return { label: 'Aktivno ✓', icon: CheckCircle, color: 'text-green-600' }
@@ -120,15 +147,15 @@ export function PaymentsSection({ partnerId }: PaymentsSectionProps) {
             </span>
           </div>
           <div className="flex gap-2">
-            {!data.stripeOnboardingComplete && (
-              <Button size="sm">
-                Poveži Stripe
+            {connect?.onboardingEnabled && !stripeReady && !inReview && (
+              <Button size="sm" onClick={handleConnect} disabled={connecting}>
+                {connecting ? 'Odpiram Stripe ...' : data.stripeAccountId ? 'Nadaljuj registracijo' : 'Poveži Stripe'}
               </Button>
             )}
-            {data.stripeOnboardingComplete && data.stripeAccountId && (
+            {stripeReady && data.stripeAccountId && (
               <Button size="sm" variant="outline" asChild>
                 <a
-                  href={`https://dashboard.stripe.com/${data.stripeAccountId}`}
+                  href="https://connect.stripe.com/express_login"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center gap-2"
@@ -140,6 +167,11 @@ export function PaymentsSection({ partnerId }: PaymentsSectionProps) {
             )}
           </div>
         </div>
+        {connectError && (
+          <p role="alert" className="mt-3 text-sm text-destructive">
+            Registracije pri Stripe ni bilo mogoče odpreti. Poskusite znova ali kontaktirajte podporo.
+          </p>
+        )}
       </Card>
 
       {/* Earnings Statistics */}

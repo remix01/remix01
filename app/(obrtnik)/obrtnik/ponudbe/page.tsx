@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { MapPin, Clock, AlertCircle, Edit2, Trash2, RefreshCw } from 'lucide-react'
 import { ObrtnikiOfferForm } from '@/components/obrtnik/offer-form'
+import { CraftsmanPayment } from '@/components/payments/CraftsmanPayment'
 import { ContactLinks } from '@/components/shared/contact-links'
 import { useAcceptedContacts } from '@/hooks/useAcceptedContacts'
 import { updatePonudbaAction, withdrawPonudbaAction } from '@/app/actions/ponudbe'
@@ -540,7 +541,10 @@ export default function PonudbesPage() {
                       )}
                     </div>
                     {ponudba.status === 'sprejeta' && (
-                      <ContactLinks title="Kontakt stranke" {...contacts[ponudba.povprasevanja?.id]} />
+                      <>
+                        <ContactLinks title="Kontakt stranke" {...contacts[ponudba.povprasevanja?.id]} />
+                        <CraftsmanPayment ponudbaId={ponudba.id} />
+                      </>
                     )}
                     </>
                   )}

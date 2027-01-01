@@ -22,7 +22,7 @@ type ProviderRow = {
   verification_status: 'pending' | 'verified' | 'rejected' | null
   is_verified: boolean | null
   stripe_account_id: string | null
-  stripe_onboarded: boolean | null
+  stripe_onboarding_complete: boolean | null
 }
 
 function isBlank(value: string | null | undefined): boolean {
@@ -33,7 +33,7 @@ function evaluateProviderState(provider: ProviderRow | null): OnboardingGuardSta
   if (!provider || isBlank(provider.business_name) || isBlank(provider.description)) return 'incomplete'
   if (provider.verification_status === 'rejected') return 'rejected'
   if (!provider.is_verified || (provider.verification_status ?? 'pending') === 'pending') return 'pending'
-  if (!provider.stripe_account_id || !provider.stripe_onboarded) return 'payout_incomplete'
+  if (!provider.stripe_account_id || !provider.stripe_onboarding_complete) return 'payout_incomplete'
   return 'completed'
 }
 
@@ -46,7 +46,7 @@ function providerRedirectFor(state: OnboardingGuardState): string {
     case 'rejected':
       return '/partner-dashboard/account?screen=remediation'
     case 'payout_incomplete':
-      return '/dashboard/stripe-return?onboarding=required'
+      return '/partner-dashboard/stripe-return'
     default:
       return '/partner-dashboard'
   }
@@ -60,8 +60,6 @@ function buyerRedirectFor(state: OnboardingGuardState): string {
       return '/dashboard?screen=waiting'
     case 'rejected':
       return '/dashboard?screen=remediation'
-    case 'payout_incomplete':
-      return '/dashboard/stripe-return?onboarding=required'
     default:
       return '/dashboard'
   }
@@ -73,11 +71,12 @@ export async function assertCanAccessProviderDashboard(
 ): Promise<void> {
   if (!ENABLE_ONBOARDING_GUARDS) return
 
-  const { data: provider } = await supabaseAdmin
+  const { data: provider, error } = await supabaseAdmin
     .from('obrtnik_profiles')
-    .select('business_name, description, verification_status, is_verified, stripe_account_id, stripe_onboarded')
+    .select('business_name, description, verification_status, is_verified, stripe_account_id, stripe_onboarding_complete')
     .eq('id', userId)
     .maybeSingle<ProviderRow>()
+  if (error) throw new Error(`[onboarding] profile not read: ${error.message}`)
 
   const state = evaluateProviderState(provider)
   const allowStates = new Set<OnboardingGuardState>(['completed', ...(options?.allowStates ?? [])])

@@ -3,11 +3,12 @@ import { handleCheckoutCompleted } from './checkoutCompleted'
 import { handlePaymentSucceeded, syncEscrowPayment } from './paymentSucceeded'
 import { handlePaymentFailed } from './paymentFailed'
 import { handleSubscriptionUpdated } from './subscriptionUpdated'
-import { handleConnectAccount } from './connectAccount'
+import { handleAccountUpdated, handleConnectAccount } from './connectAccount'
 import { handleInvoicePaymentFailed, handleInvoicePaymentSucceeded } from './invoiceEvents'
 import { applyStripePaymentEvent } from '@/lib/services/paymentStateService'
 import { confirmedRefund, refundFailed, refundRepeated, verifiedTransfer } from '@/lib/services/escrowSettlement'
-import { getEscrowByPaymentIntent } from '@/lib/escrow'
+import { getEscrowByPaymentIntent, getEscrowByTransfer } from '@/lib/escrow'
+import { transferReversed } from '@/lib/services/escrowReview'
 
 /** States in which LiftGO still holds the money or is moving it. */
 const HOLDING = ['paid', 'disputed', 'releasing', 'resolving']
@@ -45,6 +46,15 @@ async function handleTransferCreated(event: Stripe.Event) {
       `[WEBHOOK] transfer.created out-of-order for ${piId} (${reason}, status=${currentStatus ?? 'none'}), needs Stripe retry`
     )
   }
+}
+
+/** The craftsman no longer has the money, or not all of it. That is no refund for the customer. */
+async function handleTransferReversed(event: Stripe.Event) {
+  const transfer = event.data.object as Stripe.Transfer
+  const piId = transfer.metadata?.payment_intent_id
+  // A transfer made by hand in Stripe has no metadata, only its recorded id
+  const escrow = (piId ? await getEscrowByPaymentIntent(piId) : null) ?? await getEscrowByTransfer(transfer.id)
+  if (escrow) await transferReversed(escrow, transfer, event.id)
 }
 
 async function handleChargeRefunded(event: Stripe.Event) {
@@ -137,8 +147,13 @@ export const stripeWebhookHandlers: Record<string, StripeWebhookHandler> = {
   'invoice.payment_succeeded': handleInvoicePaymentSucceeded,
   'invoice.payment_failed': handleInvoicePaymentFailed,
   'transfer.created': handleTransferCreated,
+  'transfer.reversed': handleTransferReversed,
   'charge.refunded': handleChargeRefunded,
   'charge.refund.updated': handleRefundUpdated,
+  // Newer names of the same event; Stripe may send several of them for one refund
+  'refund.updated': handleRefundUpdated,
+  'refund.failed': handleRefundUpdated,
+  'account.updated': handleAccountUpdated,
   'v2.core.account[requirements].updated': handleConnectAccount,
   'v2.core.account[identity].updated': handleConnectAccount,
   'v2.core.account[configuration.merchant].capability_status_updated': handleConnectAccount,

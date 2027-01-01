@@ -1,6 +1,12 @@
 import Stripe from 'stripe'
 import { syncConnectedAccountStatus } from './shared'
 
+/** Classic Connect accounts, which is what LiftGO creates. */
+export async function handleAccountUpdated(event: Stripe.Event) {
+  await syncConnectedAccountStatus((event.data.object as Stripe.Account).id)
+}
+
+/** Events of the v2 accounts API */
 export async function handleConnectAccount(event: Stripe.Event) {
   const eventType = event.type as string
 
