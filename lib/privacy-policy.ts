@@ -5,7 +5,7 @@
  */
 export const PRIVACY_POLICY = {
   version: '2027-01-02',
-  hash: '0d740a8be8babc13635a9c66b2b14c364224759810c29f5411c924a7b1eb1e51',
+  hash: 'f39fc864ff8d0da2d1da2d165c1b0493a37a680a0172e3978a5ffe7b1d5f6e68',
 } as const
 
 /** Replaced versions. Inquiries still refer to them, so never remove one. */
