@@ -2094,6 +2094,30 @@
  "__tests__/unit/redis-credentials.test.ts": {
   "never mixes a URL and a token of two databases": "passed"
  },
+ "__tests__/unit/referral/signup-code.test.ts": {
+  "records the referrer": "passed",
+  "refuses a second referrer, also at the same time": "passed",
+  "refuses the own code": "passed"
+ },
+ "__tests__/unit/referral/submit.test.ts": {
+  "counts the referral once, whoever the second referrer is": "passed",
+  "keeps the referral when the e-mail fails": "passed",
+  "lets only one of ten simultaneous requests count": "passed",
+  "refuses a code that is not text": "passed",
+  "refuses a craftsman of more than 30 days": "passed",
+  "refuses a craftsman who joined later": "passed",
+  "refuses a customer": "passed",
+  "refuses a guest": "passed",
+  "refuses an unconfirmed address": "passed",
+  "refuses an unknown code": "passed",
+  "refuses somebody else as the new craftsman": "passed",
+  "refuses the code of a customer": "passed",
+  "refuses the old form with two ids": "passed",
+  "refuses their own code": "passed",
+  "saves the referral with its points in one write and then sends the e-mail": "passed",
+  "sends nothing and hides the reason when the row cannot be saved": "passed",
+  "tells the referrer the sum of all their points": "passed"
+ },
  "__tests__/unit/registration/craftsman-registration.test.ts": {
   "POST /api/registracija-mojster › does not assign a category that is switched off": "passed",
   "POST /api/registracija-mojster › does not remove the account when the form is sent twice at once": "passed",
@@ -2111,6 +2135,25 @@
   "POST /api/registracija-mojster › writes nothing for an address that is already taken": "passed",
   "matching after registration › does not offer the craftsman before verification": "passed",
   "matching after registration › finds a verified craftsman in the town and in the areas from the form": "passed"
+ },
+ "__tests__/unit/registration/existing-account.test.ts": {
+  "lets only one of several simultaneous sign-ups with the same address write": "passed",
+  "sign-up as narocnik › creates a new account and then sends one e-mail": "passed",
+  "sign-up as narocnik › does not remove an existing account when the database fails (confirmed: false)": "passed",
+  "sign-up as narocnik › does not remove an existing account when the database fails (confirmed: true)": "passed",
+  "sign-up as narocnik › leaves the account of a narocnik alone (confirmed: false)": "passed",
+  "sign-up as narocnik › leaves the account of a narocnik alone (confirmed: true)": "passed",
+  "sign-up as narocnik › leaves the account of a obrtnik alone (confirmed: false)": "passed",
+  "sign-up as narocnik › leaves the account of a obrtnik alone (confirmed: true)": "passed",
+  "sign-up as narocnik › removes only the account it has just created when the profile cannot be saved": "passed",
+  "sign-up as obrtnik › creates a new account and then sends one e-mail": "passed",
+  "sign-up as obrtnik › does not remove an existing account when the database fails (confirmed: false)": "passed",
+  "sign-up as obrtnik › does not remove an existing account when the database fails (confirmed: true)": "passed",
+  "sign-up as obrtnik › leaves the account of a narocnik alone (confirmed: false)": "passed",
+  "sign-up as obrtnik › leaves the account of a narocnik alone (confirmed: true)": "passed",
+  "sign-up as obrtnik › leaves the account of a obrtnik alone (confirmed: false)": "passed",
+  "sign-up as obrtnik › leaves the account of a obrtnik alone (confirmed: true)": "passed",
+  "sign-up as obrtnik › removes only the account it has just created when the profile cannot be saved": "passed"
  },
  "__tests__/unit/registration/work-area.test.ts": {
   "parseWorkArea ›  , ;": "passed",
