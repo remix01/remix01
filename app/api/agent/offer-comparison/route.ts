@@ -3,10 +3,14 @@ import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { checkAIRateLimit, claimEndpointCall } from '@/lib/rate-limit/limiters'
-import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
+import { DATA_NOTICE, asData, clip, withData } from '@/lib/ai/untrusted'
+import { comparisonWarnings, fitOffers } from '@/lib/ai/offers-prompt'
 import { buildRAGContext, formatRAGContextForPrompt } from '@/lib/ai/rag'
 import { validateAgentOutput, OfferComparisonSchema, buildStructuredOutputInstruction } from '@/lib/ai/structured-output'
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
+
+const OFFERS_ROOM = 20_000
+const BUSINESS_NAME_MAX = 100
 
 function success(payload: Record<string, unknown>) {
   return NextResponse.json({ ok: true, data: payload, ...payload })
@@ -77,23 +81,27 @@ export async function POST(req: NextRequest) {
       `)
       .eq('povprasevanje_id', povprasevanjeId)
       .eq('status', 'poslana')
+      .order('id')
 
     if (!ponudbe || ponudbe.length < 2) {
       return fail('Za primerjavo potrebujete vsaj 2 ponudbi.', 400, 'VALIDATION_ERROR')
     }
 
-    // Build comparison prompt
-    const ponudbeText = ponudbe.map((p, i) => {
+    // The craftsmen wrote the names and messages: each has its own limit, so none can push out another offer
+    const fitted = fitOffers(ponudbe.map((p) => {
       const o = p.obrtnik as any
-      return `Ponudba ${i + 1} (ID: ${p.id}):
-- Mojster: ${o?.business_name || 'Neznan'}
-- Ocena: ${o?.avg_rating?.toFixed(1) || 'N/A'}/5 (${o?.total_reviews || 0} ocen)
-- Verificiran: ${o?.is_verified ? 'Da' : 'Ne'}
-- Odzivni čas: ${o?.response_time_hours ? o.response_time_hours + 'h' : 'N/A'}
-- Cena: ${p.price_estimate ? p.price_estimate + ' EUR' : 'Po dogovoru'} (${p.price_type === 'fiksna' ? 'fiksna' : p.price_type === 'ocena' ? 'ocena' : 'po ogledu'})
-- Razpoložljivost: ${p.available_date ? new Date(p.available_date).toLocaleDateString('sl-SI') : 'Ni navedena'}
-- Sporočilo: ${p.message?.slice(0, 300) || 'Ni sporočila'}`
-    }).join('\n\n')
+      return {
+        id: p.id,
+        mojster: clip(o?.business_name || 'Neznan', BUSINESS_NAME_MAX),
+        ocena: `${o?.avg_rating?.toFixed(1) || 'N/A'}/5 (${o?.total_reviews || 0} ocen)`,
+        verificiran: o?.is_verified ? 'Da' : 'Ne',
+        odzivni_cas: o?.response_time_hours ? `${o.response_time_hours}h` : 'N/A',
+        cena: p.price_estimate ? `${p.price_estimate} EUR` : 'Po dogovoru',
+        vrsta_cene: p.price_type === 'fiksna' ? 'fiksna' : p.price_type === 'ocena' ? 'ocena' : 'po ogledu',
+        razpolozljivost: p.available_date ? new Date(p.available_date).toLocaleDateString('sl-SI') : 'Ni navedena',
+        message: p.message || 'Ni sporočila',
+      }
+    }), OFFERS_ROOM)
 
     // Before the search, because that can already pay for an embedding
     const claim = await claimEndpointCall(user.id, 'offer-comparison')
@@ -121,8 +129,7 @@ Analiziraš ponudbe mojstrov in pomagaš stranki izbrati najboljšo.
 Vedno odgovarjaš v slovenščini.
 ${DATA_NOTICE}${structuredInstruction}`
 
-    // The craftsmen wrote the messages in the offers, so they are data too
-    const userPrompt = `${withData('Analiziraj zgornje ponudbe za to povpraševanje.', ragSection, asData('povpraševanje', povprasevanje.title, 500), asData('ponudbe', ponudbeText, 20000))}
+    const userPrompt = `${withData('Analiziraj zgornje ponudbe za to povpraševanje.', ragSection, asData('povpraševanje', povprasevanje.title, 500), asData('ponudbe', fitted.offers, OFFERS_ROOM))}
 
 Pripravi JSON z naslednjo strukturo:
 {
@@ -161,6 +168,11 @@ Pripravi JSON z naslednjo strukturo:
     const analysis = validated.success
       ? validated.data
       : { summary: text, warnings: [], comparison: [], recommendation: '', _validationError: validated.error }
+    // Written here and not left to the model: an incomplete comparison must never look complete
+    analysis.warnings = [
+      ...comparisonWarnings(fitted, analysis.comparison.map(({ ponudbaId }) => ({ offerId: ponudbaId }))),
+      ...analysis.warnings,
+    ]
 
     return success({ analysis, ponudbe })
   } catch (error) {

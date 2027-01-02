@@ -1,39 +1,45 @@
+import { fairLimit } from '@/lib/ai/fair-share'
 import { clip, clipJson } from '@/lib/ai/untrusted'
 
 /** Room for all offers in the prompt, in characters of the JSON that is sent. */
 export const OFFERS_MAX = 60_000
 /** The longest message the offer form accepts. The model gets all of it when there is room. */
 const MESSAGE_MAX = 2000
-/** With more, the prices alone would fill the prompt. */
+/** Part of the room that ids, prices and names may take. Offers above it are left out and counted. */
+const FACTS_PART = 0.8
 const COUNT_MAX = 200
 
 type Offer = { id: string; message: string | null }
 
 const jsonSize = (value: unknown) => JSON.stringify(value, null, 2).length
+const bare = (offer: object) => ({ ...offer, message_truncated: true, message: '…' })
+
+function countThatFits(offers: Offer[], max: number): number {
+  let size = 0
+  let count = 0
+  for (const offer of offers.slice(0, COUNT_MAX)) {
+    size += jsonSize([bare(offer)])
+    if (size > max * FACTS_PART) break
+    count++
+  }
+  return count
+}
 
 /**
- * Offers for one prompt. Id, price and rating of each stay whole. The messages share the room that is left:
+ * Offers for one prompt. All fields except the message stay whole, so
+ * give names a limit of their own first. The messages share the room that is left:
  * short ones stay whole and all long ones get the same limit, so none can take the place of another.
  */
-export function fitOffers(all: Offer[]) {
-  const offers = all.slice(0, COUNT_MAX).map(({ message, ...offer }) => {
+export function fitOffers(all: Offer[], max = OFFERS_MAX) {
+  const offers = all.slice(0, countThatFits(all, max)).map(({ message, ...offer }) => {
     const visible = clip(message ?? '', Infinity)
     const text = clip(visible, MESSAGE_MAX)
     return { offer, text, size: JSON.stringify(text).length - 2, cut: text !== visible }
   })
 
   // What everything but the messages takes, as if each were cut and ended with …
-  let room = OFFERS_MAX - jsonSize(offers.map(({ offer }) => ({ ...offer, message_truncated: true, message: '…' })))
-  let limit = Infinity
-  const sizes = offers.map(({ size }) => size).sort((a, b) => a - b)
-  for (const [i, size] of sizes.entries()) {
-    const share = Math.max(0, Math.floor(room / (sizes.length - i)))
-    if (size > share) {
-      limit = share
-      break
-    }
-    room -= size
-  }
+  const room = max - jsonSize(offers.map(({ offer }) => bare(offer)))
+  const limit = fairLimit(offers.map(({ size }) => size), room)
 
   const fitted = offers.map(({ offer, text, cut }) => {
     const message = clipJson(text, limit)
