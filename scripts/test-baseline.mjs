@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url'
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)))
 const baselineFile = path.join(root, '__tests__/baseline/baseline.json')
 
+const SUITE_ERROR = '(error outside the tests)'
+
 /** { 'file': { 'full name': 'passed' | 'failed' | 'skipped' } }; a file that did not start has the value 'not started'. */
 export function readResults(reports, directory = root) {
   const files = {}
@@ -35,6 +37,9 @@ export function readResults(reports, directory = root) {
         for (let n = 2; unique in tests; n++) unique = `${name} (#${n})`
         tests[unique] = status === 'passed' || status === 'failed' ? status : 'skipped'
       }
+      // An error outside the tests, such as in afterAll, fails the file although every test passed
+      const outside = suite.message?.includes('Test suite failed to run')
+      if (suite.status === 'failed' && (outside || !Object.values(tests).includes('failed'))) tests[SUITE_ERROR] = 'failed'
     }
   }
   return files

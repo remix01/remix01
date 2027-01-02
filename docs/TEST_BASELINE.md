@@ -1,6 +1,6 @@
 # Izhodišče testov
 
-Strojno berljiv in edini veljaven seznam je [`__tests__/baseline/baseline.json`](../__tests__/baseline/baseline.json): vsak test po imenu in izid. Stanje ob zapisu: **1882 uspešnih, 63 padlih, 8 datotek, ki se ne zaženejo**. Padli in nezagnani testi niso dokaz varnosti.
+Strojno berljiv in edini veljaven seznam je [`__tests__/baseline/baseline.json`](../__tests__/baseline/baseline.json): vsak test po imenu in izid. Stanje ob zapisu: **1891 uspešnih, 63 padlih, 8 datotek, ki se ne zaženejo**. Padli in nezagnani testi niso dokaz varnosti.
 
 ## Primerjava
 
@@ -9,7 +9,7 @@ pnpm test:baseline            # zažene vse teste in primerja
 pnpm test:baseline --update   # zapiše nove uspešne in popravljene teste
 ```
 
-Primerjava pade ob novem padcu, datoteki, ki se ne zažene več, na novo preskočenem ali izginulem testu. Ujemanje mora biti natančno, zato pade tudi, če nov ali popravljen test še ni zapisan: drugače bi lahko kasneje neopazno izginil. Izgube zapiše samo `--update --accept-losses`; razlog navedite v PR-ju.
+Primerjava pade ob novem padcu, datoteki, ki se ne zažene več, na novo preskočenem ali izginulem testu in napaki zunaj testov (npr. v `afterAll`). Ujemanje mora biti natančno, zato pade tudi, če nov ali popravljen test še ni zapisan: drugače bi lahko kasneje neopazno izginil. Izgube zapiše samo `--update --accept-losses`; razlog navedite v PR-ju.
 
 GitHub Actions jo zažene pri vsakem PR-ju (`test-baseline.yml`). Obvezna ni, dokler tega ne določijo pravila veje `main`.
 

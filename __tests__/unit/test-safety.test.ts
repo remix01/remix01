@@ -3,7 +3,7 @@ import net from 'node:net'
 import http from 'node:http'
 
 const { probe, names } = require('../safety/probe.cjs')
-const { closeProxies } = require('../safety/network-guard.cjs')
+const { closeProxies, proxyPort } = require('../safety/network-guard.cjs')
 const { isLocalCommand } = require('../safety/programs.cjs')
 const { productionVariables, assertSafe, removeKeys } = require('../safety/environment-guard.cjs')
 
@@ -40,6 +40,14 @@ it('opens one local port on request, but never the port of a proxy', async () =>
   closeProxies()
   expect(process.env.HTTPS_PROXY).toBeUndefined()
   await expect(fetch(address, { headers: { connection: 'close' }, method: 'POST' })).rejects.toThrow()
+})
+
+it.each([
+  ['http://127.0.0.1:8080', '8080'], ['http://user:x@127.0.0.1:8080/', '8080'], ['127.0.0.1:8080', '8080'],
+  ['http://127.0.0.1', '80'], ['http://127.0.0.1:80', '80'], ['https://localhost', '443'], ['localhost', '80'],
+  ['socks5://127.0.0.1', '1080'], ['', undefined],
+])('knows the port of the proxy %s', (value, port) => {
+  expect(proxyPort(value)).toBe(port)
 })
 
 it('opens no other host, whatever the setting says', async () => {

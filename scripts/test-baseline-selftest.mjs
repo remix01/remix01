@@ -31,6 +31,17 @@ test('a file that no longer starts', () => assert.deepEqual(
 test('failures behind a file that now starts', () => assert.deepEqual(
   found((now) => { now['b.test.ts'] = { x: 'passed', y: 'failed' } }), { failed: ['b.test.ts › y'], added: ['b.test.ts › x'] }))
 
+test('notices an error outside the tests, also next to a known failure', () => {
+  const suite = (message, ...statuses) => ({
+    name: '/r/a.test.ts', status: 'failed', message, assertionResults: statuses.map((status, n) => ({ ancestorTitles: [], title: `t${n}`, status })),
+  })
+  const read = (one) => readResults([{ testResults: [one] }], '/r')['a.test.ts']
+  const key = '(error outside the tests)'
+  assert.equal(read(suite('', 'passed'))[key], 'failed')
+  assert.equal(read(suite('● Test suite failed to run', 'passed', 'failed'))[key], 'failed')
+  assert.equal(read(suite('● t1', 'passed', 'failed'))[key], undefined)
+})
+
 test('reads Jest results: skipped kinds, repeated names and files without tests', () => {
   const result = (title, status) => ({ ancestorTitles: ['group'], title, status })
   assert.deepEqual(readResults([{ testResults: [

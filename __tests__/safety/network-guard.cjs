@@ -22,10 +22,22 @@ const PROXY_VARIABLES = /^(npm_config_|yarn_|docker_|global_agent_)?(https?|all|
  */
 const state = net.Socket.prototype.connect[MARK] ?? { proxyPorts: new Set(), env: process.env }
 
+/** Also without a scheme, and with the port left out because it is the usual one. */
+function proxyPort(value) {
+  const address = value?.trim()
+  if (!address) return undefined
+  try {
+    const { port, protocol } = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(address) ? address : `http://${address}`)
+    return port || (protocol.startsWith('socks') ? '1080' : protocol === 'https:' ? '443' : '80')
+  } catch {
+    return undefined // not an address, or a switch such as NODE_USE_ENV_PROXY
+  }
+}
+
 function closeProxies(env = process.env) {
   for (const name of Object.keys(env)) {
     if (!PROXY_VARIABLES.test(name)) continue
-    const port = /:(\d+)\/?$/.exec(env[name] ?? '')?.[1]
+    const port = proxyPort(env[name])
     if (port) state.proxyPorts.add(port)
     delete env[name]
   }
@@ -87,4 +99,4 @@ function install() {
   }
 }
 
-module.exports = { install, refuse, closeProxies }
+module.exports = { install, refuse, closeProxies, proxyPort }
