@@ -8,7 +8,7 @@
  * - Perplexity: Real-time search & research
  */
 
-import { maxCostUsd, withBudget, type Payer } from '@/lib/ai/budget'
+import { maxCostUsd, paidBy, withBudget, type Payer } from '@/lib/ai/budget'
 import { AIQuotaExhaustedError, AIQuotaUnavailableError } from '@/lib/rate-limit/ai-quota'
 import Anthropic from '@anthropic-ai/sdk'
 import {
@@ -119,6 +119,8 @@ export interface ChatOptions {
   systemPrompt?: string
   /** Cancels the underlying request. */
   signal?: AbortSignal
+  /** Automatic repeats of Claude. 0 when the caller counts the cost of every attempt itself. */
+  maxRetries?: number
   /** Who pays (lib/ai/budget.ts). Left out only when the caller has already reserved the cost. */
   payer?: Payer
 }
@@ -193,13 +195,13 @@ const DEFAULT_CHAT_MODELS: Partial<Record<AIProvider, string>> = { openai: OPENA
 
 function chatWithProvider(provider: AIProvider, messages: ChatMessage[], options: ChatOptions): Promise<ChatResult> {
   const { payer, ...rest } = options
-  if (!payer) return askProvider(provider, messages, rest)
-  const model = options.model || DEFAULT_CHAT_MODELS[provider] || CLAUDE_SONNET
+  // Claude can be asked several times for one answer; paidBy() counts every attempt.
+  if (!payer || provider === 'anthropic') return askProvider(provider, messages, options)
+  const model = options.model || DEFAULT_CHAT_MODELS[provider]!
   const maxTokens = options.maxTokens || 2048
-  const claude = provider === 'anthropic'
   return withBudget(
     payer,
-    { model, maxCostUsd: maxCostUsd(model, [messages, options.systemPrompt], claude ? claudeParams(model, maxTokens).max_tokens : maxTokens, claude ? 3 : 1) },
+    { model, maxCostUsd: maxCostUsd(model, [messages, options.systemPrompt], maxTokens) },
     () => askProvider(provider, messages, rest),
     (answer) => answer.costUsd
   )
@@ -236,7 +238,7 @@ async function chatWithAnthropic(
   messages: ChatMessage[],
   options: ChatOptions
 ): Promise<ChatResult> {
-  const client = getAnthropicClient()
+  const client = options.payer ? paidBy(options.payer, getAnthropicClient()) : getAnthropicClient()
   const model = options.model || CLAUDE_SONNET
 
   // Extract system message if present
@@ -252,7 +254,7 @@ async function chatWithAnthropic(
     ...claudeParams(model, options.maxTokens || 2048, options.temperature),
     system: options.systemPrompt || systemMessage?.content,
     messages: chatMessages,
-  }, { signal: options.signal })
+  }, { signal: options.signal, ...(options.maxRetries === undefined ? {} : { maxRetries: options.maxRetries }) })
   assertAnswered(response)
 
   const content = response.content

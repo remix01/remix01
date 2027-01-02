@@ -68,8 +68,10 @@ function viaExistingClient(provider: 'anthropic' | 'openai' | 'gemini'): Pick<Pr
     return selectModel([...messages].reverse().find((m) => m.role === 'user')?.content ?? '').modelId
   }
   return {
-    call: async (messages, { systemPrompt, maxTokens, temperature, signal }) => {
-      const result = await chat(messages, { provider, model: modelFor(messages), systemPrompt, maxTokens, temperature, signal })
+    call: async (messages, { systemPrompt, maxTokens, temperature, signal, maxCostUsd }) => {
+      // With a cost limit the pool counts one attempt per provider, so Claude must not repeat unseen.
+      const maxRetries = maxCostUsd === undefined ? undefined : 0
+      const result = await chat(messages, { provider, model: modelFor(messages), systemPrompt, maxTokens, temperature, signal, maxRetries })
       return { ...result, provider }
     },
     maxCost: (messages, { systemPrompt, maxTokens = DEFAULT_MAX_TOKENS }) => {
