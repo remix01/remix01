@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { executeAgent } from '@/lib/ai/orchestrator'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
+import { asData, withData } from '@/lib/ai/untrusted'
 
 export async function POST(req: NextRequest) {
   try {
@@ -12,13 +13,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
     const logs = body?.logs || []
 
-    const prompt = `
-Na podlagi zgodovine vzdrževanja doma pripravi 3 kratke slovenske nasvete.
-Vrnite STROGO JSON: {"tips": ["...", "...", "..."]}
-
-Podatki:
-${JSON.stringify(logs)}
-`
+    const prompt = withData(`Na podlagi zgodovine vzdrževanja doma pripravi 3 kratke slovenske nasvete.
+Vrnite STROGO JSON: {"tips": ["...", "...", "..."]}`, asData('zgodovina vzdrževanja', logs, 12000))
 
     const ai = await executeAgent({
       userId: secCtx.userId,

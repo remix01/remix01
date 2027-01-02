@@ -4,6 +4,7 @@ import { ok, fail } from "@/lib/api/response";
 import { canAccessFeature } from "@/lib/access-policy";
 import { aiLimitResponse } from "@/lib/rate-limit/ai-quota";
 import { checkAIRateLimit, withinDailyAILimit } from "@/lib/rate-limit/limiters";
+import { DATA_NOTICE, asData, withData } from "@/lib/ai/untrusted";
 
 export async function POST(req: Request) {
   try {
@@ -106,22 +107,14 @@ export async function POST(req: Request) {
 
     const client = new Anthropic();
 
-    const prompt = `Ustvari profesionalno ponudbo v slovenščini za naslednje delo:
-
-Vrsta storitve: ${body.serviceType}
-Lokacija: ${body.location}
-Opis dela: ${body.description}
-Ocenjene ure: ${body.estimatedHours}
-Urna postavka: €${body.hourlyRate}/ura
-Ocena materialov: ${body.materialsEstimate ? `€${body.materialsEstimate}` : "ni navedena"}
-Ime podjetja: ${body.partnerName || "Partner"}
+    const prompt = `Ustvari profesionalno ponudbo v slovenščini za delo iz zgornjih podatkov.
 
 Ustvari profesionalno strukturirano ponudbo s sledečimi odseki:
 
 1. **GLAVA PODJETJA** - Ime podjetja in osnovni podatki
 2. **PREDMET DELA** - Detaljan opis dela in nalog
 3. **RAZČLEN CENE** - Jasna razdelitev:
-   - Delo (${body.estimatedHours} ur × €${body.hourlyRate}/ura)
+   - Delo (ocenjene ure × urna postavka)
    - Materiali (če applicable)
    - Skupna cena
 4. **ČASOVNICA** - Ocenjeni časovni razpored
@@ -130,11 +123,21 @@ Ustvari profesionalno strukturirano ponudbo s sledečimi odseki:
 7. **KONTAKTNI PODATKI** - Podatki za stik
 
 Nauči se biti profesionalen, jasen in prepričljiv. Ponudba naj bo napisana tako, da navdaja zaupanja.`;
+    const jobData = asData("delo", {
+      vrsta_storitve: body.serviceType,
+      lokacija: body.location,
+      opis_dela: body.description,
+      ocenjene_ure: body.estimatedHours,
+      urna_postavka_eur: body.hourlyRate,
+      ocena_materialov_eur: body.materialsEstimate || "ni navedena",
+      ime_podjetja: body.partnerName || "Partner",
+    }, 12000);
 
     const message = await client.messages.create({
       model: "claude-sonnet-4-6",
       max_tokens: 1024,
-      messages: [{ role: "user", content: prompt }],
+      system: DATA_NOTICE,
+      messages: [{ role: "user", content: withData(prompt, jobData) }],
     });
 
     const offerText =

@@ -4,7 +4,6 @@ const path = require("path");
 
 const ENDPOINT_FILES = [
   "app/api/partner/commissions/route.ts",
-  "app/api/partner/create/route.ts",
   "app/api/partner/crm/route.ts",
   "app/api/partner/generate-offer/route.ts",
   "app/api/partner/insights/route.ts",

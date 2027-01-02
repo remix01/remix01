@@ -5,6 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { confirmSchedulingRequest } from '@/lib/agent/scheduling/confirmAppointment'
 import { checkAIRateLimit, claimEndpointCall } from '@/lib/rate-limit/limiters'
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 
 function success(payload: Record<string, unknown>) {
   return NextResponse.json({ ok: true, data: payload, ...payload })
@@ -104,17 +105,13 @@ export async function POST(req: NextRequest) {
 Pomagaš dogovoriti termine med stranko in mojstrom.
 Predlagaš konkretne datume in ure glede na podane preference.
 Vedno odgovarjaš v slovenščini.
-Odgovori SAMO v JSON formatu brez markdown blokov.`
+Odgovori SAMO v JSON formatu brez markdown blokov.
+${DATA_NOTICE}`
 
     const today = new Date()
     const userPrompt = `Danes je ${today.toLocaleDateString('sl-SI')}.
-Delo: ${pov?.title || 'Ni navedeno'}
-Nujnost: ${pov?.urgency || 'normalno'}
 Mojstrova razpoložljivost: ${ponudba.available_date ? new Date(ponudba.available_date).toLocaleDateString('sl-SI') : 'Ni navedena'}
 Željeni datum naročnika: ${pov?.preferred_date_from ? new Date(pov.preferred_date_from).toLocaleDateString('sl-SI') : 'Ni naveden'}
-${preferredDates ? `Preference naročnika: ${preferredDates}` : ''}
-${preferredTimeOfDay ? `Preferred čas dneva: ${preferredTimeOfDay}` : ''}
-${notes ? `Opombe: ${notes}` : ''}
 
 Predlagaj 3 konkretne termine v naslednjih 14 dneh. Vrni JSON:
 {
@@ -130,13 +127,21 @@ Predlagaj 3 konkretne termine v naslednjih 14 dneh. Vrni JSON:
   "message": "kratko sporočilo naročniku",
   "calendarIntegration": ${!!narocnikCal || !!obrtnikCal}
 }`
+    // Texts of the request and wishes typed by the customer
+    const wishes = asData('delo in želje naročnika', {
+      delo: pov?.title || 'Ni navedeno',
+      nujnost: pov?.urgency || 'normalno',
+      preference: preferredDates || undefined,
+      cas_dneva: preferredTimeOfDay || undefined,
+      opombe: notes || undefined,
+    })
 
     const claim = await claimEndpointCall(user.id, 'scheduling')
     const response = await claim.spend(() => getAnthropicClient().messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 600,
       system: systemPrompt,
-      messages: [{ role: 'user', content: userPrompt }],
+      messages: [{ role: 'user', content: withData(userPrompt, wishes) }],
     }))
 
     const text = response.content

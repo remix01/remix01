@@ -10,6 +10,7 @@ import { withRateLimit } from '@/lib/rate-limit/with-rate-limit'
 import { apiLimiter, checkAIRateLimit } from '@/lib/rate-limit/limiters'
 import { loadAiUsageProfile, normalizeDailyUsageWindow, claimDailyMessage } from '@/lib/agents/route-access-policy'
 import { logAgentUsage } from '@/lib/agents/usage-logging'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 
 function success(payload: Record<string, unknown>) {
   return NextResponse.json({ ok: true, data: payload, ...payload })
@@ -102,6 +103,12 @@ async function getAssistantContext(userId: string): Promise<AssistantContext> {
   return { persona, city, categories }
 }
 
+/** The user typed the city and the categories, so they are data and not part of the instructions. */
+function buildContextData({ city, categories }: AssistantContext): string {
+  if (!city && categories.length === 0) return ''
+  return asData('profil uporabnika', { mesto: city, pogoste_kategorije: categories }, 1000)
+}
+
 function buildSystemPrompt(context: AssistantContext): string {
   const roleSpecificGuidance =
     context.persona === 'obrtnik'
@@ -118,20 +125,13 @@ function buildSystemPrompt(context: AssistantContext): string {
 - Najprej ugotovi, ali je uporabnik naročnik ali obrtnik.
 - Nato prilagodi nasvet vlogi.`
 
-  const contextLine = [
-    context.city ? `Mesto uporabnika: ${context.city}.` : null,
-    context.categories.length ? `Pogoste kategorije: ${context.categories.join(', ')}.` : null,
-  ]
-    .filter(Boolean)
-    .join(' ')
-
   return `Si LiftGO AI asistent za slovensko platformo domačih storitev.
 Odgovarjaj kratko, praktično in v slovenščini (razen če uporabnik piše v drugem jeziku).
 Vedno daj uporaben odgovor za TAKOJŠNJI naslednji korak na LiftGO platformi.
 
 ${roleSpecificGuidance}
 
-${contextLine}
+${DATA_NOTICE}
 
 Pravila kakovosti odgovorov:
 1) Najprej podaj kratek odgovor (2-5 stavkov), potem "Naslednji koraki" v točkah.
@@ -325,7 +325,7 @@ async function postHandler(req: NextRequest, _context: { params: Promise<unknown
       model: modelSelection.modelId,
       max_tokens: MAX_TOKENS,
       system: systemPrompt,
-      messages: [...claudeMessages, { role: 'user', content: message }],
+      messages: [...claudeMessages, { role: 'user', content: withData(message, buildContextData(assistantContext)) }],
     }))
 
     const assistantText = response.content

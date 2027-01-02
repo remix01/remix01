@@ -19,6 +19,7 @@ import { shortTermMemory, type ConversationState } from '@/lib/agent/memory/shor
 import { loadLongTermMemory, appendActivity } from '@/lib/agent/memory/longTerm'
 import { messageBus } from '../base/MessageBus'
 import { tracer } from '@/lib/observability/tracing'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 
 const INTERACTION_THRESHOLD = 10 // Update long-term memory every N interactions
 
@@ -195,7 +196,8 @@ export class OrchestratorAgent extends BaseAgent {
       // This is fire-and-forget so failures don't block the response
       const systemPrompt = `You are a helpful assistant for LiftGO marketplace.
 Convert the structured agent response into a friendly, natural language message for the user.
-Be concise but informative.`
+Be concise but informative.
+${DATA_NOTICE}`
 
       const response = await getAnthropicClient().messages.create({
         ...claudeParams(CLAUDE_SONNET, 256),
@@ -203,7 +205,7 @@ Be concise but informative.`
         messages: [
           {
             role: 'user',
-            content: `Format this response for a user: ${JSON.stringify(agentResponse.data)}`,
+            content: withData('Format this response for a user.', asData('agent response', agentResponse.data, 12000)),
           },
         ],
       })

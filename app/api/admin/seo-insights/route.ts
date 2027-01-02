@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { chat } from '@/lib/ai/providers'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { claimEndpointCall } from '@/lib/rate-limit/limiters'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 
 export async function POST() {
   try {
@@ -17,9 +18,9 @@ export async function POST() {
       .limit(300)
 
     const sample = (inquiries || []).map((x: any) => `- ${x.title} | ${x.description || ''}`).join('\n').slice(0, 9000)
-    const prompt = `Na podlagi spodnjih poizvedb predlagaj nove kategorije za LiftGO.\nVrni:\n1) 5 predlogov kategorij (ime, slug, opis)\n2) 5 SEO blog tem.\nOdgovori v slovenščini.\n\nPodatki:\n${sample}`
+    const prompt = `Na podlagi zgornjih poizvedb predlagaj nove kategorije za LiftGO.\nVrni:\n1) 5 predlogov kategorij (ime, slug, opis)\n2) 5 SEO blog tem.\nOdgovori v slovenščini.`
     const claim = await claimEndpointCall(userId, 'admin-seo-insights')
-    const result = await claim.spend(() => chat([{ role: 'user', content: prompt }], { temperature: 0.3, maxTokens: 800 }))
+    const result = await claim.spend(() => chat([{ role: 'user', content: withData(prompt, asData('poizvedbe', sample, 9000)) }], { systemPrompt: DATA_NOTICE, temperature: 0.3, maxTokens: 800 }))
 
     return NextResponse.json({ insights: result.content })
   } catch (error: any) {

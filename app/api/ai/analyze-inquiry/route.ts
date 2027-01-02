@@ -5,6 +5,7 @@ import { executeRedisOperation } from '@/lib/cache/redis-client'
 import { inquiryAnalysisSchema, parseAnalysis } from '@/lib/ai/analysis-output'
 import { createClient } from '@/lib/supabase/server'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
+import { asData, withData } from '@/lib/ai/untrusted'
 
 // Redis returns stored JSON already parsed, the model returns text.
 function safeJsonParse<T>(value: unknown, fallback: T): T {
@@ -50,13 +51,7 @@ export async function POST(req: NextRequest) {
 
     if (cached) return NextResponse.json({ success: true, data: safeJsonParse(cached, {}) })
 
-    const prompt = `Analiziraj naslednje povpraševanje in vrni STROGO JSON brez dodatnega besedila.
-
-Povpraševanje:
-- Naslov: ${inquiry.title || ''}
-- Opis: ${inquiry.description || ''}
-- Lokacija: ${inquiry.location_city || ''}
-- Nujnost: ${inquiry.urgency || ''}
+    const prompt = withData(`Analiziraj to povpraševanje in vrni STROGO JSON brez dodatnega besedila.
 
 Vrni JSON oblike:
 {
@@ -64,7 +59,12 @@ Vrni JSON oblike:
   "estimatedMaterials": ["...", "..."],
   "estimatedDuration": "...",
   "redFlags": ["...", "..."]
-}`
+}`, asData('povpraševanje', {
+      naslov: inquiry.title,
+      opis: inquiry.description,
+      lokacija: inquiry.location_city,
+      nujnost: inquiry.urgency,
+    }, 12000))
 
     const ai = await executeAgent({
       userId: secCtx.userId,

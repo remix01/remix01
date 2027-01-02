@@ -4,6 +4,7 @@ import type { TextBlock } from '@anthropic-ai/sdk/resources/messages'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { estimateCost } from '@/lib/model-router'
 import type { Job, AgentVideoAnalyzePayload } from '../queue'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 
 const MODEL = CLAUDE_OPUS
 
@@ -37,11 +38,14 @@ Vrni strukturiran JSON odgovor z naslednjimi polji:
 - "recommendations": string[] - priporočila za popravilo
 - "urgency_suggestion": "normalno" | "kmalu" | "nujno"
 - "estimated_cost_range": "number-number EUR" - ocena cene
-- "explanation": string - razlaga za stranko`
+- "explanation": string - razlaga za stranko
 
-    const userMessage = description
-      ? `Uporabnikova pripiska: "${description}"\n\nAnaliziraj to sliko/video in podaj diagnozo problema.`
-      : `Analiziraj to sliko/video in podaj diagnozo problema.`
+${DATA_NOTICE}`
+
+    const userMessage = withData(
+      'Analiziraj to sliko/video in podaj diagnozo problema.',
+      description ? asData('pripis uporabnika', description) : ''
+    )
 
     const apiResponse = await client.messages.create({
       ...claudeParams(MODEL, 1000),

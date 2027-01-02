@@ -7,6 +7,7 @@ import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
 import { offersAnalysisSchema, parseAnalysis } from '@/lib/ai/analysis-output'
 import { getRequestAccess } from '@/lib/ai/request-access'
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import { asData, withData } from '@/lib/ai/untrusted'
 
 export async function POST(req: NextRequest) {
   try {
@@ -56,17 +57,13 @@ export async function POST(req: NextRequest) {
 
     if (cached) return NextResponse.json({ success: true, data: cached, cached: true })
 
-    const prompt = `
-Analiziraj ponudbe za stranko in vrni STROGO JSON v slovenščini:
+    const prompt = withData(`Analiziraj ponudbe za stranko in vrni STROGO JSON v slovenščini:
 {
   "comparisonTable": [{"offerId":"","price":"","materialIncluded":"","duration":""}],
   "highlights": {"bestValue":"","fastest":"","highestRated":""},
   "redFlags": ["..."]
 }
-
-Ponudbe:
-${JSON.stringify(offers)}
-`
+`.trim(), asData('ponudbe', offers, 30000))
 
     const ai = await executeAgent({
       userId: secCtx.userId,

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { executeAgent } from '@/lib/ai/orchestrator'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
+import { asData, withData } from '@/lib/ai/untrusted'
 
 export async function POST(req: NextRequest) {
   try {
@@ -17,7 +18,10 @@ export async function POST(req: NextRequest) {
     const ai = await executeAgent({
       userId: secCtx.userId,
       agentType: 'video_diagnosis',
-      userMessage: `Analiziraj sliko in pripravi kratek povzetek problema, predlagane korake popravila in okviren seznam materiala. Kontekst: ${description || ''}`,
+      userMessage: withData(
+        'Analiziraj sliko in pripravi kratek povzetek problema, predlagane korake popravila in okviren seznam materiala.',
+        description ? asData('opis uporabnika', description) : ''
+      ),
       imageUrl,
       useRAG: false,
       useTools: false,

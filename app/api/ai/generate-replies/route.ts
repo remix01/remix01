@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { executeAgent, AgentAccessError } from '@/lib/ai/orchestrator'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
+import { asData, withData } from '@/lib/ai/untrusted'
 
 function parseReplies(text: string): string[] {
   try {
@@ -25,11 +26,10 @@ export async function POST(req: NextRequest) {
     const { context: secCtx } = security
 
     const body = await req.json()
-    const prompt = `Na podlagi spodnjega konteksta pripravi 3 kratke profesionalne odgovore v slovenščini.
-Vrni STROGO JSON: {"replies":["...","...","..."]}
-
-Opis povpraševanja: ${body?.description || ''}
-Zgodovina pogovora: ${body?.history || ''}`
+    const prompt = withData(`Na podlagi zgornjih podatkov pripravi 3 kratke profesionalne odgovore v slovenščini.
+Vrni STROGO JSON: {"replies":["...","...","..."]}`,
+      asData('opis povpraševanja', body?.description || '', 8000),
+      asData('zgodovina pogovora', body?.history || '', 12000))
 
     const ai = await executeAgent({
       userId: secCtx.userId,

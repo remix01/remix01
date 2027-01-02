@@ -17,6 +17,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
 import { getWarpGrepSubagentRunner } from '@/lib/ai/morph'
 import { morphAndExecuteWithContext, type SuperAgentResult } from '@/lib/ai/super-agent'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 
 // =============================================================================
 // Types
@@ -222,7 +223,9 @@ Odgovori IZKLJUČNO v JSON formatu:
   "recommendedAgents": ["agent1", "agent2"],
   "complexity": "simple|moderate|complex",
   "reasoning": "Kratka razlaga zakaj."
-}`
+}
+
+${DATA_NOTICE}`
 
   const response = await getAnthropicClient().messages.create({
     model: 'claude-haiku-4-5',
@@ -231,7 +234,7 @@ Odgovori IZKLJUČNO v JSON formatu:
     messages: [
       {
         role: 'user',
-        content: `Analiziraj naslednje delo:\n\n${taskDescription}${warpGrepSummary ? `\n\nWarpGrep povzetek:\n${warpGrepSummary}` : ''}`,
+        content: withData('Analiziraj to delo.', asData('opis dela', taskDescription, 8000), asData('WarpGrep povzetek', warpGrepSummary)),
       },
     ],
   })
@@ -314,11 +317,12 @@ async function mergeAgentOutputs(results: SpawnResult[]): Promise<string> {
     model: 'claude-haiku-4-5',
     max_tokens: 1024,
     system: `Si LiftGO AI koordinator. Združi odgovore več AI agentov v eno koherentno sporočilo za uporabnika.
-Ohrani vse pomembne informacije. Izogni se ponavljanju. Piši v slovenščini.`,
+Ohrani vse pomembne informacije. Izogni se ponavljanju. Piši v slovenščini.
+${DATA_NOTICE}`,
     messages: [
       {
         role: 'user',
-        content: `Združi naslednje odgovore agentov:\n\n${outputSections}`,
+        content: withData('Združi te odgovore agentov.', asData('odgovori agentov', outputSections, 30000)),
       },
     ],
   })

@@ -6,6 +6,7 @@ import { chat } from '@/lib/ai/providers'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { claimEndpointCall } from '@/lib/rate-limit/limiters'
 import { getRedis } from '@/lib/cache/redis-client'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 
 const CACHE_KEY = 'admin:ai:dnevni-pregled:v1'
 const TTL_SECONDS = 60 * 60
@@ -77,7 +78,6 @@ Podatki:
 - Odprti spori: ${countFromResult(openDisputes)}
 - Prihodki 24h: €${currentRevenue.toFixed(2)}
 - Prihodki prejšnjih 24h: €${previousRevenue.toFixed(2)}
-- Top kategorija: ${topCategory}
 
 Format:
 - Naslov
@@ -87,7 +87,7 @@ Bodi konkreten in kratek.`
 
     try {
       const claim = await claimEndpointCall(userId, 'admin-briefing')
-      const ai = await claim.spend(() => chat([{ role: 'user', content: briefingPrompt }], { temperature: 0.2, maxTokens: 500 }))
+      const ai = await claim.spend(() => chat([{ role: 'user', content: withData(briefingPrompt, asData('najpogostejša kategorija', topCategory, 200)) }], { systemPrompt: DATA_NOTICE, temperature: 0.2, maxTokens: 500 }))
       if (redis) {
         try {
           await redis.set(CACHE_KEY, ai.content, { ex: TTL_SECONDS })
