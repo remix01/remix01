@@ -18,7 +18,11 @@ const post = (route: (r: NextRequest) => Promise<Response>, body: object) =>
   route(new NextRequest('http://localhost/x', { method: 'POST', body: JSON.stringify(body) }))
 const message = { role: 'user', content: 'x' }
 
-beforeEach(() => generate.mockClear())
+beforeEach(() => {
+  generate.mockClear()
+  process.env.AI_SANDBOX_ENABLED = process.env.AI_LANGCHAIN_ENABLED = 'true'
+})
+afterAll(() => { delete process.env.AI_SANDBOX_ENABLED; delete process.env.AI_LANGCHAIN_ENABLED })
 
 it('refuses an oversized sandbox conversation', async () => {
   expect((await post(sandbox, { messages: Array(41).fill(message) })).status).toBe(413)

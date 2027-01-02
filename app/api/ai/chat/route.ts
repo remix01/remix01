@@ -16,6 +16,8 @@ import { executeAgent, AgentAccessError, QuotaExceededError } from '@/lib/ai/orc
 import type { AIAgentType } from '@/lib/agents/ai-router'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
 
+const MAX_MESSAGE_LENGTH = 8000
+
 interface ChatRequest {
   message: string
   agentType?: AIAgentType
@@ -34,8 +36,11 @@ export async function POST(request: NextRequest) {
 
     const body: ChatRequest = await request.json()
 
-    if (!body.message?.trim()) {
+    if (typeof body.message !== 'string' || !body.message.trim()) {
       return NextResponse.json({ error: 'Message is required' }, { status: 400 })
+    }
+    if (body.message.length > MAX_MESSAGE_LENGTH) {
+      return NextResponse.json({ error: 'Message is too long' }, { status: 400 })
     }
 
     const result = await executeAgent({
@@ -46,7 +51,7 @@ export async function POST(request: NextRequest) {
       conversationId: body.conversationId,
       useRAG: body.useRAG ?? true,
       useTools: body.useTools ?? true,
-      additionalContext: body.additionalContext,
+      additionalContext: typeof body.additionalContext === 'string' ? body.additionalContext : undefined,
     })
 
     // 4. Return response

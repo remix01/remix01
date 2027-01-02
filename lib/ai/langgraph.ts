@@ -1,3 +1,4 @@
+import { isAdvancedAIOn } from '@/lib/ai/advanced-flags'
 import { createLangChainChatModel, getLangSmithStatus } from '@/lib/ai/langsmith'
 
 export interface LangGraphRunInput {
@@ -17,6 +18,8 @@ export interface LangGraphRunResult {
  * START -> generate_response -> END
  */
 export async function runLangGraphChat(input: LangGraphRunInput): Promise<LangGraphRunResult> {
+  if (!isAdvancedAIOn('AI_LANGCHAIN_ENABLED')) throw new Error('[langgraph] AI_LANGCHAIN_ENABLED is not true')
+
   const dynamicImport = new Function('m', 'return import(m)') as (moduleName: string) => Promise<any>
   const { StateGraph, START, END, Annotation } = await dynamicImport('@langchain/langgraph')
 

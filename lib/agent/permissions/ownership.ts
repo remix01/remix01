@@ -50,18 +50,30 @@ export async function assertOwnership(
       }
 
       case 'offer': {
-        // Offers have partner_id (who created the offer)
-        const { data } = await supabaseAdmin
-          .from('offers')
-          .select('partner_id')
+        // The craftsman who made the offer, or the customer whose request it answers.
+        // Being a craftsman is not enough: offers hold the prices of competitors.
+        const { data: offer, error } = await supabaseAdmin
+          .from('ponudbe')
+          .select('obrtnik_id, povprasevanje_id')
           .eq('id', id)
           .maybeSingle()
 
-        if (!data) {
+        if (error) throw error
+        if (!offer) {
           throw new OwnershipError('Resource not found')
         }
+        if (offer.obrtnik_id === userId) {
+          return
+        }
 
-        if (data.partner_id !== userId && userRole !== 'partner') {
+        const { data: request, error: requestError } = await supabaseAdmin
+          .from('povprasevanja')
+          .select('narocnik_id')
+          .eq('id', offer.povprasevanje_id)
+          .maybeSingle()
+
+        if (requestError) throw requestError
+        if (!request?.narocnik_id || request.narocnik_id !== userId) {
           throw new OwnershipError('Forbidden')
         }
         break

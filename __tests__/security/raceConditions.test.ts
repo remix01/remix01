@@ -1,182 +1,48 @@
-import { MessageBus } from '@/lib/agents/base/MessageBus'
-import { supabaseAdmin } from '@/lib/supabase-admin'
-import { testDb } from '../integration/helpers/testDb'
+/** @jest-environment node */
+/**
+ * The same action many times at once. The in-memory database applies each conditional update as one
+ * step, as Postgres does. The lock in accept_ponudba exists only in SQL and is tested against a real
+ * local Postgres: __tests__/sql/accept_ponudba_race.sh. AI quotas: __tests__/unit/ai/quota-guard.test.ts.
+ */
+import { as, ESCROW, escrowOf, moneyMoves, people, resetWorld, stripe, world } from './world'
+import { POST as refund } from '@/app/api/escrow/refund/route'
+import { POST as release } from '@/app/api/escrow/release/route'
+import { refundEscrow, releaseEscrow } from '@/lib/services/escrowSettlement'
 
-describe('Race Conditions', () => {
-  beforeEach(async () => {
-    await testDb.reset()
-  })
+const { ana, finance } = people
+beforeEach(() => resetWorld())
+const times = <T,>(n: number, call: () => Promise<T>) => Promise.all(Array.from({ length: n }, call))
 
-  it('concurrent captureEscrow calls — only one succeeds', async () => {
-    const escrowId = 'test-escrow'
-    const userId = 'test-user'
-    const sessionId = 'test-session'
+it('pays once when the customer confirms five times at once', async () => {
+  const results = await times(5, () => as(ana, release, { escrowId: ESCROW }))
+  expect(results.filter((r) => r.status === 200)).toHaveLength(1)
+  expect(results.filter((r) => r.status >= 400)).toHaveLength(4)
+  expect(stripe.transfers.create).toHaveBeenCalledTimes(1)
+  expect(escrowOf().status).toBe('released')
+  expect(world.db.tables.commission_logs).toHaveLength(1)
+})
 
-    await supabaseAdmin.from('escrows').insert({
-      id: escrowId,
-      status: 'active',
-      amount: 1000,
-    })
+it('refunds once when two admins press the button together', async () => {
+  const results = await times(3, () => as(finance, refund, { escrowId: ESCROW }))
+  expect(results.filter((r) => r.status === 200)).toHaveLength(1)
+  expect(stripe.refunds.create).toHaveBeenCalledTimes(1)
+  expect(escrowOf().status).toBe('refunded')
+})
 
-    const results = await Promise.all([
-      (MessageBus as any).send({
-        from: 'orchestrator',
-        to: 'escrow',
-        action: 'captureEscrow',
-        params: { escrowId, userId, sessionId },
-      }),
-      (MessageBus as any).send({
-        from: 'orchestrator',
-        to: 'escrow',
-        action: 'captureEscrow',
-        params: { escrowId, userId, sessionId },
-      }),
-      (MessageBus as any).send({
-        from: 'orchestrator',
-        to: 'escrow',
-        action: 'captureEscrow',
-        params: { escrowId, userId, sessionId },
-      }),
-      (MessageBus as any).send({
-        from: 'orchestrator',
-        to: 'escrow',
-        action: 'captureEscrow',
-        params: { escrowId, userId, sessionId },
-      }),
-      (MessageBus as any).send({
-        from: 'orchestrator',
-        to: 'escrow',
-        action: 'captureEscrow',
-        params: { escrowId, userId, sessionId },
-      }),
-    ])
+it.each([['release', 'refund'], ['refund', 'release']])('%s and %s at once: the money goes one way', async (first) => {
+  const pay = () => releaseEscrow(ESCROW, 'paid', { actor: 'customer', actorId: 'ana', reason: 'x' })
+  const giveBack = () => refundEscrow(ESCROW, 'paid', { actor: 'admin', actorId: 'finance', reason: 'x' })
+  const settled = await Promise.allSettled(first === 'release' ? [pay(), giveBack()] : [giveBack(), pay()])
+  expect(settled.map((s) => s.status).sort()).toEqual(['fulfilled', 'rejected'])
+  expect(moneyMoves()).toBe(1)
+  expect(escrowOf().status).toBe(first === 'release' ? 'released' : 'refunded')
+})
 
-    const successCount = results.filter((r: any) => r.success).length
-    const conflictCount = results.filter((r: any) => r.statusCode === 409).length
-
-    expect(successCount).toBe(1)
-    expect(conflictCount).toBe(4)
-
-    const dbEscrow = await testDb.getEscrow(escrowId)
-    expect(dbEscrow.status).toBe('captured')
-  })
-
-  it('concurrent releaseEscrow calls — only one succeeds', async () => {
-    const escrowId = 'test-escrow'
-    const userId = 'test-user'
-    const sessionId = 'test-session'
-
-    await supabaseAdmin.from('escrows').insert({
-      id: escrowId,
-      status: 'captured',
-      amount: 1000,
-    })
-
-    const results = await Promise.all([
-      (MessageBus as any).send({
-        from: 'orchestrator',
-        to: 'escrow',
-        action: 'releaseEscrow',
-        params: { escrowId, userId, sessionId },
-      }),
-      (MessageBus as any).send({
-        from: 'orchestrator',
-        to: 'escrow',
-        action: 'releaseEscrow',
-        params: { escrowId, userId, sessionId },
-      }),
-      (MessageBus as any).send({
-        from: 'orchestrator',
-        to: 'escrow',
-        action: 'releaseEscrow',
-        params: { escrowId, userId, sessionId },
-      }),
-    ])
-
-    const successCount = results.filter((r: any) => r.success).length
-    const conflictCount = results.filter((r: any) => r.statusCode === 409).length
-
-    expect(successCount).toBe(1)
-    expect(conflictCount).toBe(2)
-
-    const dbEscrow = await testDb.getEscrow(escrowId)
-    expect(dbEscrow.status).toBe('released')
-  })
-
-  it('concurrent offer acceptance — only one accepted', async () => {
-    const offerId = 'test-offer'
-    const inquiryId = 'test-inquiry'
-    const userId = 'test-user'
-    const sessionId = 'test-session'
-
-    await supabaseAdmin.from('offers').insert({
-      id: offerId,
-      inquiry_id: inquiryId,
-      status: 'pending',
-    })
-
-    const results = await Promise.all([
-      (MessageBus as any).send({
-        from: 'orchestrator',
-        to: 'escrow',
-        action: 'acceptOffer',
-        params: { offerId, userId, sessionId },
-      }),
-      (MessageBus as any).send({
-        from: 'orchestrator',
-        to: 'escrow',
-        action: 'acceptOffer',
-        params: { offerId, userId, sessionId },
-      }),
-      (MessageBus as any).send({
-        from: 'orchestrator',
-        to: 'escrow',
-        action: 'acceptOffer',
-        params: { offerId, userId, sessionId },
-      }),
-    ])
-
-    const successCount = results.filter((r: any) => r.success).length
-    const conflictCount = results.filter((r: any) => r.statusCode === 409).length
-
-    expect(successCount).toBe(1)
-    expect(conflictCount).toBe(2)
-
-    const dbOffer = await testDb.getOffer(offerId)
-    expect(dbOffer.status).toBe('accepted')
-  })
-
-  it('DB transaction prevents dirty reads during state transition', async () => {
-    const escrowId = 'test-escrow'
-    const userId = 'test-user'
-    const sessionId = 'test-session'
-
-    await supabaseAdmin.from('escrows').insert({
-      id: escrowId,
-      status: 'pending',
-      amount: 1000,
-    })
-
-    let midTransitionState: string | null = null
-
-    const updatePromise = (MessageBus as any).send({
-      from: 'orchestrator',
-      to: 'escrow',
-      action: 'captureEscrow',
-      params: { escrowId, userId, sessionId },
-    })
-
-    // Attempt concurrent read during transition
-    await new Promise(resolve => setTimeout(resolve, 10))
-    const midRead = await testDb.getEscrow(escrowId)
-    midTransitionState = midRead.status
-
-    await updatePromise
-
-    const finalState = await testDb.getEscrow(escrowId)
-
-    // State should be either old (pending) or new (captured), never partial
-    expect([escrowId, 'captured']).toContain(midTransitionState)
-    expect(finalState.status).toBe('captured')
-  })
+it('a reader sees the old or the new status or that it is being processed, and no transfer without a claim', async () => {
+  const seen: string[] = []
+  stripe.transfers.create.mockImplementation(async () => { seen.push(escrowOf().status); return { id: 'tr_1' } })
+  seen.push(escrowOf().status)
+  await as(ana, release, { escrowId: ESCROW })
+  seen.push(escrowOf().status)
+  expect(seen).toEqual(['paid', 'releasing', 'released'])
 })

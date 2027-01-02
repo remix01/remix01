@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { Sandbox } from '@e2b/code-interpreter'
+import { isAdvancedAIOn } from '@/lib/ai/advanced-flags'
 import { env } from '@/lib/env'
 import { getConcurrentSandboxCount, getDailySandboxUsage, logAbuseEvent, logSandboxExecutionFinished, logSandboxQuotaExceeded, logSandboxSessionStarted } from '@/lib/services/sandbox-observability'
 
@@ -107,7 +108,7 @@ export function getSandboxTierPolicy(tier: string): SandboxTierPolicy {
 }
 
 function ensureFeatureEnabled() {
-  if ((process.env.AI_SANDBOX_ENABLED ?? 'true') !== 'true') {
+  if (!isAdvancedAIOn('AI_SANDBOX_ENABLED')) {
     throw new SandboxPolicyError('FEATURE_DISABLED', 'AI sandbox feature is disabled.', 503)
   }
 }
