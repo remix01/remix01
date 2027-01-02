@@ -65,7 +65,7 @@ Vsi so v datotekah, ki se prej niso zagnale. Aplikacija se ni spremenila.
 
 ### Odpravljeni padci (6)
 
-Vzrok je bila nastavitev `globals.crypto`, ki je zamenjala Web Crypto.
+Vzrok je bila nastavitev `globals.crypto`, ki je zamenjala Web Crypto. Ko Jest teče v več procesih, se njene funkcije pri prenosu v proces izgubijo (`crypto.randomUUID` ne obstaja). Test iz `state-machine` je zato padel le v celotnem naboru, sam zase pa uspel.
 
 - `__tests__/marketplace/coreFlow.test.ts`: 5
   - Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › rejects disposable email addresses
