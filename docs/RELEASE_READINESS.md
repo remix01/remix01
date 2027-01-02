@@ -54,12 +54,30 @@ Nič ni pripravljeno za takojšen vklop. Pogoji:
 | `AI_BUDGET_MODE=measure` | #874, migracija `20261230140000`, nastavljen `ADMIN_EMAIL`, odobritev. Nato najmanj 14 dni merjenja |
 | `AI_BUDGET_MODE=enforce` | Pregled merjenja, migracija `20261230150000`, znižane previsoke rezervacije (`docs/AI_BUDGETS.md`), odobritev. Ob izpadu Clauda (napaka 500) se vprašanje pomočniku šteje kot 0,063 USD, čeprav odgovor OpenAI stane 0,0002 USD: uporabnik START bi lahko postavil 6 vprašanj na dan namesto 10 |
 | `LLM_ROUTER_ENABLED` | #880 objavljen, #875 združen, merjenje stroškov teče, odobritev |
-| `CUSTOMER_CHECKOUT_ENABLED`, `ESCROW_LIVE_PAYMENTS_ENABLED` | Na stagingu PASS: registracija mojstra pri Stripu, plačilo s 3-D Secure v brskalniku, spor obeh strani, vračilo in izplačilo z webhookom. Vključeni dogodki `transfer.reversed`, `refund.updated`, `refund.failed`. Odobritev |
+| `CUSTOMER_CHECKOUT_ENABLED`, `ESCROW_LIVE_PAYMENTS_ENABLED` | Na stagingu PASS: registracija mojstra pri Stripu, plačilo s 3-D Secure v brskalniku, spor obeh strani, vračilo in izplačilo z webhookom. Vključeni dogodki `transfer.reversed`, `refund.updated`, `refund.failed`, `charge.dispute.created`. **Rešeni bančni spori (spodaj, T1).** Odobritev |
 | Obvestila o izteku in brisanje po rokih | #870 v produkciji, `RESEND_WEBHOOK_SECRET` nastavljen, preizkus dostavljene in zavrnjene e-pošte PASS, potrjena besedila, pregled števila zadetkov brez brisanja |
 | Kategorija Mizarstvo | Vsaj en preverjen mizar. Vklop na `/admin/categories` |
 | Smart Discovery AJPES (#860) | V produkciji manjka tabela `external_providers`. Migracija `20261228120000` mora dobiti novo, najvišjo številko. Ključ `AJPES_HVD_API_KEY` obstaja. Nato poskusno `EXTERNAL_PROVIDERS_SYNC_ENABLED`, pregled podatkov, šele potem `EXTERNAL_PROVIDERS_ENABLED` |
 
 Vrednosti produkcijskih zastavic niso bile prebrane, preverjena so samo imena. Pred prvo združitvijo potrdite, da je `ESCROW_LIVE_PAYMENTS_ENABLED=false` in da `CUSTOMER_CHECKOUT_ENABLED` ni nastavljen.
+
+### Odprte točke po #892
+
+Zapisano 2. 1. 2027, `main` `4d171228`. Ugotovljeno iz kode; popravki še niso narejeni.
+
+| # | Kaj | Posledica | Kdaj |
+|---|---|---|---|
+| **T1** | Bančni spor (`charge.dispute.*`) nima zapisa v `escrow_disputes` | Glej spodaj | **Pred `ESCROW_LIVE_PAYMENTS_ENABLED=true`** |
+| T2 | Dva zavihka z istim pomočnikom AI: zadnji zapis pogovora prepiše prejšnjega (`persistConversation` v `app/api/agent/[agentType]/route.ts`) | Lahko se izgubi lasten odgovor ali vrne počiščena primerjava. Tuji podatki niso dosegljivi | Brez roka; rešitev je zapis sporočila z enim ukazom v bazi ali ena vrstica na povpraševanje |
+| T3 | Podrobnosti in analiza spora ne omenita prilog (`sporocila.attachments`) | Skrbnik ali AI lahko spregleda fotografijo kot dokaz | Pred prvo uporabo analize pri resničnem sporu: pokazati število prilog in opozoriti, da jih AI ni videl |
+
+**T1, kaj se zgodi danes:**
+
+- **Pred izplačilom:** plačilo dobi stanje `disputed` in izplačilo se ustavi. Stran Spori ga pokaže brez razloga, z opozorilom, naj se pred odločitvijo preveri Stripe. Podrobnosti, analiza AI, seznam `/api/admin/disputes` in števci odprtih sporov ga ne vključijo.
+- **Po izplačilu (`released`) ali med njim (`releasing`):** prehod v `disputed` ni dovoljen, zato se dogodek samo zapiše v dnevnik. Skrbnik obvestila ne dobi, denar pa je mojster že prejel.
+- **Izid banke (`charge.dispute.closed`) se ne obdela.** Skrbnik ga mora poiskati v Stripu.
+
+**Pogoj za vklop:** s Stripom v testnem načinu (kartica za spor) preveriti spor pred izplačilom, po njem in oba izida banke. V vseh primerih ga mora skrbnik videti z razlogom, denar se ne sme vrniti dvakrat.
 
 ## E. Stari PR-ji za morebitno zaprtje
 
