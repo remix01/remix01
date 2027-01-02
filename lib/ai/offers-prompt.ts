@@ -50,8 +50,9 @@ export function fitOffers(all: Offer[]) {
 
 /** What the customer must know when the model did not see, or did not list, everything. */
 export function comparisonWarnings({ offers, cut, omitted }: ReturnType<typeof fitOffers>, table: Array<Record<string, unknown>>): string[] {
-  const listed = new Set(table.map((row) => String(row.offerId ?? '').trim()))
-  const unlisted = offers.length > 1 ? offers.filter(({ id }) => !listed.has(id)).length : 0
+  // The model sometimes writes more than the id, such as "ID: …"
+  const listed = table.map((row) => String(row.offerId ?? '').toLowerCase()).join('\n')
+  const unlisted = offers.length > 1 ? offers.filter(({ id }) => !listed.includes(id.toLowerCase())).length : 0
   return [
     cut > 0 && `Primerjava ni popolna: AI ni prebral celotnega sporočila (število takih ponudb: ${cut}). Pred odločitvijo preberite celotne ponudbe.`,
     omitted > 0 && `Primerjava ni popolna: ponudb je preveč, zato AI vseh ni pregledal (število izpuščenih: ${omitted}).`,

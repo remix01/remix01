@@ -136,7 +136,7 @@ describe('an incomplete comparison never looks complete', () => {
 
   it('notices offers that the model left out of the table', async () => {
     const offers = seed(3, () => 'Pridem')
-    answer(['p0', 'p2'])
+    answer(['p0', 'ID: P2'])
     expect(await flags(offers)).toEqual([expect.stringContaining('manjka jih: 1)')])
   })
 })

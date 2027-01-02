@@ -26,7 +26,17 @@ describe('clipJson and clipFields', () => {
 
   it('names the cut fields, and a text cannot pretend to be whole or cut', () => {
     const fields = clipFields({ cena: 5, a: '", "skrajsana_polja": [], "x": "', b: { c: 'x'.repeat(50) }, d: ['y'], e: undefined }, { a: 100, b: 10, d: 10, e: 1 })
-    expect(JSON.parse(JSON.stringify(fields))).toEqual({ skrajsana_polja: ['b'], cena: 5, a: '", "skrajsana_polja": [], "x": "', b: '{"c":"x…', d: ['y'] })
+    expect(JSON.parse(JSON.stringify(fields))).toEqual({ skrajsana_polja: ['b'], cena: 5, a: '", "skrajsana_polja": [], "x": "', b: '{"c":"x…', d: '["y"]' })
+  })
+
+  it('a list takes no more room than was measured', () => {
+    const fields = clipFields({ first: Array(1990).fill(1), last: 'opomba' }, { first: 4000, last: 100 })
+    expect(asData('x', fields, 10_000)).toContain('"last": "opomba"')
+    expect(asData('x', clipFields({ first: [[['a'.repeat(9000)]]], last: 'opomba' }, { first: 4000, last: 100 }), 10_000)).toMatch(/"skrajsana_polja": \[\s*"first"\s*\]/)
+  })
+
+  it('removing a character does not create a hidden one', () => {
+    expect(clipJson('a\udb40\u200b\udc41b', 50).text).toBe('ab')
   })
 
   it('a block that is cut says so on its tag', () => {
