@@ -76,8 +76,11 @@ describe('geocodeLocation', () => {
     expect(warn.mock.calls.flat().join(' ')).toContain('Key ***: referer restrictions')
   })
 
-  it('does not ask Google about a place that names a foreign country', async () => {
-    expect(await geocodeLocation('Jesenice, Češka')).toBeNull()
+  it.each([
+    'Jesenice, Češka', 'Češka, Jesenice', 'Jesenice, CZ', 'jesenice, cz', 'CZ, Jesenice', 'Jesenice CZ', 'Jesenice (CZ)',
+    'CZ-26601 Jesenice', 'Jesenice, Češka, Evropa', 'Češka - Jesenice', 'Brezovica, SK', 'Kranj, HRV',
+  ])('neither answers nor asks Google about %s, which is abroad', async (text) => {
+    expect(await geocodeLocation(text)).toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

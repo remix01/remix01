@@ -7,6 +7,8 @@ describe('Slovenian locations', () => {
     ['Skofja Loka', 'Škofja Loka'], ['1117 Ljubljana', 'Ljubljana'], ['Kranj, Slovenija', 'Kranj'],
     // Four digits that are not a postal code
     ['Slovenska cesta 2000, Ljubljana', 'Ljubljana'], ['Cesta 4000, 1000 Ljubljana', 'Ljubljana'], ['Domžale 1230', 'Domžale'],
+    // Neither a country nor its code
+    ['Ljubljana, SI', 'Ljubljana'], ['SI, Kranj', 'Kranj'], ['Češka ulica 5, Ljubljana', 'Ljubljana'], ['Šmarje pri Jelšah', 'Šmarje pri Jelšah'], ['IG', 'Ig'],
     // Two towns have this name; the postal code decides
     ['1290 Škocjan', 'Grosuplje'],
   ])('%s is %s', (text, town) => {

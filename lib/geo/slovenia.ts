@@ -175,7 +175,23 @@ const FOREIGN_COUNTRY = new RegExp(
   ].join('|')})$`
 )
 
-export const namesForeignCountry = (value: string) => FOREIGN_COUNTRY.test(normalizeCity(value))
+const FOREIGN_CODE = [
+  'hr|at|it|hu|de|ch|li|cz|sk|pl|ro|bg|rs|ba|me|mk|xk|al|gr|be|nl|lu|fr|es|pt|dk|se|no|fi|ie|gb|uk|ua|tr',
+  'hrv|aut|ita|hun|deu|cze|svk|srb',
+].join('|')
+const ONLY_CODE = new RegExp(`^(${FOREIGN_CODE})$`)
+// Without a comma only capitals count ("Jesenice CZ"); "CZ-26601" is a postal code abroad
+const CODE_IN_TEXT = new RegExp(`\\s(${FOREIGN_CODE.toUpperCase()})\\s*$|\\b(${FOREIGN_CODE.toUpperCase()})-\\s?\\d{4,5}\\b`)
+
+/** "Dunajska cesta 5, 1000 Ljubljana", "Ljubljana - Šiška" → their parts */
+const partsOf = (value: string) => value.split(/[,;/()]|\s[-–]\s/)
+
+/** The country may stand in any part: "Jesenice, Češka", "Češka, Jesenice", "Jesenice, CZ". */
+export const namesForeignCountry = (value: string) =>
+  [value, ...partsOf(value)].some((part) => {
+    const text = normalizeCity(part)
+    return FOREIGN_COUNTRY.test(text) || ONLY_CODE.test(text) || CODE_IN_TEXT.test(part)
+  })
 
 function townByPostal(postal: number): Town | undefined {
   // Delivery offices of the big cities: 1101–1133 Ljubljana, 2101–2116 Maribor, ...
@@ -184,9 +200,8 @@ function townByPostal(postal: number): Town | undefined {
 }
 
 function townByName(value: string): Town | undefined {
-  // "Dunajska cesta 5, 1000 Ljubljana" and "Ljubljana - Šiška": try the parts,
-  // last one first because an address ends with the town
-  for (const part of [value, ...value.split(/[,;/()]|\s[-–]\s/).reverse()]) {
+  // Last part first because an address ends with the town
+  for (const part of [value, ...partsOf(value).reverse()]) {
     const found = BY_NAME.get(normalizeCity(part))
     if (found) return found
   }
