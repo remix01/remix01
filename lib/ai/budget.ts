@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { randomUUID } from 'crypto'
 import { after } from 'next/server'
 import { CLAUDE_COSTS, CLAUDE_HAIKU, GEMINI_COSTS, OPENAI_COSTS } from '@/lib/ai/models'
+import { isRouterOn, routeMessage } from '@/lib/llm/router'
 import { AIQuotaExhaustedError, AIQuotaUnavailableError, isUnbilled, nextUtcMidnight, nextUtcMonth } from '@/lib/rate-limit/ai-quota'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 
@@ -253,25 +254,41 @@ async function withRepeats<T>(attempts: number, signal: AbortSignal | null | und
   }
 }
 
-/** `client.messages.create` within the budget of the payer. */
+/** `client.messages.create` within the budget of the payer. With LLM_ROUTER_ENABLED another provider can step in for a user. */
 export function paidBy(payer: Payer, client: Pick<Anthropic, 'messages'> & { maxRetries?: number }) {
+  /** `call` gets maxRetries: 0 while there is a budget, because then the attempts are counted here. */
+  const run = (
+    params: Anthropic.MessageCreateParamsNonStreaming,
+    model: string,
+    options: Anthropic.RequestOptions | undefined,
+    call: (options: Anthropic.RequestOptions | undefined) => Promise<Anthropic.Message>
+  ) => {
+    const attempts = (options?.maxRetries ?? client.maxRetries ?? SDK_RETRIES) + 1
+    const perAttempt = maxCostUsd(model, params, params.max_tokens)
+    let unclear = 0
+    return withBudget(
+      payer,
+      { model, maxCostUsd: maxCostUsd(model, params, params.max_tokens, attempts) },
+      () =>
+        budgetMode() === 'off'
+          ? call(options)
+          : withRepeats(attempts, options?.signal, () => call({ ...options, maxRetries: 0 }), () => { unclear++ }),
+      ({ usage }) => costUsd(model, usage.input_tokens, usage.output_tokens) + unclear * perAttempt,
+      () => unclear * perAttempt
+    )
+  }
   return {
     messages: {
       create: (params: Anthropic.MessageCreateParamsNonStreaming, options?: Anthropic.RequestOptions): Promise<Anthropic.Message> => {
-        const attempts = (options?.maxRetries ?? client.maxRetries ?? SDK_RETRIES) + 1
-        const { model, max_tokens } = params
-        const perAttempt = maxCostUsd(model, params, max_tokens)
-        let unclear = 0
-        return withBudget(
-          payer,
-          { model, maxCostUsd: maxCostUsd(model, params, max_tokens, attempts) },
-          () =>
-            budgetMode() === 'off'
-              ? options ? client.messages.create(params, options) : client.messages.create(params)
-              : withRepeats(attempts, options?.signal, () => client.messages.create(params, { ...options, maxRetries: 0 }), () => { unclear++ }),
-          ({ usage }) => costUsd(model, usage.input_tokens, usage.output_tokens) + unclear * perAttempt,
-          () => unclear * perAttempt
-        )
+        const claude = (options?: Anthropic.RequestOptions) =>
+          run(params, params.model, options, async (options) => (options ? client.messages.create(params, options) : client.messages.create(params)))
+        // A job repeats by itself, and its decisions should not depend on who happens to answer.
+        if (!isRouterOn() || !('userId' in payer)) return claude(options)
+        return routeMessage(params, options, {
+          claude,
+          paid: (model, call) => run(params, model, { ...options, maxRetries: 0 }, call),
+          isRefused: (error) => error instanceof AIQuotaExhaustedError || error instanceof AIQuotaUnavailableError,
+        })
       },
     },
   }

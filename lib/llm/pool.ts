@@ -1,5 +1,9 @@
 import { CLAUDE_COSTS, claudeParams, GEMINI_MODEL, OPENAI_MODEL } from '@/lib/ai/models'
-import { calculateCost, chat, type ChatMessage } from '@/lib/ai/providers'
+import { isAIAvailable } from '@/lib/ai/ai-guard'
+import { costUsd } from '@/lib/ai/budget'
+import { calculateCost, chat, ModelRefusedError, type ChatMessage } from '@/lib/ai/providers'
+import { askOpenAI, fallbackModel, isAccountProblem, isProviderFault, isRouterOn, reportOutcome } from '@/lib/llm/router'
+import { isUnbilled } from '@/lib/rate-limit/ai-quota'
 import { hasAnthropicAI, hasGemini, hasOpenAI } from '@/lib/env'
 import { estimateCost, selectModel } from '@/lib/model-router'
 
@@ -21,6 +25,8 @@ export interface PoolOptions {
   spent?: PoolSpending
   /** Providers that were already asked. */
   exclude?: PoolProvider[]
+  /** Asked only after all others, wherever it stands in LLM_PROVIDER_ORDER. */
+  last?: PoolProvider
 }
 
 export interface PoolSpending {
@@ -35,6 +41,8 @@ export interface PoolResult {
   model: string
   usage: { inputTokens: number; outputTokens: number }
   costUsd: number
+  /** The model declined the question. That is final: nobody else is asked. */
+  refused?: boolean
 }
 
 export type ProviderCall = (messages: ChatMessage[], options: PoolOptions) => Promise<PoolResult>
@@ -84,6 +92,31 @@ function viaExistingClient(provider: 'anthropic' | 'openai' | 'gemini'): Pick<Pr
   }
 }
 
+/** With LLM_ROUTER_ENABLED the pool asks the same OpenAI model as the router. */
+const routedOpenAI: Pick<Provider, 'call' | 'maxCost'> = {
+  call: async (messages, { systemPrompt, maxTokens = DEFAULT_MAX_TOKENS, signal }) => {
+    const model = fallbackModel()
+    const answer = await askOpenAI({
+      model,
+      messages: systemPrompt ? [{ role: 'system', content: systemPrompt }, ...messages] : messages,
+      max_completion_tokens: maxTokens,
+      reasoning_effort: 'none',
+    }, signal)
+    const { input_tokens: inputTokens, output_tokens: outputTokens } = answer.usage
+    return {
+      content: answer.content.map((block) => (block.type === 'text' ? block.text : '')).join(''),
+      provider: 'openai',
+      model,
+      usage: { inputTokens, outputTokens },
+      costUsd: costUsd(model, inputTokens, outputTokens),
+      refused: answer.stop_reason === 'refusal',
+    }
+  },
+  maxCost: (messages, { systemPrompt, maxTokens = DEFAULT_MAX_TOKENS }) =>
+    costUsd(fallbackModel(), Buffer.byteLength(JSON.stringify(messages) + (systemPrompt ?? '')), maxTokens),
+}
+const legacyOpenAI = viaExistingClient('openai')
+
 const callOllama: ProviderCall = async (messages, options) => {
   const model = process.env.OLLAMA_MODEL || 'llama3.1'
   const response = await fetch(`${process.env.OLLAMA_BASE_URL?.replace(/\/$/, '')}/api/chat`, {
@@ -110,7 +143,12 @@ const callOllama: ProviderCall = async (messages, options) => {
 
 const PROVIDERS: ProviderMap = {
   anthropic: { available: hasAnthropicAI, ...viaExistingClient('anthropic') },
-  openai: { available: hasOpenAI, ...viaExistingClient('openai') },
+  openai: {
+    // chat() checks the shared circuit breaker itself, the way of the router does not.
+    available: () => hasOpenAI() && (!isRouterOn() || isAIAvailable()),
+    call: (...args) => (isRouterOn() ? routedOpenAI : legacyOpenAI).call(...args),
+    maxCost: (...args) => (isRouterOn() ? routedOpenAI : legacyOpenAI).maxCost!(...args),
+  },
   gemini: { available: hasGemini, ...viaExistingClient('gemini') },
   ollama: { available: () => Boolean(process.env.OLLAMA_BASE_URL), call: callOllama },
 }
@@ -150,6 +188,7 @@ export async function callLLM(
   providers: ProviderMap = PROVIDERS
 ): Promise<PoolResult> {
   const order = (process.env.LLM_PROVIDER_ORDER || DEFAULT_ORDER).split(',').map((p) => p.trim().toLowerCase())
+  if (options.last && order.includes(options.last)) order.push(...order.splice(0).filter((name) => name !== options.last), options.last)
   const failures: Array<{ provider: string; reason: string }> = []
   const spent: PoolSpending = options.spent ?? { inputTokens: 0, outputTokens: 0, costUsd: 0 }
 
@@ -163,7 +202,10 @@ export async function callLLM(
       failures.push({ provider: name, reason: 'over the cost limit' })
       continue
     }
+    // The router and the pool share what they know about a provider. Only a usable answer or a refusal is a success.
+    const routed = isRouterOn() && (name === 'anthropic' || name === 'openai') ? name : null
     let answered = false
+    let refused = false
     try {
       const result = await runAttempt(
         (signal) => provider.call(messages, { ...options, signal }),
@@ -171,18 +213,25 @@ export async function callLLM(
         options.signal
       )
       answered = true
+      refused = Boolean(result.refused)
       spent.inputTokens += result.usage.inputTokens
       spent.outputTokens += result.usage.outputTokens
       spent.costUsd += result.costUsd
       if (!result.content.trim()) throw new Error('empty response')
       if (options.validate && !options.validate(result.content)) throw new Error('invalid response')
+      if (routed) reportOutcome(routed, true)
       return result
     } catch (err) {
       // A call that was cut off may still be billed, so its full cost is counted.
-      if (!answered) spent.costUsd += maxCost
+      // One that the provider surely did not bill costs nothing.
+      if (!answered && !isUnbilled(err)) spent.costUsd += maxCost
       options.signal?.throwIfAborted()
+      refused ||= isRouterOn() && err instanceof ModelRefusedError
+      // A wrong request says nothing about the provider.
+      if (routed && (refused || isProviderFault(err))) reportOutcome(routed, refused, isAccountProblem(err))
       const reason = err instanceof Error ? err.message : 'unknown'
       failures.push({ provider: name, reason })
+      if (refused) break
       console.warn(`[llm/pool] ${name} failed, trying next`)
     }
   }

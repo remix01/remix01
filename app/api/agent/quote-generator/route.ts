@@ -5,6 +5,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { estimateCost } from '@/lib/model-router'
+import { servedModel } from '@/lib/llm/router'
 import { getAgentDefinition } from '@/lib/agents/ai-definitions'
 import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 import { buildRAGContext, formatRAGContextForPrompt } from '@/lib/ai/rag'
@@ -99,7 +100,8 @@ export async function POST(req: NextRequest) {
     const rawText = response.content.filter(b => b.type === 'text').map(b => (b as any).text).join('')
     const inputTokens = response.usage.input_tokens
     const outputTokens = response.usage.output_tokens
-    const costUsd = estimateCost('claude-sonnet-4-6', inputTokens, outputTokens)
+    const model = servedModel(response, 'claude-sonnet-4-6')
+    const costUsd = estimateCost(model, inputTokens, outputTokens)
 
     const validated = validateAgentOutput(QuoteGeneratorSchema, rawText)
     const draftText = validated.success ? validated.data.draftText : rawText
@@ -125,7 +127,7 @@ export async function POST(req: NextRequest) {
     await recordAgentCost(user.id, 'quote_generator', inputTokens, outputTokens, costUsd)
     await logAgentUsage({
       userId: user.id,
-      modelUsed: 'sonnet-4',
+      modelUsed: model.startsWith('claude') ? 'sonnet-4' : model,
       tokensInput: inputTokens,
       tokensOutput: outputTokens,
       costUsd,

@@ -141,5 +141,6 @@ it('every file with a paid call names who pays', () => {
     'lib/ai/patterns/dynamic-spawn.ts', // not used by any route
     'lib/ai/structured-output.ts', // app/api/v1/concierge reserves
     'lib/ai/super-agent.ts', // not used by any route
+    'lib/llm/router.ts', // paidBy reserves
   ])
 })

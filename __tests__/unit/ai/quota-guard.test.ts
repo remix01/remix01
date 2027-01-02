@@ -343,6 +343,7 @@ it('has no unknown file that calls a paid provider', () => {
     'lib/ai/super-agent.ts',
     'lib/jobs/workers/agentSchedulePropose.ts',
     'lib/jobs/workers/agentVideoAnalyze.ts',
+    'lib/llm/router.ts', // the second attempt of a call that has its place already
     'lib/seo/ai-generator.ts',
   ])
 })

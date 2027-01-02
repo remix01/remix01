@@ -29,6 +29,14 @@ export class AIQuotaExhaustedError extends Error {
   }
 }
 
+/** Another provider than Claude refused the call before it ran. */
+export class UnbilledError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message)
+    this.name = 'UnbilledError'
+  }
+}
+
 /** A place in a quota, taken before the AI call. */
 export interface AIClaim {
   allowed: boolean
@@ -173,12 +181,26 @@ export function nextUtcMonth(now = new Date()): number {
   return Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
 }
 
+const knownBilling = new WeakMap<Error, 'paid' | 'unbilled'>()
+
+/**
+ * For a caller that made every attempt itself and so knows what the error alone does not show: whether
+ * any attempt for this question may have been billed. The error stays what it is for the routes.
+ */
+export function markBilling<T>(error: T, billing: 'paid' | 'unbilled'): T {
+  if (error instanceof Error) knownBilling.set(error, billing)
+  return error
+}
+
 /**
  * True when the provider certainly did not run (and bill) the call. A timeout, a dropped
  * connection and a server error prove nothing. When the SDK repeats calls by itself, a refusal
  * for overload may follow an attempt that did run.
  */
 export function isUnbilled(error: unknown, { mayHaveRetried = false } = {}): boolean {
+  const known = error instanceof Error ? knownBilling.get(error) : undefined
+  if (known) return known === 'unbilled'
+  if (error instanceof UnbilledError) return true
   if (error instanceof AIQuotaExhaustedError || error instanceof AIQuotaUnavailableError) return true // never sent
   if (!(error instanceof Anthropic.APIError) || error.status === undefined) return false
   return [400, 401, 403, 404, 413, 422, ...(mayHaveRetried ? [] : [429, 529])].includes(error.status)

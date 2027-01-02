@@ -18,6 +18,7 @@ interface PoolLimits {
   budgetMs: number
   maxCostUsd: number
   exclude?: PoolProvider[]
+  last?: PoolProvider
 }
 
 function parseAnswer<T>(content: string, parse: PooledRequest<T>['parse']): T | null {
@@ -35,7 +36,7 @@ function parseAnswer<T>(content: string, parse: PooledRequest<T>['parse']): T | 
  */
 export async function generateStructuredFromPool<T>(
   request: PooledRequest<T>,
-  { budgetMs, maxCostUsd, exclude }: PoolLimits
+  { budgetMs, maxCostUsd, exclude, last }: PoolLimits
 ): Promise<{ data: T | null; model: string | null; spent: PoolSpending }> {
   const spent: PoolSpending = { inputTokens: 0, outputTokens: 0, costUsd: 0 }
   if (budgetMs <= 0) return { data: null, model: null, spent }
@@ -47,6 +48,7 @@ export async function generateStructuredFromPool<T>(
       validate: (answer) => parseAnswer(answer, request.parse) !== null,
       maxCostUsd,
       exclude,
+      last,
       spent,
     })
     return { data: parseAnswer(content, request.parse), model, spent }

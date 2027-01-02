@@ -25,10 +25,10 @@ jest.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: {
 jest.mock('@/lib/ai-cache', () => ({ buildCacheKey: (k: string) => k, getCachedResponse: async () => null, setCachedResponse: async () => {} }))
 jest.mock('@/lib/dal/categories', () => ({ getActiveCategoriesPublic: async () => [{ slug: 'vodovodna-dela', name: 'Vodovodna dela' }] }))
 jest.mock('@/lib/dal/obrtniki', () => ({ listVerifiedObrtniki: () => masters() }))
-jest.mock('@/lib/ai/ai-guard', () => ({ ...jest.requireActual('@/lib/ai/ai-guard'), isAIAvailable: () => true }))
+jest.mock('@/lib/ai/ai-guard', () => ({ ...jest.requireActual('@/lib/ai/ai-guard'), isAIAvailable: () => process.env.TEST_CIRCUIT_OPEN !== 'true' }))
 jest.mock('@/lib/ai/provider-pool', () => ({ getAnthropicClient: () => ({ messages: { create } }) }))
 jest.mock('@/lib/ai/providers', () => ({ ...jest.requireActual('@/lib/ai/providers'), chat: (...args: unknown[]) => chat(...args) }))
-jest.mock('@/lib/env', () => ({ ...jest.requireActual('@/lib/env'), hasAnthropicAI: () => false, hasOpenAI: () => true, hasGemini: () => true }))
+jest.mock('@/lib/env', () => ({ ...jest.requireActual('@/lib/env'), hasAnthropicAI: () => process.env.TEST_POOL_HAS_CLAUDE === 'true', hasOpenAI: () => true, hasGemini: () => true }))
 jest.mock('@/lib/ai/orchestrator', () => ({
   assertAgentAllowed: jest.fn(), AgentAccessError: class extends Error {}, QuotaExceededError: class extends Error {},
 }))
@@ -39,8 +39,10 @@ import { GET as getEvidence } from '@/app/api/concierge/evidence/[requestId]/rou
 import { POST } from '@/app/api/v1/concierge/route'
 import { assertAgentAllowed, QuotaExceededError } from '@/lib/ai/orchestrator'
 import { FALLBACK_REPLY } from '@/lib/concierge/reply'
+import { callLLM } from '@/lib/llm/pool'
+import { isPaused, reportOutcome } from '@/lib/llm/router'
 
-const FLAGS = ['CONCIERGE_TRACE_ENABLED', 'CONCIERGE_EVIDENCE_ENABLED', 'LLM_POOL_ENABLED']
+const FLAGS = ['CONCIERGE_TRACE_ENABLED', 'CONCIERGE_EVIDENCE_ENABLED', 'LLM_POOL_ENABLED', 'LLM_ROUTER_ENABLED', 'TEST_POOL_HAS_CLAUDE', 'TEST_CIRCUIT_OPEN']
 const output = {
   reply: 'Zaprite ventil.', topic: 'new_job', actions: [],
   slots: { category: 'vodovodna-dela', description: 'Pušča cev', location: 'Koper' },
@@ -194,6 +196,125 @@ describe('LLM pool', () => {
     process.env.LLM_POOL_ENABLED = 'true'
     chat.mockRejectedValue(new Error('down'))
     expect((await ask()).data.reply).toBe(FALLBACK_REPLY.sl)
+  })
+
+  it('LLM_ROUTER_ENABLED turns it on, with the model of the router, and skips a paused Claude', async () => {
+    process.env.LLM_ROUTER_ENABLED = 'true'
+    const request = jest.spyOn(global, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+      id: 'x', choices: [{ message: { content: JSON.stringify(output) }, finish_reason: 'stop' }], usage: { prompt_tokens: 1000, completion_tokens: 200 },
+    })))
+    try {
+      for (let i = 0; i < 4; i++) expect((await ask({ message: `Pušča cev ${i}` })).data.reply).toContain('Zaprite ventil.')
+      expect(chat).not.toHaveBeenCalled()
+      expect(JSON.parse(request.mock.calls[0][1]!.body as string)).toMatchObject({ model: 'gpt-6-luna', reasoning_effort: 'none' })
+      expect(usage).toHaveLength(4)
+      expect(usage[0]).toMatchObject({ model_used: 'gpt-6-luna', cost_usd: 0.0002 })
+      const before = create.mock.calls.length
+      await ask({ message: 'Pušča cev 5' })
+      expect(create).toHaveBeenCalledTimes(before)
+      // A guest has only Claude, paused or not
+      getUser.mockResolvedValue({ data: { user: null } })
+      await ask({ message: 'Pušča cev 6' })
+      expect(create.mock.calls.length).toBeGreaterThan(before)
+      expect(request).toHaveBeenCalledTimes(5)
+    } finally {
+      reportOutcome('anthropic', true)
+    }
+  })
+
+  it('pauses Claude after three unusable answers, and asks it last when OpenAI fails', async () => {
+    process.env.LLM_ROUTER_ENABLED = process.env.TEST_POOL_HAS_CLAUDE = 'true'
+    signIn('u1')
+    create.mockResolvedValue({ content: [{ type: 'text', text: 'Živjo' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 } })
+    const request = jest.spyOn(global, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+      id: 'x', choices: [{ message: { content: JSON.stringify(output) }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 },
+    })))
+    try {
+      for (let i = 0; i < 3; i++) await ask()
+      expect(isPaused('anthropic')).toBe(true)
+      expect(chat).not.toHaveBeenCalled()
+      request.mockRejectedValue(new Error('down'))
+      expect((await ask()).data.reply).toContain('Zaprite ventil.') // from Claude, through the pool
+      expect(chat).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ provider: 'anthropic', maxRetries: 0 }))
+      expect(isPaused('anthropic')).toBe(false) // it has just answered
+    } finally {
+      reportOutcome('anthropic', true)
+      reportOutcome('openai', true)
+    }
+  })
+
+  it.each([[401, 0], [503, 1]])('OpenAI error %i counts %i times as spent', async (status, times) => {
+    process.env.LLM_ROUTER_ENABLED = 'true'
+    jest.spyOn(global, 'fetch').mockImplementation(async () => new Response('{}', { status }))
+    const spent = { inputTokens: 0, outputTokens: 0, costUsd: 0 }
+    try {
+      await expect(callLLM([{ role: 'user', content: 'x' }], { maxCostUsd: 1, spent, exclude: ['anthropic'] })).rejects.toThrow('All LLM providers failed')
+      expect(spent.costUsd > 0 ? 1 : 0).toBe(times)
+      // A refused key pauses at once, a server error only after three
+      expect(isPaused('openai')).toBe(status === 401)
+    } finally {
+      reportOutcome('openai', true)
+    }
+  })
+
+  it('a refusal of OpenAI is final, and an open circuit stops OpenAI too', async () => {
+    process.env.LLM_ROUTER_ENABLED = process.env.TEST_POOL_HAS_CLAUDE = 'true'
+    signIn('u1')
+    for (let i = 0; i < 3; i++) reportOutcome('anthropic', false)
+    const request = jest.spyOn(global, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+      id: 'x', choices: [{ message: { refusal: 'Ne.' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1000, completion_tokens: 200 },
+    })))
+    try {
+      expect((await ask()).data.reply).toBe(FALLBACK_REPLY.sl)
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(create).not.toHaveBeenCalled()
+      expect(chat).not.toHaveBeenCalled()
+      expect(usage).toEqual([expect.objectContaining({ cost_usd: 0.0002 })])
+      process.env.TEST_CIRCUIT_OPEN = 'true'
+      await ask()
+      expect(request).toHaveBeenCalledTimes(1)
+    } finally {
+      reportOutcome('anthropic', true)
+    }
+  })
+
+  it.each([
+    ['invalid JSON', { content: 'Živjo' }, 200, true],
+    ['nothing', { content: '' }, 200, true],
+    ['a refusal', { refusal: 'Ne.' }, 200, false],
+    ['a rejected request', {}, 400, false],
+  ])('pauses OpenAI only for its own fault: %s', async (_name, message, status, paused) => {
+    process.env.LLM_ROUTER_ENABLED = 'true'
+    signIn('u1')
+    create.mockResolvedValue({ content: [{ type: 'text', text: 'Živjo' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 } })
+    jest.spyOn(global, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+      id: 'x', choices: [{ message, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 },
+    }), { status }))
+    try {
+      for (let i = 0; i < 3; i++) await ask()
+      expect(global.fetch).toHaveBeenCalledTimes(3)
+      expect(isPaused('openai')).toBe(paused)
+    } finally {
+      reportOutcome('anthropic', true)
+      reportOutcome('openai', true)
+    }
+  })
+
+  it.each([
+    ['a refusal', () => create.mockResolvedValue({ content: [], stop_reason: 'refusal', usage: { input_tokens: 10, output_tokens: 1 } })],
+    ...[400, 413, 422].map((status) => [`${status}`, () => create.mockRejectedValue(Anthropic.APIError.generate(status, {}, 'no', new Headers()))] as const),
+  ])('the router does not take the question to OpenAI after %s, and Claude is not paused', async (_name, prepare) => {
+    process.env.LLM_ROUTER_ENABLED = 'true'
+    signIn('u1')
+    prepare()
+    const request = jest.spyOn(global, 'fetch')
+    for (let i = 0; i < 4; i++) expect((await ask()).data.reply).toBe(FALLBACK_REPLY.sl)
+    expect(request).not.toHaveBeenCalled()
+    expect(isPaused('anthropic')).toBe(false)
+    // Without the router the pool works as before
+    delete process.env.LLM_ROUTER_ENABLED
+    process.env.LLM_POOL_ENABLED = 'true'
+    expect((await ask()).data.reply).toContain('Zaprite ventil.')
   })
 
   it('does not go around the quota, and is not for guests', async () => {

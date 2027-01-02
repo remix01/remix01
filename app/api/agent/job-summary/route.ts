@@ -6,6 +6,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { estimateCost } from '@/lib/model-router'
+import { servedModel } from '@/lib/llm/router'
 import { getAgentDefinition } from '@/lib/agents/ai-definitions'
 import type { AIAgentType } from '@/lib/agents/ai-router'
 import { loadAiUsageProfile, normalizeDailyUsageWindow, evaluateAgentTierAccess, claimDailyMessage } from '@/lib/agents/route-access-policy'
@@ -87,7 +88,8 @@ export async function POST(req: NextRequest) {
     const rawText = response.content.filter(b => b.type === 'text').map(b => (b as any).text).join('')
     const inputTokens = response.usage.input_tokens
     const outputTokens = response.usage.output_tokens
-    const costUsd = estimateCost('claude-haiku-4-5-20251001', inputTokens, outputTokens)
+    const model = servedModel(response, 'claude-haiku-4-5-20251001')
+    const costUsd = estimateCost(model, inputTokens, outputTokens)
 
     const validated = validateAgentOutput(JobSummarySchema, rawText)
     const reportText = validated.success ? validated.data.summary : rawText
@@ -108,7 +110,7 @@ export async function POST(req: NextRequest) {
     await recordAgentCost(user.id, 'job_summary', inputTokens, outputTokens, costUsd)
     await logAgentUsage({
       userId: user.id,
-      modelUsed: 'haiku-4',
+      modelUsed: model.startsWith('claude') ? 'haiku-4' : model,
       tokensInput: inputTokens,
       tokensOutput: outputTokens,
       costUsd,
