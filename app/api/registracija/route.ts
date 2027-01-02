@@ -7,6 +7,7 @@ import { authLimiter } from '@/lib/rate-limit/limiters'
 import { getDefaultFrom, getResendClient, resolveEmailRecipients } from '@/lib/resend'
 import { checkEmailRateLimit, escapeHtml, sanitizeText } from '@/lib/email/security'
 import { writeEmailLog } from '@/lib/email/email-logs'
+import { signUpNewAccount } from '@/lib/registration/new-account'
 
 const registrationSchema = z.object({
   fullName: z.string().min(1, 'Ime in priimek je obvezen.'),
@@ -36,22 +37,20 @@ async function postHandler(request: NextRequest) {
 
     const supabaseAdmin = createAdminClient()
 
-    const { data: authData, error: signUpError } = await supabaseAdmin.auth.signUp({
+    const signUp = await signUpNewAccount(supabaseAdmin, {
       email: validated.email,
       password: validated.password,
     })
 
-    if (signUpError) {
-      if (signUpError.message.toLowerCase().includes('already registered')) {
-        return NextResponse.json({ error: 'Email že obstaja.' }, { status: 409 })
-      }
-      return NextResponse.json({ error: signUpError.message || 'Napaka pri registraciji.' }, { status: 400 })
+    // Someone's account, confirmed or not: it must be neither changed nor removed
+    if (signUp.status === 'exists') {
+      return NextResponse.json({ error: 'Email že obstaja.' }, { status: 409 })
+    }
+    if (signUp.status === 'failed') {
+      return NextResponse.json({ error: signUp.message || 'Napaka pri registraciji.' }, { status: 400 })
     }
 
-    const userId = authData.user?.id
-    if (!userId) {
-      return NextResponse.json({ error: 'Napaka pri registraciji.' }, { status: 500 })
-    }
+    const { userId } = signUp
 
     let profileError: any = null
     try { await canonicalWriteGateway.createOrUpdateProfile({
@@ -64,6 +63,7 @@ async function postHandler(request: NextRequest) {
     }, 'api.registracija.create') } catch (e) { profileError = e }
 
     if (profileError) {
+      // Created a moment ago by this request, so nobody's data is lost
       await supabaseAdmin.auth.admin.deleteUser(userId)
       return NextResponse.json({ error: 'Napaka pri ustvarjanju profila. Poskusite znova.' }, { status: 500 })
     }

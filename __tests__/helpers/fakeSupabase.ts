@@ -26,6 +26,13 @@ export function fakeSupabase(tables: Record<string, Row[]>, unique: Record<strin
         return added
       }
       const hits = rows.filter((row) => filters.every((f) => f(row)))
+      if (op === 'upsert') {
+        writes.push({ table, op, payload })
+        const known = rows.find((row) => row.id === payload.id)
+        if (known) return [Object.assign(known, payload)]
+        rows.push({ ...payload })
+        return [payload]
+      }
       if (op === 'update') {
         writes.push({ table, op, payload })
         hits.forEach((row) => Object.assign(row, payload))
@@ -47,6 +54,7 @@ export function fakeSupabase(tables: Record<string, Row[]>, unique: Record<strin
       select: () => q,
       insert: (p: any) => ((op = 'insert'), (payload = p), q),
       update: (p: any) => ((op = 'update'), (payload = p), q),
+      upsert: (p: any) => ((op = 'upsert'), (payload = p), q),
       eq: (c: string, v: any) => (filters.push((r) => r[c] === v), q),
       neq: (c: string, v: any) => (filters.push((r) => r[c] !== v), q),
       is: (c: string, v: any) => (filters.push((r) => (r[c] ?? null) === v), q),

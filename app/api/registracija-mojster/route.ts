@@ -11,6 +11,7 @@ import { checkEmailRateLimit, escapeHtml, sanitizeText } from '@/lib/email/secur
 import { writeEmailLog } from '@/lib/email/email-logs'
 import { transitionOnboardingState } from '@/lib/onboarding/state-machine'
 import { AccountExistsError, createCraftsmanProfile } from '@/lib/registration/craftsman-profile'
+import { signUpNewAccount } from '@/lib/registration/new-account'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 
 const registrationSchema = z.object({
@@ -47,7 +48,7 @@ async function postHandler(request: NextRequest) {
     const supabase = await createClient()
     
     // Sign up the user with Supabase Auth
-    const { data: authData, error: authError } = await supabase.auth.signUp({
+    const signUp = await signUpNewAccount(supabase, {
       email: validatedData.email,
       password: validatedData.password,
       options: {
@@ -69,25 +70,16 @@ async function postHandler(request: NextRequest) {
       },
     })
     
-    if (authError) {
-      console.error('[v0] Supabase auth error:', authError)
-      
-      if (authError.message.includes('already registered')) {
-        return conflict('This email is already registered.')
-      }
-      
+    // Someone's account, confirmed or not: it must be neither changed nor removed
+    if (signUp.status === 'exists') {
+      return conflict('Račun s tem e-naslovom že obstaja. Preverite e-pošto za povezavo za potrditev ali se prijavite.')
+    }
+    if (signUp.status === 'failed') {
+      console.error('[v0] Supabase auth error:', signUp.message)
       return internalError('Registration failed. Please try again.')
     }
 
-    const userId = authData.user?.id
-    if (!userId) {
-      return internalError('Failed to create user account')
-    }
-
-    // With e-mail confirmation on, Supabase answers a taken address with a made-up user
-    if (authData.user?.identities?.length === 0) {
-      return conflict('This email is already registered.')
-    }
+    const { userId } = signUp
 
     const welcomeRateLimit = await checkEmailRateLimit({
       request,

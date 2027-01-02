@@ -98,6 +98,17 @@ Get current user's referral stats.
 }
 ```
 
+### POST /api/referrals/submit
+A signed-in craftsman with a confirmed e-mail enters, within 30 days of joining, the code of the craftsman who referred them.
+
+**Request:** `{ "referralCode": "LIFTGO_K9M2R7" }`
+
+- The caller is always the referred person. An id of somebody else is refused (403).
+- The referrer must have joined earlier, so nobody can refer themselves or refer back. The dates are those of the sign-in accounts, which users cannot change.
+- The referral and the 100 points are one row in `referrals` (`points_awarded`). `referred_id` is unique, so a repeated or simultaneous request gets 409 and changes nothing.
+- Such a referral is settled in points. The €5 credit for the first completed job is not added to it.
+- The e-mail to the referrer is sent only after the row is saved.
+
 ### POST /api/webhooks/job-completed
 Award referral bonus when job completes. Server-only: requires the header
 `Authorization: Bearer $CRON_SECRET`.
@@ -222,7 +233,7 @@ Authorization: Bearer $CRON_SECRET
 
 1. **Code Uniqueness**: DB constraint ensures unique codes
 2. **RLS Policies**: Users can only see their own referrals
-3. **One Bonus Per Pair**: Unique constraint on (referrer_id, referred_id)
+3. **One Referral Per Person**: Unique constraint on `referred_id`; nobody can refer themselves
 4. **Validation**: All codes validated before processing
 5. **Admin Only**: Only admins can modify referral records
 
