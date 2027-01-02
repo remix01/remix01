@@ -2,7 +2,7 @@
 
 ## Staging in P0 (2. 1. 2027)
 
-Staging je ločen: meritev izhodnih klicev kaže samo `pvjzrfvwaoajcycdcgtq.supabase.co` in testni Redis, produkcija uporablja druga naslova. AI je nadomestna funkcija na testni bazi. Uporabljeni so bili štirje izmišljeni uporabniki; po preizkusu so izbrisani, število vrstic v vseh tabelah je enako kot prej, alias `staging` je vrnjen na prejšnjo objavo. Produkcijska baza ni bila brana.
+Staging je ločen: meritev izhodnih klicev kaže bazo `pvjzrfvwaoajcycdcgtq.supabase.co` in testni Redis, produkcija uporablja druga naslova. AI je nadomestna funkcija na testni bazi. **Izjema:** #886 temelji na `main`, kjer je RAG še privzeto vklopljen, zato je preizkus sprožil 6 pravih klicev OpenAI za vektorje (`text-embedding-3-small`) za tri izmišljene naslove povpraševanj. Strošek je zanemarljiv, a klici niso bili odobreni. Objava #885 pri isti poti ni poklicala OpenAI. Uporabljeni so bili štirje izmišljeni uporabniki; po preizkusu so izbrisani, število vrstic v vseh tabelah je enako kot prej, alias `staging` je vrnjen na prejšnjo objavo. Produkcijska baza ni bila brana.
 
 | PR | Staging | Jest | Novi padci po imenih |
 |---|---|---|---|
@@ -10,7 +10,8 @@ Staging je ločen: meritev izhodnih klicev kaže samo `pvjzrfvwaoajcycdcgtq.supa
 | #886 | prej 7/10, po popravku 13/13 | 1689 | 0 |
 | #885 | 44/44 | 1770 | 0 |
 | #884 | 35/35 | 1683 | 0 |
-| vseh pet skupaj | ni preizkušeno | 1912 | 0 |
+| #875 po pregledu Codex | ni preizkušeno | 1735 | 0 |
+| vseh pet skupaj, končni commiti | ni preizkušeno; build in tipi uspešni | 1916 | 0 |
 
 - **#884:** 40 iskanj brez obvestil, dodelitev, `matching_logs` in AI porabe.
 - **#885:** nič izhodnih klicev k OpenAI, E2B ali LangSmith. Cron z veljavno skrivnostjo je preverjen samo z enotnim testom.
