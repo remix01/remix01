@@ -45,7 +45,8 @@ export function AgentDialog({
   // Load history when dialog opens
   useEffect(() => {
     if (!open || historyLoaded) return
-    fetch(`/api/agent/${agentType}`)
+    const request = context?.povprasevanjeId
+    fetch(`/api/agent/${agentType}${typeof request === 'string' ? `?povprasevanjeId=${encodeURIComponent(request)}` : ''}`)
       .then(r => r.json())
       .then(({ messages: hist }) => {
         if (Array.isArray(hist) && hist.length > 0) {

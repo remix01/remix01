@@ -1,40 +1,25 @@
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase-admin'
 import { requireAdmin, toAdminAuthFailure } from '@/lib/admin-auth'
+import { getEscrowCases } from '@/lib/services/escrowReview'
 
 export async function GET() {
   try {
     await requireAdmin()
 
-    const { data: disputes, error } = await supabaseAdmin
-      .from('job')
-      .select(`
-        id,
-        title,
-        customer:customer_id(name, email),
-        craftworker:craftworker_id(name, email),
-        payment:payment_id(amount, platform_fee, dispute_reason),
-        violation(id),
-        created_at
-      `)
-      .eq('status', 'DISPUTED')
-      .order('created_at', { ascending: true })
-
-    if (error) throw new Error(error.message)
-
-    const result = (disputes || []).map((job: any) => ({
+    const result = (await getEscrowCases()).filter(({ dispute }) => dispute).map((job: any) => ({
       ok: true,
       id: job.id,
+      // The name stays for callers; the id is that of the escrow
       jobId: job.id,
       jobTitle: job.title,
-      customer: job.customer,
-      craftworker: job.craftworker || { name: 'N/A', email: '' },
-      amount: Number(job.payment?.amount || 0),
-      platformFee: Number(job.payment?.platform_fee || 0),
-      disputeReason: job.payment?.dispute_reason,
-      createdAt: job.created_at,
-      daysOpen: Math.floor((Date.now() - new Date(job.created_at).getTime()) / (1000 * 60 * 60 * 24)),
-      violationCount: (job.violation || []).length,
+      customer: { name: job.customer, email: job.customer },
+      craftworker: { name: job.craftsman, email: '' },
+      amount: job.amountCents / 100,
+      platformFee: (job.amountCents - job.payoutCents) / 100,
+      disputeReason: job.dispute.reason,
+      createdAt: job.dispute.createdAt,
+      daysOpen: Math.floor((Date.now() - new Date(job.dispute.createdAt).getTime()) / (1000 * 60 * 60 * 24)),
+      violationCount: 0,
     }))
 
     return NextResponse.json(result)
