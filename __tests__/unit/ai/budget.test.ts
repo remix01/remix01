@@ -2,7 +2,7 @@
 const mockRpc = jest.fn()
 jest.mock('@/lib/supabase-admin', () => ({ supabaseAdmin: { rpc: (...args: unknown[]) => mockRpc(...args) } }))
 
-import { APIError } from '@anthropic-ai/sdk'
+import { APIConnectionError, APIError, APIUserAbortError } from '@anthropic-ai/sdk'
 import { budgetMode, costUsd, maxCostUsd, paidBy, withBudget } from '@/lib/ai/budget'
 import { aiLimitResponse, AIQuotaExhaustedError, AIQuotaUnavailableError } from '@/lib/rate-limit/ai-quota'
 
@@ -10,6 +10,9 @@ const USER = { userId: '11111111-1111-4111-8111-111111111111' }
 const params = { model: 'claude-haiku-5-5', max_tokens: 100, messages: [{ role: 'user' as const, content: 'pipa' }] }
 const create = jest.fn()
 const ask = () => paidBy(USER, { messages: { create } } as any).messages.create(params)
+const failure = (status: number) => APIError.generate(status, undefined, 'no', new Headers({ 'retry-after-ms': '0' }))
+const once = maxCostUsd(params.model, params, params.max_tokens)
+const settledCost = () => calls('settle_ai_budget')[0].p_actual_cost
 const calls = (fn: string) => mockRpc.mock.calls.filter(([name]) => name === fn).map(([, args]) => args)
 
 beforeEach(() => {
@@ -73,13 +76,32 @@ describe('enforcing', () => {
     expect(create).not.toHaveBeenCalled()
   })
   it.each([
-    ['a refusal before the call ran', APIError.generate(400, undefined, 'no', new Headers()), [0]],
-    ['a server error', APIError.generate(500, undefined, 'no', new Headers()), []],
-    ['a dropped connection', new Error('socket closed'), []],
-  ])('after %s settles %j', async (_name, error, settled) => {
+    ['a refusal before the call ran', failure(400), 1, 0],
+    ['an overload, three times', failure(529), 3, 0],
+    ['a server error, three times', failure(500), 3, 3],
+    ['an unknown error', new Error('socket closed'), 1, 1],
+    ['the caller leaves', new APIUserAbortError(), 1, 1],
+  ])('after %s: calls %i, full attempts charged %i', async (_name, error, made, charged) => {
     create.mockRejectedValue(error)
     await expect(ask()).rejects.toBe(error)
-    expect(calls('settle_ai_budget').map((a) => a.p_actual_cost)).toEqual(settled)
+    expect(create).toHaveBeenCalledTimes(made)
+    expect(settledCost()).toBeCloseTo(charged * once, 6)
+  })
+  it.each([
+    ['a dropped connection', new APIConnectionError({ message: 'dropped' }), 1],
+    ['a server error', failure(500), 1],
+    ['an overload, which is not billed', failure(529), 0],
+  ])('keeps the possible cost of %s when the repeat succeeds', async (_name, error, charged) => {
+    create.mockRejectedValueOnce(error)
+    await ask()
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(create).toHaveBeenLastCalledWith(params, { maxRetries: 0 }) // the SDK must not repeat unseen
+    expect(settledCost()).toBeCloseTo(0.0002 + charged * once, 6)
+  })
+  it('does not repeat more often than the caller allows', async () => {
+    create.mockRejectedValue(failure(500))
+    await expect(paidBy(USER, { messages: { create } } as any).messages.create(params, { maxRetries: 0 })).rejects.toBeDefined()
+    expect(create).toHaveBeenCalledTimes(1)
   })
   it('keeps the reservation when the answer does not say what it cost', async () => {
     await withBudget(USER, { model: 'x', maxCostUsd: 1 }, async () => 'ok', () => null)
