@@ -18,21 +18,19 @@ export type ReferralOutcome =
  * Throws when the database cannot be read or written.
  */
 export async function submitReferral(referredId: string, code: string): Promise<ReferralOutcome> {
-  const referred = await craftsman(referredId)
-  if (!referred) return { ok: false, reason: 'not_craftsman' }
+  const joined = await craftsmanSince(referredId)
+  if (joined === null) return { ok: false, reason: 'not_craftsman' }
 
-  const joined = new Date(referred.created_at).getTime()
   if (Date.now() - joined > SUBMIT_WINDOW_DAYS * 24 * 60 * 60 * 1000) return { ok: false, reason: 'too_late' }
 
-  const referrer = await referrerByCode(code)
+  const referrerId = await userByCode(code)
+  const referrerJoined = referrerId && referrerId !== referredId ? await craftsmanSince(referrerId) : null
   // The referrer must have joined first. This also stops two craftsmen from referring each other.
-  if (!referrer || referrer.id === referredId || new Date(referrer.created_at).getTime() >= joined) {
-    return { ok: false, reason: 'invalid_code' }
-  }
+  if (!referrerId || referrerJoined === null || referrerJoined >= joined) return { ok: false, reason: 'invalid_code' }
 
   // Settled in points, so the credit for the first completed job is not paid on top of them
   const { error } = await supabaseAdmin.from('referrals').insert({
-    referrer_id: referrer.id,
+    referrer_id: referrerId,
     referred_id: referredId,
     points_awarded: REFERRAL_POINTS,
     reward_granted: true,
@@ -42,22 +40,30 @@ export async function submitReferral(referredId: string, code: string): Promise<
   if (error?.code === '23505') return { ok: false, reason: 'already_referred' }
   if (error) throw new Error(`referrals: ${error.message}`)
 
-  return { ok: true, referrerId: referrer.id, referrerPoints: await pointsOf(referrer.id) }
+  return { ok: true, referrerId, referrerPoints: await pointsOf(referrerId) }
 }
 
-async function craftsman(id: string) {
-  const { data, error } = await supabaseAdmin
-    .from('obrtnik_profiles').select('id, created_at').eq('id', id).maybeSingle()
-  if (error) throw new Error(`obrtnik_profiles: ${error.message}`)
-  return data
+/**
+ * When the account of this craftsman was created, or null for anybody else. The role and the date come
+ * from where users cannot write: they may change created_at in their own obrtnik_profiles row.
+ */
+async function craftsmanSince(id: string): Promise<number | null> {
+  const { data: profile, error } = await supabaseAdmin
+    .from('profiles').select('role').eq('id', id).maybeSingle()
+  if (error) throw new Error(`profiles: ${error.message}`)
+  if (profile?.role !== 'obrtnik') return null
+
+  const { data, error: authError } = await supabaseAdmin.auth.admin.getUserById(id)
+  if (authError) throw new Error(`auth: ${authError.message}`)
+  return new Date(data.user.created_at).getTime()
 }
 
-async function referrerByCode(code: string) {
+async function userByCode(code: string): Promise<string | null> {
   if (!isValidReferralCode(code)) return null
   const { data, error } = await supabaseAdmin
     .from('profiles').select('id').eq('referral_code', code).maybeSingle()
   if (error) throw new Error(`profiles: ${error.message}`)
-  return data ? craftsman(data.id) : null
+  return data?.id ?? null
 }
 
 async function pointsOf(referrerId: string): Promise<number> {

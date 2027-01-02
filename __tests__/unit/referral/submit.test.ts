@@ -4,11 +4,13 @@ import { fakeSupabase } from '../../helpers/fakeSupabase'
 
 let db: ReturnType<typeof fakeSupabase>
 let user: { id: string; email_confirmed_at: string | null } | null
+let accounts: Record<string, string>
 let insertError: { message: string; code?: string } | null
 const sendEmail = jest.fn(async (..._a: any[]) => {})
 
 jest.mock('@/lib/supabase-admin', () => ({
   supabaseAdmin: {
+    auth: { admin: { getUserById: async (id: string) => ({ data: { user: { created_at: accounts[id] } }, error: null }) } },
     from: (table: string) => {
       const query = db.client.from(table)
       if (table !== 'referrals' || !insertError) return query
@@ -34,15 +36,18 @@ beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {})
   insertError = null
   user = { id: NEW, email_confirmed_at: daysAgo(1) }
+  accounts = { [NEW]: daysAgo(2), [REFERRER]: daysAgo(90), [OTHER]: daysAgo(1), [CUSTOMER]: daysAgo(200) }
   db = fakeSupabase({
     profiles: [
-      { id: NEW, referral_code: 'LIFTGO_NEW001', email: 'nov@example.com' },
-      { id: REFERRER, referral_code: CODE, email: 'star@example.com', full_name: 'Ana <b>x</b>' },
-      { id: OTHER, referral_code: 'LIFTGO_LATER1' },
-      { id: CUSTOMER, referral_code: 'LIFTGO_CUST01' },
+      { id: NEW, role: 'obrtnik', referral_code: 'LIFTGO_NEW001', email: 'nov@example.com' },
+      { id: REFERRER, role: 'obrtnik', referral_code: CODE, email: 'star@example.com', full_name: 'Ana <b>x</b>' },
+      { id: OTHER, role: 'obrtnik', referral_code: 'LIFTGO_LATER1' },
+      { id: CUSTOMER, role: 'narocnik', referral_code: 'LIFTGO_CUST01' },
     ],
+    // Users can write to this row themselves, so its dates must not count
     obrtnik_profiles: [
-      { id: NEW, created_at: daysAgo(2) }, { id: REFERRER, created_at: daysAgo(90) }, { id: OTHER, created_at: daysAgo(1) },
+      { id: NEW, created_at: daysAgo(0) }, { id: REFERRER, created_at: daysAgo(0) }, { id: OTHER, created_at: daysAgo(900) },
+      { id: CUSTOMER, created_at: daysAgo(900) },
     ],
     referrals: [],
   }, { referrals: 'referred_id' })
@@ -83,7 +88,7 @@ it.each<[string, () => void, object, number]>([
   ['the code of a customer', () => {}, { referralCode: 'LIFTGO_CUST01' }, 400],
   ['an unknown code', () => {}, { referralCode: 'LIFTGO_ZZZZZZ' }, 400],
   ['a code that is not text', () => {}, { referralCode: { like: '%' } }, 400],
-  ['a craftsman of more than 30 days', () => { db.tables.obrtnik_profiles[0].created_at = daysAgo(31) }, { referralCode: CODE }, 400],
+  ['a craftsman of more than 30 days', () => { accounts[NEW] = daysAgo(31) }, { referralCode: CODE }, 400],
 ])('refuses %s', async (_name, arrange, body, status) => {
   arrange()
   expect((await submit(body)).status).toBe(status)

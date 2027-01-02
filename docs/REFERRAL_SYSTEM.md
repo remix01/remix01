@@ -104,7 +104,7 @@ A signed-in craftsman with a confirmed e-mail enters, within 30 days of joining,
 **Request:** `{ "referralCode": "LIFTGO_K9M2R7" }`
 
 - The caller is always the referred person. An id of somebody else is refused (403).
-- The referrer must have joined earlier, so nobody can refer themselves or refer back.
+- The referrer must have joined earlier, so nobody can refer themselves or refer back. The dates are those of the sign-in accounts, which users cannot change.
 - The referral and the 100 points are one row in `referrals` (`points_awarded`). `referred_id` is unique, so a repeated or simultaneous request gets 409 and changes nothing.
 - Such a referral is settled in points. The €5 credit for the first completed job is not added to it.
 - The e-mail to the referrer is sent only after the row is saved.
