@@ -126,11 +126,11 @@ Nauči se biti profesionalen, jasen in prepričljiv. Ponudba naj bo napisana tak
     const jobData = asData("delo", {
       vrsta_storitve: body.serviceType,
       lokacija: body.location,
-      opis_dela: body.description,
       ocenjene_ure: body.estimatedHours,
       urna_postavka_eur: body.hourlyRate,
       ocena_materialov_eur: body.materialsEstimate || "ni navedena",
       ime_podjetja: body.partnerName || "Partner",
+      opis_dela: body.description,
     }, 12000);
 
     const message = await client.messages.create({

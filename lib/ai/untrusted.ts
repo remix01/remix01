@@ -18,6 +18,7 @@ const CLOSING = /[>\uFF1E\uFE65\u232A\u3009\u27E9\u276D\u276F\u02C3\u227B]/g
  * Wraps data for a user message and cuts it to `max` characters. Every angle bracket in the data is
  * replaced, one for one, so no nesting, repetition or cut can leave a tag that closes the block.
  * Removing tags would not do: what is left around a removed tag can form a new one.
+ * In an object put long free text last, because the cut drops what follows it.
  */
 export function asData(label: string, value: unknown, max = 4000): string {
   const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? ''

@@ -36,9 +36,9 @@ Respond with ONLY "APPROVE" or "REJECT" and nothing else.`
   const leadData = asData('business lead', {
     business_name: lead.business_name,
     location: lead.location_city,
-    description: lead.description || 'No description',
     rating: `${lead.avg_rating ?? 'N/A'}/5 (${lead.total_reviews ?? 0} reviews)`,
     source: lead.source ?? 'unknown',
+    description: lead.description || 'No description',
   })
 
   let timerId: ReturnType<typeof setTimeout> | undefined

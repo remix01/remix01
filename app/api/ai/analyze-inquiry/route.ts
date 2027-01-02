@@ -61,9 +61,9 @@ Vrni JSON oblike:
   "redFlags": ["...", "..."]
 }`, asData('povpraševanje', {
       naslov: inquiry.title,
-      opis: inquiry.description,
       lokacija: inquiry.location_city,
       nujnost: inquiry.urgency,
+      opis: inquiry.description,
     }, 12000))
 
     const ai = await executeAgent({
