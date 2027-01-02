@@ -25,8 +25,10 @@ Koda ostaja, a je **privzeto izklopljena**. Vklopi samo natančna vrednost `true
 |---|---|---|---|
 | `AI_SANDBOX_ENABLED` | `false` | Izvajanje kode (E2B): `/api/sandbox/*`, stran `/sandbox`, `dynamic-spawn` s kodo, preizkus sprememb kode | 503 `FEATURE_DISABLED`, stran 404 |
 | `AI_LANGCHAIN_ENABLED` | `false` | `/api/ai/langchain` in LangGraph | 503 `FEATURE_DISABLED`, tudi za prikaz stanja (GET) |
-| `AI_RAG_ENABLED` | `false` | Semantično iskanje, shranjevanje vektorjev, cron `backfill-embeddings`, `/api/ai/embed`, orodje `search_similar_tasks` | Agenti odgovarjajo brez dodatnega konteksta; cron vrne 200 `skipped: true` |
+| `AI_RAG_ENABLED` | `false` | Semantično iskanje, shranjevanje vektorjev, cron `backfill-embeddings`, `/api/ai/embed`, orodje `search_similar_tasks` | Agenti odgovarjajo brez dodatnega konteksta; cron vrne 200 `skipped: true`. **Vklop blokiran, glej spodaj** |
 | `AI_SEMANTIC_CACHE_ENABLED` | `false` | Ponovna uporaba shranjenih odgovorov iz `semantic_cache` | Vsako vprašanje gre k modelu |
+
+**BLOKADA za `AI_RAG_ENABLED`: ne vklapljajte, dokler ni popravljeno iskanje v bazi.** `match_tasks` in iskanje mojstrov najprej vzameta omejeno število najbližjih zadetkov med vsemi, lastništvo in preverjenost pa se filtrirata šele potem. Tuji podatki zato ne uidejo, uporabnikovi zadetki pa lahko izpadejo. Pogoja morata v funkciji v bazi pred `LIMIT`, kar zahteva migracijo in ločeno odobritev lastnika ([pripomba v #885](https://github.com/remix01/remix01/pull/885#discussion_r5121533128)).
 
 Tudi vklopljen RAG modelu pošlje samo lastna povpraševanja prijavljenega uporabnika, sporočila in ponudbe povpraševanja, do katerega ima dostop, ter profile preverjenih mojstrov. Kontakti so dodatno prekriti. Pred vklopom preverite, da so podatki dovolj kakovostni in da je obdelava pri ponudniku vektorjev dogovorjena. `backfill-embeddings` ob vklopu pošlje ponudniku vektorjev besedila iz vseh nastavljenih tabel, tudi sporočila.
 
