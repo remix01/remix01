@@ -1,6 +1,8 @@
 // AI-powered SEO content generator — stores results in seo_pages table.
 // Call from admin UI or one-off scripts only, NOT from ISR/request handlers.
 
+import { paidBy } from '@/lib/ai/budget'
+import { AIQuotaExhaustedError, AIQuotaUnavailableError } from '@/lib/rate-limit/ai-quota'
 import Anthropic from '@anthropic-ai/sdk'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase-admin'
@@ -59,8 +61,9 @@ export async function generateSeoContent(
   locale: string,
   categoryName: string,
   cityName?: string,
+  adminId?: string,
 ): Promise<SeoContent> {
-  const response = await getClient().messages.create({
+  const response = await paidBy({ job: 'seo-pages', adminId }, getClient()).messages.create({
     model: 'claude-opus-4-8',
     max_tokens: 2048,
     messages: [{ role: 'user', content: buildPrompt(locale, categoryName, cityName) }],
@@ -78,9 +81,10 @@ export async function generateAndStorePage(params: {
   categoryName: string
   citySlug?: string
   cityName?: string
+  adminId?: string
 }): Promise<{ success: boolean; error?: string }> {
   try {
-    const content = await generateSeoContent(params.locale, params.categoryName, params.cityName)
+    const content = await generateSeoContent(params.locale, params.categoryName, params.cityName, params.adminId)
 
     const { error } = await supabaseAdmin
       .from('seo_pages')
@@ -103,6 +107,7 @@ export async function generateAndStorePage(params: {
     if (error) return { success: false, error: error.message }
     return { success: true }
   } catch (err) {
+    if (err instanceof AIQuotaExhaustedError || err instanceof AIQuotaUnavailableError) throw err // 429 or 503
     return { success: false, error: err instanceof Error ? err.message : String(err) }
   }
 }

@@ -7,6 +7,7 @@ jest.mock('@/lib/env', () => ({
 }))
 jest.mock('@/lib/ai/ai-guard', () => ({ isAIAvailable: () => true, AI_TIMEOUT_MS: { optional: 1000 } }))
 
+jest.mock('@/lib/supabase-admin', () => ({ supabaseAdmin: {} }))
 import { chat } from '@/lib/ai/providers'
 
 const ask = (options = {}) => chat([{ role: 'user', content: 'x' }], { temperature: 0.2, maxTokens: 500, ...options })

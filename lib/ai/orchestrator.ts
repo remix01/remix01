@@ -8,6 +8,7 @@
  * - Usage tracking and quota enforcement
  */
 
+import { paidBy } from '@/lib/ai/budget'
 import { CLAUDE_SONNET, claudeParams } from '@/lib/ai/models'
 import Anthropic from '@anthropic-ai/sdk'
 import type {
@@ -369,7 +370,7 @@ ${DATA_NOTICE}${abAssignment?.variant.systemPromptSuffix ?? ''}`
     const ITER_TIMEOUT_MS = 10_000
     let iterTimerId: ReturnType<typeof setTimeout> | undefined
     const attempt = () => Promise.race([
-      getAnthropicClient().messages.create(
+      paidBy({ userId }, getAnthropicClient()).messages.create(
         {
           model: modelSelection.modelId,
           max_tokens: 2048,
@@ -607,6 +608,7 @@ export class QuotaExceededError extends Error {
 // =============================================================================
 
 export async function analyzeImage(
+  userId: string,
   imageUrl: string,
   analysisType: 'diagnosis' | 'estimate' | 'general' = 'diagnosis'
 ): Promise<{
@@ -629,7 +631,7 @@ Navedi probleme in potrebne storitve.
 Odgovori v slovenščini.`,
   }
 
-  const response = await getAnthropicClient().messages.create({
+  const response = await paidBy({ userId }, getAnthropicClient()).messages.create({
     ...claudeParams(CLAUDE_SONNET, 2048),
     system: systemPrompts[analysisType],
     messages: [

@@ -283,7 +283,8 @@ export const maxStructuredCost = <T>(request: StructuredRequest<T>) => maxAttemp
  * the caller always learns the cost. `data` is null when there is no valid output.
  */
 export async function generateStructured<T>(client: Anthropic, request: StructuredRequest<T>) {
-  const result = { data: null as T | null, tokensIn: 0, tokensOut: 0, costUsd: 0 }
+  // unclearUsd: what a failed call may have cost although costUsd does not count it
+  const result = { data: null as T | null, tokensIn: 0, tokensOut: 0, costUsd: 0, unclearUsd: 0 }
 
   for (let attempt = 1; attempt <= STRUCTURED_ATTEMPTS && result.data === null; attempt++) {
     try {
@@ -308,6 +309,7 @@ export async function generateStructured<T>(client: Anthropic, request: Structur
         ? isUnbilled(error)
         : error instanceof Anthropic.APIError && error.status !== undefined
       if (!answered) result.costUsd += maxAttemptCost(request)
+      else if (!isUnbilled(error)) result.unclearUsd += maxAttemptCost(request)
       console.error('[structured-output] Model call failed:', error instanceof Error ? error.message : error)
       break
     }

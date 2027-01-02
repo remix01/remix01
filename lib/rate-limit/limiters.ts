@@ -265,6 +265,8 @@ export async function withinGuestDailyLimit(request: NextRequest, requestId?: st
 
 /** All guest AI calls together, per UTC day */
 export const GUEST_DAILY_BUDGET_USD = 5
+/** Per UTC month, only with AI_BUDGET_MODE=enforce (docs/AI_BUDGETS.md) */
+export const GUEST_MONTHLY_BUDGET_USD = 20
 
 /**
  * Reserves the highest possible cost of a guest call before it is made. The
@@ -276,17 +278,26 @@ export async function reserveGuestBudget(call: {
   maxCostUsd: number
   model: string
   intent: string
-}): Promise<'reserved' | 'exhausted' | 'unavailable'> {
+}): Promise<'reserved' | 'day' | 'month' | 'unavailable'> {
   try {
-    const { data, error } = await supabaseAdmin.rpc('reserve_guest_budget', {
+    const args = {
       p_request_id: call.requestId,
       p_max_cost: call.maxCostUsd,
       p_daily_limit: GUEST_DAILY_BUDGET_USD,
       p_model: call.model,
       p_intent: call.intent,
-    })
+    }
+    if (process.env.AI_BUDGET_MODE === 'enforce') {
+      // Exists only after migrations_after_release/20261230150000_ai_guest_monthly_budget.sql
+      const { data, error } = await supabaseAdmin.rpc('reserve_guest_budget_monthly' as never, { ...args, p_monthly_limit: GUEST_MONTHLY_BUDGET_USD } as never)
+      if (error) throw new Error((error as { message: string }).message)
+      const result: unknown = data
+      if (result === 'reserved' || result === 'day' || result === 'month') return result
+      throw new Error('unexpected answer')
+    }
+    const { data, error } = await supabaseAdmin.rpc('reserve_guest_budget', args)
     if (error) throw new Error(error.message)
-    return data === true ? 'reserved' : 'exhausted'
+    return data === true ? 'reserved' : 'day'
   } catch (error) {
     console.error('[guest-budget] Reservation failed:', error instanceof Error ? error.message : error)
     return 'unavailable'

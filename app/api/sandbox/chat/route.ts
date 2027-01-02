@@ -1,3 +1,4 @@
+import { budgetMode, costUsd, maxCostUsd, reserveBudget, type Reservation } from '@/lib/ai/budget'
 import { CLAUDE_SONNET, OPENAI_MODEL } from '@/lib/ai/models'
 import { anthropic } from '@ai-sdk/anthropic'
 import { openai } from '@ai-sdk/openai'
@@ -30,10 +31,13 @@ export async function POST(req: NextRequest) {
   if (messages.length > MAX_MESSAGES || JSON.stringify(messages).length > MAX_INPUT_CHARS) {
     return NextResponse.json({ ok: false, error: 'Pogovor je predolg. Začnite novega.' }, { status: 413 })
   }
+  const modelId = model === 'claude-3.5-sonnet' ? CLAUDE_SONNET : OPENAI_MODEL
+  let budget: Reservation
   try {
     if (!(await withinDailyAILimit(security.context.userId, 'sandbox-chat'))) {
       return NextResponse.json({ ok: false, error: 'Dnevna omejitev je dosežena. Poskusite jutri.' }, { status: 429 })
     }
+    budget = await reserveBudget({ userId: security.context.userId }, { model: modelId, maxCostUsd: maxCostUsd(modelId, messages, 4096) })
   } catch (error) {
     const refused = aiLimitResponse(error)
     if (refused) return refused
@@ -46,6 +50,13 @@ export async function POST(req: NextRequest) {
     model: selectedModel,
     messages,
     maxOutputTokens: 4096,
+    // With a budget one call is one attempt: a repeat after a lost answer would not be counted.
+    ...(budgetMode() === 'off' ? {} : { maxRetries: 0 }),
+    // A stream that is cut off, or that ends with an error or without a count, keeps the full reservation: its cost is not known.
+    onFinish: async ({ finishReason, totalUsage: { inputTokens, outputTokens } }) => {
+      if (finishReason === 'error' || inputTokens === undefined || outputTokens === undefined) return
+      await budget.settle(costUsd(modelId, inputTokens, outputTokens))
+    },
     system:
       'You are LiftGO AI Sandbox assistant. When generating code, always return a fenced code block as the first block and keep explanations brief.',
   })

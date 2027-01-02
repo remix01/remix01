@@ -1,3 +1,4 @@
+import { paidBy } from "@/lib/ai/budget";
 import { createClient } from "@/lib/supabase/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { ok, fail } from "@/lib/api/response";
@@ -131,7 +132,7 @@ Ustvari profesionalno strukturirano ponudbo s sledečimi odseki:
 
 Nauči se biti profesionalen, jasen in prepričljiv. Ponudba naj bo napisana tako, da navdaja zaupanja.`;
 
-    const message = await client.messages.create({
+    const message = await paidBy({ userId: user.id }, client).messages.create({
       model: "claude-sonnet-4-6",
       max_tokens: 1024,
       messages: [{ role: "user", content: prompt }],

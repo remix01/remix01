@@ -1,3 +1,4 @@
+import { budgetMode, reserveBudget, type Reservation } from '@/lib/ai/budget'
 import { createHash, randomUUID } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -27,6 +28,7 @@ import {
   buildConciergePrompt,
   buildOutputSchema,
   composeAnswer,
+  BUDGET_REPLY,
   DAILY_LIMIT_REPLY,
   FALLBACK_REPLY,
   fixedAnswer,
@@ -44,7 +46,7 @@ import { logExplorationEvent } from '@/lib/concierge/trace'
 import { logMatches } from '@/lib/concierge/worker'
 import { getActiveCategoriesPublic } from '@/lib/dal/categories'
 import { Logger } from '@/lib/logger/logger'
-import { AIQuotaUnavailableError, isAIQuotaGuardOn, type AIClaim } from '@/lib/rate-limit/ai-quota'
+import { AIQuotaExhaustedError, AIQuotaUnavailableError, isAIQuotaGuardOn, nextUtcMonth, type AIClaim } from '@/lib/rate-limit/ai-quota'
 import {
   checkAIRateLimit,
   reserveGuestBudget,
@@ -277,16 +279,30 @@ export async function POST(req: NextRequest) {
     const maxCostUsd = maxStructuredCost(request)
     if (!user) {
       const budget = await reserveGuestBudget({ requestId, maxCostUsd, model, intent })
-      if (budget === 'exhausted') return limited(DAILY_LIMIT_REPLY, 'guest_budget', secondsToUtcMidnight())
-      if (budget === 'unavailable') return isAIQuotaGuardOn() ? unavailable() : fallback()
+      if (budget === 'day') return limited(DAILY_LIMIT_REPLY, 'guest_budget', secondsToUtcMidnight())
+      if (budget === 'month') return limited(BUDGET_REPLY.month, 'guest_budget_month', Math.ceil((nextUtcMonth() - Date.now()) / 1000))
+      if (budget === 'unavailable') return isAIQuotaGuardOn() || budgetMode() === 'enforce' ? unavailable() : fallback()
+    }
+    let userBudget: Reservation | null = null
+    if (user) {
+      try {
+        userBudget = await reserveBudget({ userId: user.id }, { model, maxCostUsd })
+      } catch (error) {
+        await claim?.release()
+        if (error instanceof AIQuotaExhaustedError) return limited(BUDGET_REPLY[error.period], `user_budget_${error.period}`, Math.ceil((error.resetAt - Date.now()) / 1000))
+        if (error instanceof AIQuotaUnavailableError) return unavailable()
+        throw error
+      }
     }
 
     let costUsd = maxCostUsd
+    let unclearUsd = 0
     let answer: ModelAnswer | null = null
     if (claudeReady) {
       try {
         const result = await generateStructured(getAnthropicClient(), request)
         costUsd = result.costUsd
+        unclearUsd = result.unclearUsd
         answer = result.data
         Object.assign(usage, { tokens_in: result.tokensIn, tokens_out: result.tokensOut, cost_usd: costUsd })
       } finally {
@@ -299,7 +315,8 @@ export async function POST(req: NextRequest) {
       // Together with Claude the question never costs more or takes longer than these two limits.
       const { data, model: pooledModel, spent } = await generateStructuredFromPool(request, {
         budgetMs: POOL_DEADLINE_MS - (poolStartedAt - startedAt),
-        maxCostUsd: maxCostUsd - (claudeReady ? costUsd : 0),
+        // Measuring must not change who answers, so only 'enforce' leaves less for the pool.
+        maxCostUsd: maxCostUsd - (claudeReady ? costUsd : 0) - (budgetMode() === 'enforce' ? unclearUsd : 0),
         exclude: claudeReady ? ['anthropic'] : [],
       })
       answer = data
@@ -308,6 +325,8 @@ export async function POST(req: NextRequest) {
       usage.tokens_out += spent.outputTokens
       usage.cost_usd += spent.costUsd
     }
+    // An unclear outcome of Claude counts at its highest cost, also while the quota guard is off.
+    await userBudget?.settle(usage.cost_usd + unclearUsd)
     // Every provider refused the question before running it, so it does not count.
     if (!answer && usage.cost_usd === 0 && (!claudeReady || costUsd === 0)) await claim?.release()
     // One row per question, whoever answered: the daily quota counts rows.

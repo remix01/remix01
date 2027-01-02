@@ -5,6 +5,8 @@
  * Admin-only.
  */
 
+import { paidBy } from '@/lib/ai/budget'
+import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { NextRequest, NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { withAdminAuth } from '@/lib/admin-auth'
@@ -21,7 +23,7 @@ async function handler(req: NextRequest) {
 
     const client = new Anthropic({ apiKey })
 
-    const response = await client.messages.create({
+    const response = await paidBy({ job: 'test-anthropic' }, client).messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 16,
       messages: [{ role: 'user', content: 'Reply with just: OK' }],
@@ -34,6 +36,8 @@ async function handler(req: NextRequest) {
 
     return NextResponse.json({ success: true, message: `API ključ je veljaven. Model odgovor: "${text.trim()}"` })
   } catch (err: any) {
+    const refused = aiLimitResponse(err)
+    if (refused) return refused
     console.error('[test-anthropic] error:', err)
     if (err instanceof Anthropic.APIError) {
       if (err.status === 401) {

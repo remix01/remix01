@@ -1,3 +1,4 @@
+import { paidBy } from '@/lib/ai/budget'
 import { NextRequest, NextResponse } from 'next/server'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { createClient } from '@/lib/supabase/server'
@@ -143,7 +144,7 @@ Pripravi JSON z naslednjo strukturo:
   "priceRange": "80-150 EUR"
 }`
 
-    const ask = () => getAnthropicClient().messages.create({
+    const ask = () => paidBy({ userId: user.id }, getAnthropicClient()).messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 1024,
       system: systemPrompt,

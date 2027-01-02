@@ -1,3 +1,4 @@
+import { budgetMode } from '@/lib/ai/budget'
 import { OPENAI_COSTS, OPENAI_MODEL, openaiParams } from '@/lib/ai/models'
 import { env, hasOpenAI, hasLangSmith } from '@/lib/env'
 
@@ -47,7 +48,8 @@ export async function createLangChainChatModel(options: LangChainChatOptions = {
   const dynamicImport = new Function('m', 'return import(m)') as (moduleName: string) => Promise<any>
   const { ChatOpenAI } = await dynamicImport('@langchain/openai')
 
-  return new ChatOpenAI({ apiKey: env.OPENAI_API_KEY, ...chatOpenAIOptions(options) })
+  // With a budget one call is one attempt: a repeat after a lost answer would not be counted.
+  return new ChatOpenAI({ apiKey: env.OPENAI_API_KEY, ...chatOpenAIOptions(options), ...(budgetMode() === 'off' ? {} : { maxRetries: 0 }) })
 }
 
 export async function createLangChainChatModelSafe(options: LangChainChatOptions = {}) {

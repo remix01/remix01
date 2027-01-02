@@ -1,6 +1,8 @@
 /** @jest-environment node */
 /** What OpenAI and Gemini get, and what their answers cost. The real models: scripts/verify-fallback-models.ts */
 const mockCreate = jest.fn()
+const mockRpc = jest.fn()
+jest.mock('@/lib/supabase-admin', () => ({ supabaseAdmin: { rpc: (...args: unknown[]) => mockRpc(...args) } }))
 jest.mock('@anthropic-ai/sdk', () => ({ __esModule: true, default: class { messages = { create: mockCreate } } }))
 jest.mock('@/lib/env', () => ({
   env: { ANTHROPIC_API_KEY: 'k', OPENAI_API_KEY: 'openai-key', GEMINI_API_KEY: 'gemini-key' },
@@ -112,4 +114,19 @@ it('no route asks for a retired model', () => {
   let found = ''
   try { found = execFileSync('git', ['grep', '-nE', "(model:|\\|\\||return) '(gpt-4o|gpt-4o-mini|gemini-(1|2)\\.[0-9][a-z.-]*)'|openai\\('gpt-4", '--', 'app', 'lib'], { encoding: 'utf8' }) } catch { /* nothing found */ }
   expect(found).toBe('')
+})
+
+it.each([['openai', openai, 'gpt-6-luna', 0.0002], ['gemini', gemini, 'gemini-3.5-flash-lite', 0.0008]])('%s: the budget reserves and settles at the price of the model that is asked', async (provider, answer, model, cost) => {
+  process.env.AI_BUDGET_MODE = 'enforce'
+  mockRpc.mockReset().mockResolvedValue({ data: null, error: null })
+  fetchMock.mockResolvedValue(answer)
+  try {
+    await ask({ provider, payer: { userId: '11111111-1111-4111-8111-111111111111' } })
+  } finally {
+    delete process.env.AI_BUDGET_MODE
+  }
+  const args = (name: string) => mockRpc.mock.calls.find(([fn]) => fn === name)![1]
+  expect(args('reserve_ai_budget').p_model).toBe(model)
+  expect(args('reserve_ai_budget').p_max_cost).toBeLessThan(0.002) // an unknown model would reserve over 0.017
+  expect(args('settle_ai_budget').p_actual_cost).toBeCloseTo(cost)
 })

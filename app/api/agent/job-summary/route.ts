@@ -1,3 +1,4 @@
+import { paidBy } from '@/lib/ai/budget'
 import { NextRequest, NextResponse } from 'next/server'
 import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
@@ -76,7 +77,7 @@ export async function POST(req: NextRequest) {
     if (!claim.allowed) {
       return NextResponse.json({ error: `Dnevni limit dosežen (${dailyLimit}).`, limit_reached: true }, { status: 429 })
     }
-    const response = await claim.spend(() => client.messages.create({
+    const response = await claim.spend(() => paidBy({ userId: user.id }, client).messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 700,
       system: systemPrompt,

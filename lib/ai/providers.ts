@@ -8,6 +8,8 @@
  * - Perplexity: Real-time search & research
  */
 
+import { maxCostUsd, paidBy, withBudget, type Payer } from '@/lib/ai/budget'
+import { AIQuotaExhaustedError, AIQuotaUnavailableError } from '@/lib/rate-limit/ai-quota'
 import Anthropic from '@anthropic-ai/sdk'
 import {
   env,
@@ -117,6 +119,10 @@ export interface ChatOptions {
   systemPrompt?: string
   /** Cancels the underlying request. */
   signal?: AbortSignal
+  /** Automatic repeats of Claude. 0 when the caller counts the cost of every attempt itself. */
+  maxRetries?: number
+  /** Who pays (lib/ai/budget.ts). Left out only when the caller has already reserved the cost. */
+  payer?: Payer
 }
 
 export interface ChatResult {
@@ -174,6 +180,8 @@ export async function chat(
       recordProviderSuccess(provider, Date.now() - start)
       return result
     } catch (err) {
+      // Refused by the budget: the provider is not at fault, and another one would cost money too.
+      if (err instanceof AIQuotaExhaustedError || err instanceof AIQuotaUnavailableError) throw err
       recordProviderFailure(provider)
       lastError = err instanceof Error ? err : new Error(String(err))
       console.warn(`[providers] ${provider} failed, trying next: ${lastError.message}`)
@@ -183,7 +191,23 @@ export async function chat(
   throw lastError || new Error('No chat provider available')
 }
 
-async function chatWithProvider(
+const DEFAULT_CHAT_MODELS: Partial<Record<AIProvider, string>> = { openai: OPENAI_MODEL, gemini: GEMINI_MODEL }
+
+function chatWithProvider(provider: AIProvider, messages: ChatMessage[], options: ChatOptions): Promise<ChatResult> {
+  const { payer, ...rest } = options
+  // Claude can be asked several times for one answer; paidBy() counts every attempt.
+  if (!payer || provider === 'anthropic') return askProvider(provider, messages, options)
+  const model = options.model || DEFAULT_CHAT_MODELS[provider]!
+  const maxTokens = options.maxTokens || 2048
+  return withBudget(
+    payer,
+    { model, maxCostUsd: maxCostUsd(model, [messages, options.systemPrompt], maxTokens) },
+    () => askProvider(provider, messages, rest),
+    (answer) => answer.costUsd
+  )
+}
+
+async function askProvider(
   provider: AIProvider,
   messages: ChatMessage[],
   options: ChatOptions
@@ -214,7 +238,7 @@ async function chatWithAnthropic(
   messages: ChatMessage[],
   options: ChatOptions
 ): Promise<ChatResult> {
-  const client = getAnthropicClient()
+  const client = options.payer ? paidBy(options.payer, getAnthropicClient()) : getAnthropicClient()
   const model = options.model || CLAUDE_SONNET
 
   // Extract system message if present
@@ -230,7 +254,7 @@ async function chatWithAnthropic(
     ...claudeParams(model, options.maxTokens || 2048, options.temperature),
     system: options.systemPrompt || systemMessage?.content,
     messages: chatMessages,
-  }, { signal: options.signal })
+  }, { signal: options.signal, ...(options.maxRetries === undefined ? {} : { maxRetries: options.maxRetries }) })
   assertAnswered(response)
 
   const content = response.content

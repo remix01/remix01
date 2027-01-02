@@ -1,3 +1,4 @@
+import { paidBy } from '@/lib/ai/budget'
 import { NextRequest, NextResponse } from 'next/server'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { createClient } from '@/lib/supabase/server'
@@ -65,7 +66,7 @@ Pripravi JSON z naslednjo strukturo:
 }`
 
     const claim = await claimEndpointCall(user.id, 'task-description')
-    const response = await claim.spend(() => getAnthropicClient().messages.create({
+    const response = await claim.spend(() => paidBy({ userId: user.id }, getAnthropicClient()).messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 800,
       system: systemPrompt,

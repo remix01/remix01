@@ -1,3 +1,4 @@
+import { paidBy } from '@/lib/ai/budget'
 import { NextRequest, NextResponse } from 'next/server'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import Anthropic from '@anthropic-ai/sdk'
@@ -86,7 +87,7 @@ export async function POST(req: NextRequest) {
 
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
     const startTime = Date.now()
-    const ask = () => client.messages.create({
+    const ask = () => paidBy({ userId: user.id }, client).messages.create({
       model: 'claude-sonnet-4-6',
       max_tokens: 900,
       system: systemPrompt,

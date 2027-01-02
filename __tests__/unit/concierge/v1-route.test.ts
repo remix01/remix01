@@ -36,7 +36,7 @@ import { NextRequest } from 'next/server'
 import { POST } from '@/app/api/v1/concierge/route'
 import { AgentAccessError, assertAgentAllowed, QuotaExceededError } from '@/lib/ai/orchestrator'
 import { ConciergeReplySchema } from '@/lib/ai/structured-output'
-import { FALLBACK_REPLY } from '@/lib/concierge/reply'
+import { BUDGET_REPLY, FALLBACK_REPLY } from '@/lib/concierge/reply'
 import { aiGuestDailyLimiter, aiGuestLimiter } from '@/lib/rate-limit/limiters'
 
 const allowed = assertAgentAllowed as jest.Mock
@@ -142,6 +142,35 @@ describe('guests', () => {
     expect(cache.size).toBe(0)
   })
 
+  it('have a monthly limit of 20 USD only with AI_BUDGET_MODE=enforce', async () => {
+    try {
+      process.env.AI_BUDGET_MODE = 'measure'
+      await ask()
+      expect(rpcCalls('reserve_guest_budget_monthly')).toEqual([])
+
+      process.env.AI_BUDGET_MODE = 'enforce'
+      cache.clear()
+      create.mockClear()
+      rpc.mockResolvedValue({ data: 'month', error: null })
+      const { status, headers, body } = await ask()
+      expect([status, body.data.reply]).toEqual([429, BUDGET_REPLY.month.sl])
+      expect(Number(headers.get('Retry-After'))).toBeGreaterThan(0)
+      expect(rpcCalls('reserve_guest_budget_monthly')[0]).toMatchObject({ p_daily_limit: 5, p_monthly_limit: 20 })
+      expect(create).not.toHaveBeenCalled()
+
+      rpc.mockResolvedValue({ data: 'reserved', error: null })
+      expect((await ask()).status).toBe(200)
+      expect(create).toHaveBeenCalledTimes(1)
+
+      cache.clear()
+      rpc.mockResolvedValue({ data: null, error: { message: 'down' } })
+      expect((await ask()).status).toBe(503)
+      expect(create).toHaveBeenCalledTimes(1)
+    } finally {
+      delete process.env.AI_BUDGET_MODE
+    }
+  })
+
   it('never reach the model when the budget cannot be checked', async () => {
     rpc.mockResolvedValue({ data: null, error: { message: 'function does not exist' } })
     const { status, body } = await ask()
@@ -218,6 +247,23 @@ describe('signed-in users', () => {
     expect(allowed).toHaveBeenCalledWith('u1', 'work_description')
     expect(inserts).toEqual([{ table: 'ai_usage_logs', row: expect.objectContaining({ user_id: 'u1', agent_type: 'onboarding_assistant', tokens_input: 1000, cost_usd: 0.004 }) }])
     expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it.each(['measure', 'enforce'])('AI_BUDGET_MODE=%s: a server error may have cost something, a refusal did not', async (mode) => {
+    process.env.AI_BUDGET_MODE = mode
+    rpc.mockResolvedValue({ data: null, error: null })
+    try {
+      create.mockRejectedValue(new Anthropic.InternalServerError(500, undefined, 'failed', new Headers()))
+      expect((await ask()).body.data.reply).toBe(FALLBACK_REPLY.sl)
+      const reserved = rpcCalls('reserve_ai_budget')[0].p_max_cost
+      expect(rpcCalls('settle_ai_budget')[0].p_actual_cost).toBeCloseTo(reserved / 2, 5)
+
+      create.mockRejectedValue(new Anthropic.InternalServerError(529, undefined, 'overloaded', new Headers()))
+      await ask()
+      expect(rpcCalls('settle_ai_budget')[1].p_actual_cost).toBe(0)
+    } finally {
+      delete process.env.AI_BUDGET_MODE
+    }
   })
 
   it('cannot ask on behalf of somebody else', async () => {
