@@ -29,6 +29,7 @@ ohlapnejše pravice od sedanjih.
 | `migrations_after_release/20261225100000_exploration_events` | pred vklopom `CONCIERGE_TRACE_ENABLED` | Tabela za sled AI Concierge. |
 | `migrations_after_release/20261225100100_povprasevanja_approval_state` | pred vklopom `CONCIERGE_APPROVAL_ENABLED` (samo demo) | Stolpec `povprasevanja.approval_state`. |
 | `migrations_after_release/20261228120000_external_providers` | pred vklopom `EXTERNAL_PROVIDERS_SYNC_ENABLED` | Tabeli `external_providers` in `external_provider_sync_runs` za izvajalce iz javnega registra. Dostop ima samo strežnik. |
+| `migrations_after_release/20270102190000_business_name_length` | po preverbi, da nobeno ime ni daljše od 300 znakov (poizvedba je v datoteki), in z ločeno odobritvijo | Omeji dolžino `obrtnik_profiles.business_name`. Aplikacija je od nje neodvisna; brez nje AI pozivi ime omejijo sami. |
 
 Po uvedbi vrstico iz tabele izbrišite.
 

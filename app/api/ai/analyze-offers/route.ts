@@ -8,7 +8,7 @@ import { offersAnalysisSchema, parseAnalysis } from '@/lib/ai/analysis-output'
 import { getRequestAccess } from '@/lib/ai/request-access'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { asData, withData } from '@/lib/ai/untrusted'
-import { OFFERS_MAX, comparisonWarnings, fitOffers } from '@/lib/ai/offers-prompt'
+import { OFFERS_MAX, comparisonWarnings, fitOffers, missingNotice } from '@/lib/ai/offers-prompt'
 
 /** More rows do not fit in the answer, which would then be cut and refused. */
 const TABLE_MAX = 20
@@ -62,10 +62,6 @@ export async function POST(req: NextRequest) {
     if (cached) return NextResponse.json({ success: true, data: cached, cached: true })
 
     const fitted = fitOffers(offers)
-    const missing = [
-      fitted.cut > 0 && `Pri ponudbah z "message_truncated": true (${fitted.cut}) konec sporočila manjka. Ne trdi, da nečesa ne navajajo, in to zapiši v redFlags.`,
-      fitted.omitted > 0 && `Manjka ${fitted.omitted} ponudb. Primerjava ni popolna; to zapiši v redFlags in ne trdi, da je katera najboljša od vseh.`,
-    ].filter(Boolean)
 
     const prompt = withData(`Analiziraj ponudbe za stranko in vrni STROGO JSON v slovenščini:
 {
@@ -74,7 +70,7 @@ export async function POST(req: NextRequest) {
   "redFlags": ["..."]
 }
 V comparisonTable navedi ${fitted.offers.length > TABLE_MAX ? `${TABLE_MAX} najprimernejših ponudb` : 'vsako ponudbo'} z njenim id.
-${missing.join('\n')}`.trim(), asData('ponudbe', fitted.offers, OFFERS_MAX))
+${missingNotice(fitted, 'redFlags')}`.trim(), asData('ponudbe', fitted.offers, OFFERS_MAX))
 
     const ai = await executeAgent({
       userId: secCtx.userId,
