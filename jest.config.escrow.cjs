@@ -7,7 +7,9 @@ const createJestConfig = nextJest({
 /** @type {import('jest').Config} */
 const config = {
   testEnvironment: 'node',
-  setupFiles: ['<rootDir>/__tests__/escrow/setup.ts'],
+  // Must stay first: closes the network and refuses production keys
+  setupFiles: ['<rootDir>/__tests__/safety/setup.cjs', '<rootDir>/__tests__/escrow/setup.ts'],
+  setupFilesAfterEnv: ['<rootDir>/__tests__/safety/after-setup.cjs'],
   testMatch: ['**/__tests__/escrow/**/*.test.ts'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/$1',
