@@ -181,11 +181,14 @@ export function nextUtcMonth(now = new Date()): number {
   return Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
 }
 
-const followedPaidAttempt = new WeakSet<Error>()
+const knownBilling = new WeakMap<Error, 'paid' | 'unbilled'>()
 
-/** The error stays what it is for the routes, but an earlier attempt for the same question may have been billed. */
-export function markPaid<T>(error: T): T {
-  if (error instanceof Error) followedPaidAttempt.add(error)
+/**
+ * For a caller that made every attempt itself and so knows what the error alone does not show: whether
+ * any attempt for this question may have been billed. The error stays what it is for the routes.
+ */
+export function markBilling<T>(error: T, billing: 'paid' | 'unbilled'): T {
+  if (error instanceof Error) knownBilling.set(error, billing)
   return error
 }
 
@@ -195,7 +198,8 @@ export function markPaid<T>(error: T): T {
  * for overload may follow an attempt that did run.
  */
 export function isUnbilled(error: unknown, { mayHaveRetried = false } = {}): boolean {
-  if (error instanceof Error && followedPaidAttempt.has(error)) return false
+  const known = error instanceof Error ? knownBilling.get(error) : undefined
+  if (known) return known === 'unbilled'
   if (error instanceof UnbilledError) return true
   if (error instanceof AIQuotaExhaustedError || error instanceof AIQuotaUnavailableError) return true // never sent
   if (!(error instanceof Anthropic.APIError) || error.status === undefined) return false

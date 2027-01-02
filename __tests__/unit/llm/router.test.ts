@@ -133,6 +133,14 @@ describe('when both fail', () => {
   })
 })
 
+describe('an overload of Claude, then OpenAI fails', () => {
+  it.each([[429, 401, true], [529, 429, true], [529, 500, false]])('Claude %i, OpenAI %i: given back: %s', async (claude, openai, back) => {
+    create.mockRejectedValue(failure(claude))
+    fetchMock.mockResolvedValue({ ok: false, status: openai })
+    expect(isUnbilled(await ask().catch((e) => e), { mayHaveRetried: true })).toBe(back)
+  })
+})
+
 describe('the place in the quota after a paid first attempt', () => {
   const place = async () => isUnbilled(await ask().catch((e) => e), { mayHaveRetried: true })
   const endBudgetAt = (model: string) =>
@@ -178,6 +186,11 @@ describe('pause', () => {
     create.mockRejectedValue(failure(401))
     await ask()
     expect(isPaused('anthropic')).toBe(true)
+  })
+  it('empty answers count as failures and do not erase earlier ones', async () => {
+    create.mockRejectedValueOnce(failure(529)).mockRejectedValueOnce(failure(529)).mockResolvedValue(claudeSays(' '))
+    for (let i = 0; i < 5; i++) expect(text(await ask())).toBe('od OpenAI')
+    expect(create).toHaveBeenCalledTimes(3)
   })
   it('a paused Claude is still asked when OpenAI fails', async () => {
     for (let i = 0; i < 3; i++) reportOutcome('anthropic', false)

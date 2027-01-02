@@ -1,7 +1,7 @@
 import { OPENAI_MODEL } from '@/lib/ai/models'
 import Anthropic from '@anthropic-ai/sdk'
 import { env } from '@/lib/env'
-import { UnbilledError, isUnbilled, markPaid } from '@/lib/rate-limit/ai-quota'
+import { UnbilledError, isUnbilled, markBilling } from '@/lib/rate-limit/ai-quota'
 
 /**
  * One way to the language models for all agents (docs/LLM_ROUTER.md, LLM_ROUTER_ENABLED).
@@ -194,13 +194,14 @@ export async function routeMessage(params: Params, options: Anthropic.RequestOpt
   let empty: Anthropic.Message | undefined
   // The caller gives the place in the quota back after an unbilled error, so none may hide a paid attempt.
   let paid = false
-  const failed = (error: unknown) => (paid ? markPaid(error) : error)
+  const failed = (error: unknown) => markBilling(error, paid ? 'paid' : 'unbilled')
 
   for (const provider of order) {
     try {
       const answer = await ask[provider]()
-      reportOutcome(provider, true)
-      if (!isEmpty(answer)) {
+      const usable = !isEmpty(answer)
+      reportOutcome(provider, usable)
+      if (usable) {
         if (provider === 'openai') console.info('[llm/router] Answered by openai')
         return answer
       }
