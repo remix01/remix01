@@ -1,6 +1,8 @@
 # Izhodišče testov
 
-Strojno berljiv in edini veljaven seznam je [`__tests__/baseline/baseline.json`](../__tests__/baseline/baseline.json): vsak test po imenu in izid. Stanje ob zapisu: **63 padlih, 8 datotek, ki se ne zaženejo**. Padli in nezagnani testi niso dokaz varnosti.
+Strojno berljiv in edini veljaven seznam je [`__tests__/baseline/baseline.json`](../__tests__/baseline/baseline.json): vsak test po imenu in izid. Stanje ob zapisu: **79 padlih, vse datoteke se zaženejo**. Padli testi niso dokaz varnosti.
+
+Prej je bilo 63 padlih in 8 nezagnanih datotek. Število je zraslo, ker je v teh datotekah 22 padcev, ki prej niso bili vidni; 6 starih padcev je odpravljenih.
 
 ## Primerjava
 
@@ -25,20 +27,9 @@ Velja za vse tri nastavitve Jest (`__tests__/safety/`), pred prvo vrstico aplika
 
 Zapora varuje pred pomoto, ne pred namerno zlonamerno testno kodo. `resend-mcp/` ima svoje teste (Vitest) in tu ni zajet.
 
-## Datoteke, ki se ne zaženejo (8)
+## Padli testi (79)
 
-- `__tests__/escrow/escrow.test.ts`: manjka `.env.test`, zato `process.exit(1)`
-- `__tests__/escrow/state.test.ts`: manjka `.env.test`, zato `process.exit(1)`
-- `__tests__/escrow/stripe.integration.test.ts`: manjka `.env.test`, zato `process.exit(1)`
-- `__tests__/escrow/unit.test.ts`: manjka `.env.test`, zato `process.exit(1)`
-- `__tests__/escrow/webhookIdempotency.test.ts`: manjka `.env.test`, zato `process.exit(1)`
-- `__tests__/integration/escrowFlow.test.ts`: Jest ne prebere paketa `uuid`
-- `__tests__/performance/agentLatency.test.ts`: Jest ne prebere paketa `uuid`
-- `__tests__/unit/image-metadata.test.ts`: `sharp` ni med odvisnostmi; deluje le tam, kjer je nameščen globalno
-
-## Padli testi (63)
-
-- `lib/agent/state-machine/state-machine.test.ts`: 24
+- `lib/agent/state-machine/state-machine.test.ts`: 23
   - Escrow State Machine › should allow paid → disputed transition
   - Escrow State Machine › should allow paid → refunded transition
   - Escrow State Machine › should allow paid → released transition
@@ -61,7 +52,6 @@ Zapora varuje pred pomoto, ne pred namerno zlonamerno testno kodo. `resend-mcp/`
   - Offer State Machine › should allow poslana → sprejeta transition
   - Offer State Machine › should allow poslana → zavrnjena transition
   - Offer State Machine › should reject sprejeta → zavrnjena (terminal)
-  - State Machine Integration › should reject unknown resource type
   - State Machine Integration › should work with actual API flow
 - `app/api/admin/leads/__tests__/leads.test.ts`: 11
   - Lead Management API › GET /api/admin/leads - List Leads › should list leads with status filter
@@ -75,14 +65,28 @@ Zapora varuje pred pomoto, ne pred namerno zlonamerno testno kodo. `resend-mcp/`
   - Lead Management API › POST /api/admin/leads/approve - Bulk Approve › should require ids array
   - Lead Management API › POST /api/admin/leads/auto-process - AI Evaluation › should process leads with AI evaluation
   - Lead Management API › POST /api/admin/leads/auto-process - AI Evaluation › should return empty if no leads to process
-- `__tests__/marketplace/coreFlow.test.ts`: 7
-  - Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › POST /api/povprasevanje/public → 200 with an id
-  - Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › inserts into povprasevanja with correct schema (mock path)
-  - Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › rejects disposable email addresses
-  - Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › rejects honeypot-filled submissions (bot protection)
-  - Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › rejects missing required fields
-  - Core Marketplace Flow › Step 4 — Obrtnik submits ponudba › rejects ponudba where obrtnik_id does not match authenticated user (403)
-  - Core Marketplace Flow › Step 5 — Naročnik receives notification › returns { success: true } when insert succeeds
+- `__tests__/escrow/escrow.test.ts`: 9
+  - Escrow E2E Tests › 1. Create Escrow Transaction › should create escrow with manual capture
+  - Escrow E2E Tests › 1. Create Escrow Transaction › should reject invalid amount
+  - Escrow E2E Tests › 2. Webhook Processing › should process payment_intent.succeeded
+  - Escrow E2E Tests › 3. Idempotency Check › should handle duplicate webhook events
+  - Escrow E2E Tests › 4. Release Funds › should release funds to partner
+  - Escrow E2E Tests › 5. Dispute Workflow › should open dispute
+  - Escrow E2E Tests › 5. Dispute Workflow › should resolve dispute as admin
+  - Escrow E2E Tests › 6. Security - Webhook Signature › should reject webhook with invalid signature
+  - Escrow E2E Tests › 6. Security - Webhook Signature › should reject webhook without signature
+- `__tests__/integration/escrowFlow.test.ts`: 6
+  - Escrow Happy Path Integration › Step 1: user creates inquiry
+  - Escrow Happy Path Integration › Step 2: partner submits offer
+  - Escrow Happy Path Integration › Step 3: user cannot submit offer — wrong role
+  - Escrow Happy Path Integration › Step 4: user accepts offer
+  - Escrow Happy Path Integration › Step 5: escrow cannot be captured before active
+  - Escrow Happy Path Integration › Step 6-10: full flow completes successfully
+- `__tests__/escrow/unit.test.ts`: 4
+  - Escrow Unit Tests › Commission Calculator › should calculate PRO package fee (5%)
+  - Escrow Unit Tests › Commission Calculator › should calculate START package fee (10%)
+  - Escrow Unit Tests › Commission Calculator › should default to START if package unknown
+  - Escrow Unit Tests › Commission Calculator › should handle edge case: 0 amount
 - `__tests__/contract/povprasevanje-compatibility.contract.test.js`: 3
   - Povprasevanje payload compatibility contract › accepts and maps modern request fields for authenticated create
   - Public create fallback insert compatibility contract › keeps response shape for public create locked to { success, id }
@@ -99,6 +103,12 @@ Zapora varuje pred pomoto, ne pred namerno zlonamerno testno kodo. `resend-mcp/`
 - `__tests__/escrow/jobProcessorRouting.test.ts`: 2
   - processJob active routing › covers all actively enqueued job types without unknown-job fallthrough
   - processJob active routing › fails fast for notify_dispute_resolved until worker exists
+- `__tests__/marketplace/coreFlow.test.ts`: 2
+  - Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › POST /api/povprasevanje/public → 200 with an id
+  - Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › inserts into povprasevanja with correct schema (mock path)
+- `__tests__/performance/agentLatency.test.ts`: 2
+  - Agent Response Latency › agent handles 10 concurrent requests without degradation
+  - Agent Response Latency › full tool execution (createInquiry) completes in under 500ms
 - `__tests__/performance/dbQueryPerformance.test.ts`: 2
   - DB Query Performance › agent_logs query by user_id uses index
   - DB Query Performance › ownership check query uses primary key lookup
@@ -117,3 +127,5 @@ Zapora varuje pred pomoto, ne pred namerno zlonamerno testno kodo. `resend-mcp/`
   - email job routing and queue fail-fast › throws in production when qstash is missing
 - `__tests__/escrow/envQstashValidation.test.ts`: 1
   - QStash production env validation › throws in production when required QStash env vars are missing
+- `__tests__/escrow/stripe.integration.test.ts`: 1
+  - Stripe Integration Tests › Payment Intent with Manual Capture › should create payment intent with manual capture

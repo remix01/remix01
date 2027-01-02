@@ -247,7 +247,17 @@
   "QStash production env validation › throws in production when NEXT_PUBLIC_APP_URL is not a valid URL": "passed",
   "QStash production env validation › throws in production when required QStash env vars are missing": "failed"
  },
- "__tests__/escrow/escrow.test.ts": "not started",
+ "__tests__/escrow/escrow.test.ts": {
+  "Escrow E2E Tests › 1. Create Escrow Transaction › should create escrow with manual capture": "failed",
+  "Escrow E2E Tests › 1. Create Escrow Transaction › should reject invalid amount": "failed",
+  "Escrow E2E Tests › 2. Webhook Processing › should process payment_intent.succeeded": "failed",
+  "Escrow E2E Tests › 3. Idempotency Check › should handle duplicate webhook events": "failed",
+  "Escrow E2E Tests › 4. Release Funds › should release funds to partner": "failed",
+  "Escrow E2E Tests › 5. Dispute Workflow › should open dispute": "failed",
+  "Escrow E2E Tests › 5. Dispute Workflow › should resolve dispute as admin": "failed",
+  "Escrow E2E Tests › 6. Security - Webhook Signature › should reject webhook with invalid signature": "failed",
+  "Escrow E2E Tests › 6. Security - Webhook Signature › should reject webhook without signature": "failed"
+ },
  "__tests__/escrow/jobLoggingSanitization.test.ts": {
   "QStash logging sanitization › adds correlationId/jobId metadata to published envelope": "passed",
   "QStash logging sanitization › does not log raw payload in enqueue success log": "passed"
@@ -287,34 +297,88 @@
   "seo indexing controls › computes final robots header value": "passed",
   "seo indexing controls › keeps sensitive paths noindex even when indexing is allowed": "passed"
  },
- "__tests__/escrow/state.test.ts": "not started",
- "__tests__/escrow/stripe.integration.test.ts": "not started",
- "__tests__/escrow/unit.test.ts": "not started",
- "__tests__/escrow/webhookIdempotency.test.ts": "not started",
- "__tests__/integration/escrowFlow.test.ts": "not started",
+ "__tests__/escrow/state.test.ts": {
+  "Escrow state + webhook idempotency › allows refund flow transition paid -> refunded": "passed",
+  "Escrow state + webhook idempotency › handles duplicate webhook event idempotently (claim rejected)": "passed",
+  "Escrow state + webhook idempotency › ignores unsupported event types without claiming": "passed",
+  "Escrow state + webhook idempotency › no-ops same-status transition (paid -> paid)": "passed",
+  "Escrow state + webhook idempotency › processes first webhook event when claim succeeds": "passed",
+  "Escrow state + webhook idempotency › records a handler failure and asks Stripe to retry": "passed",
+  "Escrow state + webhook idempotency › rejects invalid escrow transition": "passed"
+ },
+ "__tests__/escrow/stripe.integration.test.ts": {
+  "Stripe Integration Tests › Connect Account Transfer › should calculate application fee for PRO package": "passed",
+  "Stripe Integration Tests › Connect Account Transfer › should calculate application fee for START package": "passed",
+  "Stripe Integration Tests › Payment Intent with Manual Capture › should cancel payment intent": "passed",
+  "Stripe Integration Tests › Payment Intent with Manual Capture › should create payment intent with manual capture": "failed",
+  "Stripe Integration Tests › Payment Intent with Manual Capture › should retrieve payment intent": "passed",
+  "Stripe Integration Tests › Refund Operations › should create refund for payment intent": "passed",
+  "Stripe Integration Tests › Transfer to Connected Account › should prepare transfer parameters": "passed",
+  "Stripe Integration Tests › Webhook Event Construction › should construct valid webhook event": "passed"
+ },
+ "__tests__/escrow/unit.test.ts": {
+  "Escrow Unit Tests › Commission Calculator › should calculate PRO package fee (5%)": "failed",
+  "Escrow Unit Tests › Commission Calculator › should calculate START package fee (10%)": "failed",
+  "Escrow Unit Tests › Commission Calculator › should default to START if package unknown": "failed",
+  "Escrow Unit Tests › Commission Calculator › should handle edge case: 0 amount": "failed",
+  "Escrow Unit Tests › Status Transitions › should allow DISPUTED → REFUNDED": "passed",
+  "Escrow Unit Tests › Status Transitions › should allow HELD → DISPUTED": "passed",
+  "Escrow Unit Tests › Status Transitions › should allow HELD → RELEASED": "passed",
+  "Escrow Unit Tests › Status Transitions › should allow PENDING → HELD": "passed"
+ },
+ "__tests__/escrow/webhookIdempotency.test.ts": {
+  "Deprecated webhook route (/api/payments/webhook) › returns 410 with signature header": "passed",
+  "Deprecated webhook route (/api/payments/webhook) › returns 410 without signature header": "passed",
+  "Out-of-order webhook retry (handler throws on transient skip) › charge.refunded does not throw when escrow is already refunded (permanent skip)": "passed",
+  "Out-of-order webhook retry (handler throws on transient skip) › charge.refunded throws when escrow does not exist yet": "passed",
+  "Out-of-order webhook retry (handler throws on transient skip) › transfer.created does not throw when escrow is already released (permanent skip)": "passed",
+  "Out-of-order webhook retry (handler throws on transient skip) › transfer.created throws when escrow does not exist yet": "passed",
+  "Out-of-order webhook retry (handler throws on transient skip) › transfer.created throws when escrow is still pending": "passed",
+  "applyStripePaymentEvent idempotency › applies charge_refunded on paid escrow": "passed",
+  "applyStripePaymentEvent idempotency › applies payment_succeeded on pending escrow": "passed",
+  "applyStripePaymentEvent idempotency › rejects refund on already-released escrow": "passed",
+  "applyStripePaymentEvent idempotency › skips charge_refunded when already refunded": "passed",
+  "applyStripePaymentEvent idempotency › skips duplicate payment_succeeded when already paid": "passed",
+  "applyStripePaymentEvent idempotency › skips transfer_created when already released": "passed",
+  "applyStripePaymentEvent idempotency › skips when no local escrow exists for payment intent": "passed"
+ },
+ "__tests__/integration/escrowFlow.test.ts": {
+  "Escrow Happy Path Integration › Step 1: user creates inquiry": "failed",
+  "Escrow Happy Path Integration › Step 2: partner submits offer": "failed",
+  "Escrow Happy Path Integration › Step 3: user cannot submit offer — wrong role": "failed",
+  "Escrow Happy Path Integration › Step 4: user accepts offer": "failed",
+  "Escrow Happy Path Integration › Step 5: escrow cannot be captured before active": "failed",
+  "Escrow Happy Path Integration › Step 6-10: full flow completes successfully": "failed"
+ },
  "__tests__/marketplace/coreFlow.test.ts": {
   "Core Marketplace Flow › Core Flow Test Results › prints a pass/fail report": "passed",
   "Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › POST /api/povprasevanje/public → 200 with an id": "failed",
   "Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › inserts into povprasevanja with correct schema (mock path)": "failed",
-  "Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › rejects disposable email addresses": "failed",
-  "Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › rejects honeypot-filled submissions (bot protection)": "failed",
-  "Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › rejects missing required fields": "failed",
+  "Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › rejects disposable email addresses": "passed",
+  "Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › rejects honeypot-filled submissions (bot protection)": "passed",
+  "Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › rejects missing required fields": "passed",
   "Core Marketplace Flow › Step 2 — Supabase row exists in povprasevanja › row has correct status and schema (live DB)": "passed",
   "Core Marketplace Flow › Step 3 — Obrtnik sees the povpraševanje › filters out povpraševanja where obrtnik already has a ponudba": "passed",
   "Core Marketplace Flow › Step 3 — Obrtnik sees the povpraševanje › getOpenPovprasevanjaForObrtnik() returns the open povpraševanje": "passed",
   "Core Marketplace Flow › Step 3 — Obrtnik sees the povpraševanje › shows the povpraševanje in live DB (live DB)": "passed",
   "Core Marketplace Flow › Step 4 — Obrtnik submits ponudba › POST /api/ponudbe → 200 with ponudba record": "passed",
   "Core Marketplace Flow › Step 4 — Obrtnik submits ponudba › creates row in live DB (live DB)": "passed",
-  "Core Marketplace Flow › Step 4 — Obrtnik submits ponudba › rejects ponudba where obrtnik_id does not match authenticated user (403)": "failed",
+  "Core Marketplace Flow › Step 4 — Obrtnik submits ponudba › rejects ponudba where obrtnik_id does not match authenticated user (403)": "passed",
   "Core Marketplace Flow › Step 4 — Obrtnik submits ponudba › rejects unauthenticated ponudba (401)": "passed",
   "Core Marketplace Flow › Step 4 — Obrtnik submits ponudba › validates required fields — rejects missing message (400)": "passed",
   "Core Marketplace Flow › Step 5 — Naročnik receives notification › insert payload has correct user_id (naročnik, not obrtnik)": "passed",
   "Core Marketplace Flow › Step 5 — Naročnik receives notification › notification row appears in live DB after ponudba creation (live DB)": "passed",
   "Core Marketplace Flow › Step 5 — Naročnik receives notification › returns { success: false } and logs when admin insert fails": "passed",
-  "Core Marketplace Flow › Step 5 — Naročnik receives notification › returns { success: true } when insert succeeds": "failed",
+  "Core Marketplace Flow › Step 5 — Naročnik receives notification › returns { success: true } when insert succeeds": "passed",
   "Core Marketplace Flow › Step 5 — Naročnik receives notification › sendNotification() calls supabaseAdmin.from(\"notifications\"), not the user client": "passed"
  },
- "__tests__/performance/agentLatency.test.ts": "not started",
+ "__tests__/performance/agentLatency.test.ts": {
+  "Agent Response Latency › agent handles 10 concurrent requests without degradation": "failed",
+  "Agent Response Latency › full tool execution (createInquiry) completes in under 500ms": "failed",
+  "Agent Response Latency › guardrails complete in under 10ms": "passed",
+  "Agent Response Latency › permission check completes in under 20ms": "passed",
+  "Agent Response Latency › state machine transition check completes in under 30ms": "passed"
+ },
  "__tests__/performance/dbQueryPerformance.test.ts": {
   "DB Query Performance › RLS policy does not cause full table scan": "passed",
   "DB Query Performance › agent_logs query by user_id uses index": "failed",
@@ -1747,7 +1811,20 @@
   "withIdempotency › returns 409 when another request with same key is in progress": "passed",
   "withIdempotency › returns 503 when lock acquisition fails due to DB error (fail closed)": "passed"
  },
- "__tests__/unit/image-metadata.test.ts": "not started",
+ "__tests__/unit/image-metadata.test.ts": {
+  "JPEG › loses the hidden data and keeps the picture": "passed",
+  "PNG › loses the hidden data and keeps the picture": "passed",
+  "WebP › loses the hidden data and keeps the picture": "passed",
+  "drops a content-credentials block from png": "passed",
+  "drops a content-credentials block from webp": "passed",
+  "drops a second picture that a phone adds after the first one": "passed",
+  "drops the thumbnail and its extension from the JFIF header": "passed",
+  "goes by the content when the declared type is wrong": "passed",
+  "leaves other files alone": "passed",
+  "progressive JPEG › loses the hidden data and keeps the picture": "passed",
+  "uploadFile › sends nothing when the photo cannot be cleaned": "passed",
+  "uploadFile › sends the cleaned photo": "passed"
+ },
  "__tests__/unit/inquiry-contact-access.test.ts": {
   "columns open to user sessions › are exactly the columns the migration grants, after the table grant is revoked": "passed",
   "columns open to user sessions › are named by every embedded read of an inquiry": "passed",
@@ -2381,7 +2458,7 @@
   "Offer State Machine › should allow poslana → sprejeta transition": "failed",
   "Offer State Machine › should allow poslana → zavrnjena transition": "failed",
   "Offer State Machine › should reject sprejeta → zavrnjena (terminal)": "failed",
-  "State Machine Integration › should reject unknown resource type": "failed",
+  "State Machine Integration › should reject unknown resource type": "passed",
   "State Machine Integration › should work with actual API flow": "failed"
  }
 }
