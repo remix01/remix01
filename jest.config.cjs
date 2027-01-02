@@ -27,5 +27,7 @@ module.exports = {
   globals: {
     crypto: require('crypto'),
   },
-  setupFilesAfterEnv: ['<rootDir>/__tests__/setup-jest.ts'],
+  // Must stay first: closes the network and refuses production keys
+  setupFiles: ['<rootDir>/__tests__/safety/setup.cjs'],
+  setupFilesAfterEnv: ['<rootDir>/__tests__/safety/after-setup.cjs', '<rootDir>/__tests__/setup-jest.ts'],
 }
