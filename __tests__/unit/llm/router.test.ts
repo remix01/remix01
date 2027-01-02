@@ -19,7 +19,7 @@ const create = jest.fn()
 const fetchMock = jest.fn()
 const ask = (options?: object, payer = USER, request: object = params) =>
   paidBy(payer, { messages: { create } } as any).messages.create(request as any, options)
-const failure = (status: number, message = 'no') => APIError.generate(status, { error: { message } }, message, new Headers())
+const failure = (status: number, message = 'no') => APIError.generate(status, { error: { message } }, message, new Headers({ 'retry-after-ms': '0' }))
 const claudeSays = (text: string, stop_reason = 'end_turn') => ({ model: params.model, content: [{ type: 'text', text }], stop_reason, usage: { input_tokens: 10, output_tokens: 5 } })
 const openaiSays = (message: object, finish_reason = 'stop') => ({ ok: true, json: async () => ({ id: 'x', choices: [{ message, finish_reason }], usage: { prompt_tokens: 1000, completion_tokens: 200 } }) })
 const settled = () => mockRpc.mock.calls.filter(([fn]) => fn === 'settle_ai_budget').map(([, a]) => a.p_actual_cost)
@@ -87,7 +87,7 @@ describe('who answers', () => {
     const error = failure(529)
     create.mockRejectedValue(error)
     await expect(ask(undefined, payer, request)).rejects.toBe(error)
-    expect(create).toHaveBeenCalledWith(request)
+    expect(create.mock.calls).toEqual(Array(3).fill([request, { maxRetries: 0 }])) // the budget counts every attempt
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
@@ -100,10 +100,10 @@ describe('money', () => {
     // 529 without a repeat did not run; 1000 and 200 tokens of gpt-6-luna
     expect(settled()).toEqual([0, 0.0002])
   })
-  it('keeps the reservation of an attempt with an unclear outcome', async () => {
+  it('charges the whole reservation of an attempt with an unclear outcome', async () => {
     create.mockRejectedValue(new APIConnectionTimeoutError())
     await ask()
-    expect(settled()).toEqual([0.0002])
+    expect(settled()).toEqual([reserved()[0].p_max_cost, 0.0002])
   })
   it('asks nobody when the budget is used up', async () => {
     mockRpc.mockResolvedValue({ data: 'users/day', error: null })

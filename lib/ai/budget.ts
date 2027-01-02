@@ -1,4 +1,4 @@
-import type Anthropic from '@anthropic-ai/sdk'
+import Anthropic from '@anthropic-ai/sdk'
 import { randomUUID } from 'crypto'
 import { after } from 'next/server'
 import { CLAUDE_COSTS, CLAUDE_HAIKU, GEMINI_COSTS, OPENAI_COSTS } from '@/lib/ai/models'
@@ -192,19 +192,24 @@ async function inBackground(work: Promise<unknown>, mode: BudgetMode): Promise<v
   await work
 }
 
-/** Runs a paid call within the budget. `actual` reads the cost from the answer; null leaves the full reservation. */
+/**
+ * Runs a paid call within the budget. `actual` reads the cost from the answer, `failed` what an error may
+ * have cost; null leaves the full reservation.
+ */
 export async function withBudget<T>(
   payer: Payer,
-  request: { model: string; maxCostUsd: number; mayHaveRetried?: boolean },
+  request: { model: string; maxCostUsd: number },
   run: () => PromiseLike<T>,
-  actual: (answer: T) => number | null
+  actual: (answer: T) => number | null,
+  failed: (error: unknown) => number | null = (error) => (isUnbilled(error, { mayHaveRetried: true }) ? 0 : null)
 ): Promise<T> {
   const reserved = await reserveBudget(payer, request)
   let answer: T
   try {
     answer = await run()
   } catch (error) {
-    if (isUnbilled(error, { mayHaveRetried: request.mayHaveRetried ?? true })) await reserved.settle(0)
+    const cost = failed(error)
+    if (cost !== null) await reserved.settle(cost)
     throw error
   }
   const cost = actual(answer)
@@ -214,26 +219,74 @@ export async function withBudget<T>(
 
 const SDK_RETRIES = 2 // the default of the Anthropic SDK
 
+/** The errors that the SDK repeats by itself. */
+function isRepeatable(error: unknown): boolean {
+  if (error instanceof Anthropic.APIUserAbortError) return false
+  if (error instanceof Anthropic.APIConnectionError) return true
+  if (!(error instanceof Anthropic.APIError) || error.status === undefined) return false
+  const wish = error.headers?.get('x-should-retry')
+  if (wish === 'true' || wish === 'false') return wish === 'true'
+  return [408, 409, 429].includes(error.status) || error.status >= 500
+}
+
+/** The pause of the SDK: what the provider asks for, or 0.5 s, 1 s, 2 s … up to 8 s. */
+function pauseMs(error: unknown, repeat: number): number {
+  const headers = error instanceof Anthropic.APIError ? error.headers : undefined
+  const asked = parseFloat(headers?.get('retry-after-ms') ?? '')
+  const ms = Number.isNaN(asked) ? parseFloat(headers?.get('retry-after') ?? '') * 1000 : asked
+  return ms >= 0 && ms < 60_000 ? ms : Math.min(500 * 2 ** repeat, 8000) * (1 - Math.random() * 0.25)
+}
+
+/**
+ * Repeats like the SDK, but sees every attempt. The SDK reports only the last one, so an attempt whose
+ * answer was lost, and which may have been billed, would leave no trace in the budget.
+ */
+async function withRepeats<T>(attempts: number, signal: AbortSignal | null | undefined, call: () => PromiseLike<T>, onUnclear: () => void): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await call()
+    } catch (error) {
+      if (!isUnbilled(error)) onUnclear()
+      if (attempt >= attempts || signal?.aborted || !isRepeatable(error)) throw error
+      await new Promise((resolve) => setTimeout(resolve, pauseMs(error, attempt - 1)))
+      if (signal?.aborted) throw error
+    }
+  }
+}
+
 /** `client.messages.create` within the budget of the payer. With LLM_ROUTER_ENABLED another provider can step in for a user. */
 export function paidBy(payer: Payer, client: Pick<Anthropic, 'messages'> & { maxRetries?: number }) {
-  const run = (params: Anthropic.MessageCreateParamsNonStreaming, model: string, attempts: number, call: () => Promise<Anthropic.Message>) =>
-    withBudget(
+  /** `call` gets maxRetries: 0 while there is a budget, because then the attempts are counted here. */
+  const run = (
+    params: Anthropic.MessageCreateParamsNonStreaming,
+    model: string,
+    options: Anthropic.RequestOptions | undefined,
+    call: (options: Anthropic.RequestOptions | undefined) => Promise<Anthropic.Message>
+  ) => {
+    const attempts = (options?.maxRetries ?? client.maxRetries ?? SDK_RETRIES) + 1
+    const perAttempt = maxCostUsd(model, params, params.max_tokens)
+    let unclear = 0
+    return withBudget(
       payer,
-      { model, maxCostUsd: maxCostUsd(model, params, params.max_tokens, attempts), mayHaveRetried: attempts > 1 },
-      call,
-      ({ usage }) => costUsd(model, usage.input_tokens, usage.output_tokens)
+      { model, maxCostUsd: maxCostUsd(model, params, params.max_tokens, attempts) },
+      () =>
+        budgetMode() === 'off'
+          ? call(options)
+          : withRepeats(attempts, options?.signal, () => call({ ...options, maxRetries: 0 }), () => { unclear++ }),
+      ({ usage }) => costUsd(model, usage.input_tokens, usage.output_tokens) + unclear * perAttempt,
+      () => unclear * perAttempt
     )
+  }
   return {
     messages: {
       create: (params: Anthropic.MessageCreateParamsNonStreaming, options?: Anthropic.RequestOptions): Promise<Anthropic.Message> => {
         const claude = (options?: Anthropic.RequestOptions) =>
-          run(params, params.model, (options?.maxRetries ?? client.maxRetries ?? SDK_RETRIES) + 1, async () =>
-            options ? client.messages.create(params, options) : client.messages.create(params))
+          run(params, params.model, options, async (options) => (options ? client.messages.create(params, options) : client.messages.create(params)))
         // A job repeats by itself, and its decisions should not depend on who happens to answer.
         if (!isRouterOn() || !('userId' in payer)) return claude(options)
         return routeMessage(params, options, {
           claude,
-          paid: (model, call) => run(params, model, 1, call),
+          paid: (model, call) => run(params, model, { ...options, maxRetries: 0 }, call),
           isRefused: (error) => error instanceof AIQuotaExhaustedError || error instanceof AIQuotaUnavailableError,
         })
       },

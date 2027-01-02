@@ -17,7 +17,7 @@ Neznana vrednost pomeni `off`. Način ni odvisen od `AI_QUOTA_GUARD_ENABLED`.
 1. Pred klicem se rezervira najvišji možni strošek: vhod v bajtih, `max_tokens` in vsi samodejni ponovni poskusi knjižnice.
 2. `reserve_ai_budget` v eni transakciji zaklene vse vrstice klica (uporabnik in vsi uporabniki, dan in mesec; ali sistem in opravilo). Vzporedni klici zato limita ne morejo preseči.
 3. Po odgovoru `settle_ai_budget` rezervacijo zamenja z dejanskim stroškom. Ponovljena poravnava nima učinka.
-4. Če ponudnik klica zagotovo ni zaračunal, je strošek 0. Ob nejasnem izidu ostane rezervacija.
+4. Če ponudnik klica zagotovo ni zaračunal, je strošek 0. Ponovne poskuse zato vodi `paidBy`, ne knjižnica: vsak poskus z nejasnim izidom (prekinjena povezava, napaka 5xx) se šteje z najvišjim možnim stroškom, tudi če naslednji uspe.
 
 Paket prebere baza iz `profiles`, ne iz zahtevka. Dan in mesec sta po UTC. 
 
@@ -46,7 +46,7 @@ Rezervacija namenoma računa najslabši primer: vsak bajt je en žeton, odgovor 
 
 1. Po 14 dneh `measure` primerjajte `reserved_usd` in `cost_usd` po modelih (poizvedba spodaj) in preštejte klice z `over_limit`, pri katerih dejanska poraba limita ni presegla.
 2. Znižajte `max_tokens` tam, kjer je 99. percentil izhoda daleč pod njim. To zniža rezervacijo brez vpliva na varnost.
-3. Ponovne poskuse knjižnice izklopite (`maxRetries: 0`) in jih izvedite sami, vsakega s svojo rezervacijo. Rezervacija se zniža na tretjino. Usmerjevalnik (#875) tako že dela.
+3. Vsak ponovni poskus naj ima svojo rezervacijo (zdaj je ena za vse tri). Rezervacija se zniža na tretjino. Usmerjevalnik (#875) tako že dela.
 4. Bajte zamenjajte z oceno žetonov samo, če je ta v vseh meritvah nad dejanskim številom.
 
 Odprtih rezervacij ne sproščajte samodejno: ob nejasnem izidu je ponudnik klic morda zaračunal. Zapadejo s koncem dneva in meseca.
