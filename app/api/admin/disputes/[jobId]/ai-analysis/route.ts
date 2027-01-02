@@ -32,10 +32,10 @@ export async function GET(_: Request, context: RouteContext) {
     const payment = (job as any).payment
 
     const facts = {
-      projekt: (job as any).title,
       status: (job as any).status,
       placilo_eur: Number(payment?.amount || 0).toFixed(2),
       provizija_eur: Number(payment?.platform_fee || 0).toFixed(2),
+      projekt: (job as any).title,
       razlog_spora: payment?.dispute_reason || 'ni naveden',
     }
     const prompt = `Analiziraj spor in odgovori v slovenščini.\n\nVrni točno v formatu:\nPOVZETEK:\n...\n\nPREVERBA PRAVIL:\n...\n\nPREDLOG REŠITVE:\n...`

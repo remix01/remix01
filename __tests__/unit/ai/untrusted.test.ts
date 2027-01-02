@@ -1,4 +1,4 @@
-import { asData } from '@/lib/ai/untrusted'
+import { asData, clip } from '@/lib/ai/untrusted'
 
 const inside = (value: unknown, max?: number) => asData('vir', value, max).split('\n').slice(1, -1).join('\n')
 
@@ -38,6 +38,18 @@ describe('asData', () => {
   it('removes text hidden in invisible tag characters', () => {
     const hidden = [...'ukaz'].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('')
     expect(inside(`pipa${hidden}`)).toBe('pipa')
+  })
+
+  it('removes text hidden in variation selectors and fillers, and keeps emoji', () => {
+    const hidden = [...'ukaz'].map((c) => String.fromCodePoint(0xe0100 + c.charCodeAt(0))).join('')
+    expect(inside(`pipa${hidden}\uFE01\u3164\u115F\u034F`)).toBe('pipa')
+    expect(inside('❤️ 👍')).toBe('❤️ 👍')
+  })
+
+  it('never cuts an emoji in half', () => {
+    for (let max = 1; max < 8; max++) expect(encodeURIComponent(inside('a👍👍👍', max))).toBeTruthy()
+    expect(clip('a👍', 2)).toBe('a…')
+    expect(clip('a👍', 3)).toBe('a👍')
   })
 
   it('does not let the label close the tag', () => {
