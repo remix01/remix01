@@ -1,7 +1,7 @@
 import { CLAUDE_COSTS, claudeParams, GEMINI_MODEL, OPENAI_MODEL } from '@/lib/ai/models'
 import { isAIAvailable } from '@/lib/ai/ai-guard'
 import { costUsd } from '@/lib/ai/budget'
-import { calculateCost, chat, type ChatMessage } from '@/lib/ai/providers'
+import { calculateCost, chat, ModelRefusedError, type ChatMessage } from '@/lib/ai/providers'
 import { askOpenAI, fallbackModel, isAccountProblem, isProviderFault, isRouterOn, reportOutcome } from '@/lib/llm/router'
 import { isUnbilled } from '@/lib/rate-limit/ai-quota'
 import { hasAnthropicAI, hasGemini, hasOpenAI } from '@/lib/env'
@@ -94,30 +94,22 @@ function viaExistingClient(provider: 'anthropic' | 'openai' | 'gemini'): Pick<Pr
 
 /** With LLM_ROUTER_ENABLED the pool asks the same OpenAI model as the router. */
 const routedOpenAI: Pick<Provider, 'call' | 'maxCost'> = {
-  call: async (messages, { systemPrompt, maxTokens = DEFAULT_MAX_TOKENS, signal, validate }) => {
+  call: async (messages, { systemPrompt, maxTokens = DEFAULT_MAX_TOKENS, signal }) => {
     const model = fallbackModel()
     const answer = await askOpenAI({
       model,
       messages: systemPrompt ? [{ role: 'system', content: systemPrompt }, ...messages] : messages,
       max_completion_tokens: maxTokens,
       reasoning_effort: 'none',
-    }, signal).catch((error) => {
-      // A wrong request says nothing about OpenAI.
-      if (isProviderFault(error)) reportOutcome('openai', false, isAccountProblem(error))
-      throw error
-    })
-    const content = answer.content.map((block) => (block.type === 'text' ? block.text : '')).join('')
-    // The same checks as in callLLM. A refusal is an answer, one that the caller cannot use is a failure.
-    const refused = answer.stop_reason === 'refusal'
-    reportOutcome('openai', refused || Boolean(content.trim() && (validate?.(content) ?? true)))
+    }, signal)
     const { input_tokens: inputTokens, output_tokens: outputTokens } = answer.usage
     return {
-      content,
+      content: answer.content.map((block) => (block.type === 'text' ? block.text : '')).join(''),
       provider: 'openai',
       model,
       usage: { inputTokens, outputTokens },
       costUsd: costUsd(model, inputTokens, outputTokens),
-      refused,
+      refused: answer.stop_reason === 'refusal',
     }
   },
   maxCost: (messages, { systemPrompt, maxTokens = DEFAULT_MAX_TOKENS }) =>
@@ -210,6 +202,8 @@ export async function callLLM(
       failures.push({ provider: name, reason: 'over the cost limit' })
       continue
     }
+    // The router and the pool share what they know about a provider. Only a usable answer or a refusal is a success.
+    const routed = isRouterOn() && (name === 'anthropic' || name === 'openai') ? name : null
     let answered = false
     let refused = false
     try {
@@ -225,12 +219,16 @@ export async function callLLM(
       spent.costUsd += result.costUsd
       if (!result.content.trim()) throw new Error('empty response')
       if (options.validate && !options.validate(result.content)) throw new Error('invalid response')
+      if (routed) reportOutcome(routed, true)
       return result
     } catch (err) {
       // A call that was cut off may still be billed, so its full cost is counted.
       // One that the provider surely did not bill costs nothing.
       if (!answered && !isUnbilled(err)) spent.costUsd += maxCost
       options.signal?.throwIfAborted()
+      refused ||= isRouterOn() && err instanceof ModelRefusedError
+      // A wrong request says nothing about the provider.
+      if (routed && (refused || isProviderFault(err))) reportOutcome(routed, refused, isAccountProblem(err))
       const reason = err instanceof Error ? err.message : 'unknown'
       failures.push({ provider: name, reason })
       if (refused) break

@@ -229,9 +229,11 @@ function requestSignal(options: ChatOptions): AbortSignal {
   return options.signal ? AbortSignal.any([timeout, options.signal]) : timeout
 }
 
+export class ModelRefusedError extends Error {}
+
 /** A refusal is HTTP 200 without an answer; throwing lets the next provider try. */
 function assertAnswered(response: Anthropic.Message): void {
-  if (response.stop_reason === 'refusal') throw new Error('Anthropic declined the request')
+  if (response.stop_reason === 'refusal') throw new ModelRefusedError('Anthropic declined the request')
 }
 
 async function chatWithAnthropic(

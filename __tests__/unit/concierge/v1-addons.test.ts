@@ -236,6 +236,7 @@ describe('LLM pool', () => {
       request.mockRejectedValue(new Error('down'))
       expect((await ask()).data.reply).toContain('Zaprite ventil.') // from Claude, through the pool
       expect(chat).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ provider: 'anthropic', maxRetries: 0 }))
+      expect(isPaused('anthropic')).toBe(false) // it has just answered
     } finally {
       reportOutcome('anthropic', true)
       reportOutcome('openai', true)
