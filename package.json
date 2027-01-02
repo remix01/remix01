@@ -20,6 +20,8 @@
     "test:curl": "bash run-tests.sh",
     "test": "pnpm run test:jest",
     "test:jest": "jest",
+    "test:baseline": "node scripts/test-baseline.mjs",
+    "test:guard": "node scripts/check-network-guard.mjs",
     "openapi:generate": "tsx scripts/generate-openapi.ts",
     "openapi:check": "pnpm openapi:generate && git diff --exit-code -- docs/openapi.json",
     "deploy:resend-email": "pnpm exec supabase functions deploy resend-email --project-ref whabaeatixtymbccwigu --no-verify-jwt",
