@@ -7,7 +7,7 @@ podatek ni bil dosegljiv, ne da je v redu.
 
 - **Google Cloud: NOT VERIFIED.** Seja nima prijave (`CREDENTIALS_MISSING`). Ukazi za pregled so v razdelku 7.
 - LiftGO od Googla uporablja Geocoding, Gemini samo kot rezervo in prijavo Google. Modele rezerve je
-  zamenjal #876. Geocoding ne deluje: Google zavrne ključ, ker mu manjka dovoljenje za Geocoding API.
+  zamenjal #876. Geocoding z novim ključem na stagingu deluje (2. 1. 2027); v produkciji NOT VERIFIED.
 - V geokodiranju je bilo več napak. Popravljene so v tej veji (PR A).
 - **Cloud Run zdaj ni potreben.** Največje opravilo (AJPES) se izteče v omejitvi Vercela.
 - Najkrajša pot do boljšega ujemanja ni Google, ampak podatki: od 10 preverjenih mojstrov jih ima kraj,
@@ -31,7 +31,7 @@ VERIFIED = potrjeno na pravih podatkih.
 | Funkcija | Stanje | Opomba |
 |---|---|---|
 | Lokalna geografija (`lib/geo/slovenia.ts`) | IMPLEMENTED, CONNECTED, TESTED, VERIFIED | 124 krajev s pošto; vsi kraji v produkciji so v njej |
-| Google Geocoding | IMPLEMENTED, TESTED (ta veja) | ključ v produkciji NOT VERIFIED |
+| Google Geocoding | IMPLEMENTED, TESTED, na stagingu VERIFIED (ta veja) | ključ v produkciji NOT VERIFIED |
 | Ujemanje mojstrov | IMPLEMENTED, CONNECTED, TESTED, VERIFIED | 2 zapisa v `matching_logs`, povprečno 224 ms |
 | Zunanji izvajalci iz AJPES | IMPLEMENTED, TESTED, **NOT CONNECTED** | v produkciji ni tabel in ne zastavic; ključ `AJPES_HVD_API_KEY` je nastavljen |
 | AI Concierge (`/api/v1/concierge`) | IMPLEMENTED, CONNECTED, TESTED | Claude |
@@ -81,9 +81,9 @@ Seznam z Vercela je bil odrezan: vidnih je bilo 100 od 157 zapisov.
 | 9 | Vektorji različnih ponudnikov (OpenAI, Voyage, Gemini) gredo v isti indeks, krajši dopolnjeni z ničlami; niso primerljivi | odprto, PR D |
 | 10 | Seznam 124 krajev ne pokrije vseh pošt; podjetja AJPES iz neznanih krajev se izpustijo | odprto, PR A2 |
 | 11 | Tuji kraj s štirimestno pošto brez navedene države (»8000 Zürich«) se še prepozna kot naš | odprto, redko |
-| 13 | **Ključ Maps nima dovoljenega Geocoding API: Google vsak klic zavrne (`REQUEST_DENIED`).** Ista spremenljivka velja za produkcijo, zato tam velja enako | odprto, nastavitev ključa v Google Cloud |
+| 13 | Prejšnji ključ Maps ni imel dovoljenega Geocoding API (`REQUEST_DENIED`) | odpravljeno z novim ključem 2. 1. 2027, na stagingu preverjeno; produkcija nov ključ dobi šele z novo objavo |
 | 14 | Staging, Preview in produkcija si delijo en ključ Maps | odprto, staging naj dobi svojega |
-| 15 | `/api/registracija-mojster` specialnosti in območja dela ne zapiše v profil, le v metapodatke prijave; mojster zato ostane brez kategorije in kraja | odprto, ločen PR |
+| 15 | `/api/registracija-mojster` specialnosti in območja dela ne zapiše v profil, le v metapodatke prijave; mojster zato ostane brez kategorije in kraja | popravljeno v #878 |
 | 12 | Tabele `locations` v produkciji ni; poenotenje imen krajev prek nje ne deluje | odprto |
 
 ### Pravila ujemanja, kot so
@@ -189,9 +189,10 @@ Aktivacija česar koli novega v produkciji: **NO-GO**.
 | Zavrnjen ključ, presežena kvota, HTTP 503, iztek časa: iskanje teče naprej | PASS (nadomestni odgovori) |
 | Registrirani proti zunanjim izvajalcem (obstoječi testi) | PASS |
 | TypeScript, ESLint spremenjenih datotek, produkcijski build | PASS |
-| Vsi testi Jest | FAIL: 63 padcev, istih kot na `main` (1500 uspešnih) |
+| Vsi testi Jest | FAIL: 63 padcev, istih kot na `main` (1614 uspešnih) |
 | ESLint `lib`, `app/api`, `__tests__/unit` na `main` | FAIL: 5 napak v datotekah, ki jih PR ne spreminja |
-| Staging, pravi klic Googla: neznan kraj (Voklo, Gradišče) | **FAIL**: Google zavrne ključ, ker Geocoding API ni med dovoljenimi |
+| Staging, pravi klic Googla z novim ključem: Voklo dobi mojstre iz Ljubljane, 18,9 km | PASS (2. 1. 2027; s prejšnjim ključem `REQUEST_DENIED`) |
+| Staging, pravi klic: dvoumen kraj (Gradišče) in izmišljen kraj ostaneta brez mojstrov in z vpisanim besedilom | PASS |
 | Staging, izpad: ob zavrnjenem ključu se povpraševanje shrani z vpisanim krajem (0,7–1,3 s) | PASS |
 | Pravi Google z napačnim ključem; strežnik ne odgovori (3,0 s); ni omrežja | PASS, lokalno |
 | Staging, javni API in obrazec s prijavo v brskalniku; četrta oddaja v 10 minutah zavrnjena | PASS |
