@@ -308,8 +308,8 @@ export async function POST(req: NextRequest) {
         unclearUsd = result.unclearUsd
         answer = result.data
         refused = isRouterOn() && result.refused
-        // A wrong request says nothing about Claude.
-        if (isRouterOn() && (result.tokensIn > 0 || !refused)) reportOutcome('anthropic', result.tokensIn > 0)
+        // A refused question is an answer, one without a usable answer is a failure. A wrong request says nothing about Claude.
+        if (isRouterOn() && (result.tokensIn > 0 || !refused)) reportOutcome('anthropic', Boolean(answer) || refused)
         Object.assign(usage, { tokens_in: result.tokensIn, tokens_out: result.tokensOut, cost_usd: costUsd })
       } finally {
         if (!user) await settleGuestBudget(requestId, costUsd)
@@ -323,7 +323,8 @@ export async function POST(req: NextRequest) {
         budgetMs: POOL_DEADLINE_MS - (poolStartedAt - startedAt),
         // Measuring must not change who answers, so only 'enforce' leaves less for the pool.
         maxCostUsd: maxCostUsd - (claudeReady ? costUsd : 0) - (budgetMode() === 'enforce' ? unclearUsd : 0),
-        exclude: claudeReady || claudePaused ? ['anthropic'] : [],
+        exclude: claudeReady ? ['anthropic'] : [],
+        last: claudePaused ? 'anthropic' : undefined,
       })
       answer = data
       servedBy = pooledModel ?? (claudeReady ? servedBy : 'pool')

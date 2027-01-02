@@ -23,6 +23,8 @@ export interface PoolOptions {
   spent?: PoolSpending
   /** Providers that were already asked. */
   exclude?: PoolProvider[]
+  /** Asked only after all others, wherever it stands in LLM_PROVIDER_ORDER. */
+  last?: PoolProvider
 }
 
 export interface PoolSpending {
@@ -184,6 +186,7 @@ export async function callLLM(
   providers: ProviderMap = PROVIDERS
 ): Promise<PoolResult> {
   const order = (process.env.LLM_PROVIDER_ORDER || DEFAULT_ORDER).split(',').map((p) => p.trim().toLowerCase())
+  if (options.last && order.includes(options.last)) order.push(...order.splice(0).filter((name) => name !== options.last), options.last)
   const failures: Array<{ provider: string; reason: string }> = []
   const spent: PoolSpending = options.spent ?? { inputTokens: 0, outputTokens: 0, costUsd: 0 }
 

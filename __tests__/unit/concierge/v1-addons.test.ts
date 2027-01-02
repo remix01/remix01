@@ -221,6 +221,26 @@ describe('LLM pool', () => {
     }
   })
 
+  it('pauses Claude after three unusable answers, and asks it last when OpenAI fails', async () => {
+    process.env.LLM_ROUTER_ENABLED = 'true'
+    signIn('u1')
+    create.mockResolvedValue({ content: [{ type: 'text', text: 'Živjo' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 } })
+    const request = jest.spyOn(global, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+      id: 'x', choices: [{ message: { content: JSON.stringify(output) }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 },
+    })))
+    try {
+      for (let i = 0; i < 3; i++) await ask()
+      expect(isPaused('anthropic')).toBe(true)
+      expect(chat).not.toHaveBeenCalled()
+      request.mockRejectedValue(new Error('down'))
+      expect((await ask()).data.reply).toContain('Zaprite ventil.') // from Claude, through the pool
+      expect(chat).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ provider: 'anthropic', maxRetries: 0 }))
+    } finally {
+      reportOutcome('anthropic', true)
+      reportOutcome('openai', true)
+    }
+  })
+
   it.each([
     ['a refusal', () => create.mockResolvedValue({ content: [], stop_reason: 'refusal', usage: { input_tokens: 10, output_tokens: 1 } })],
     ...[400, 413, 422].map((status) => [`${status}`, () => create.mockRejectedValue(Anthropic.APIError.generate(status, {}, 'no', new Headers()))] as const),
