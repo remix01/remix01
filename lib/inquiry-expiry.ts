@@ -51,10 +51,11 @@ export async function sendExpiryNotices() {
         { idempotencyKey: `${TYPE}/${inquiry.inquiry_id}/${inquiry.counted_from}` },
       )
       if (sendError) throw new Error(sendError.message)
-      // Only a sent notice lets the database cancel the inquiry
-      const { error: recordError } = await supabaseAdmin.rpc('record_expiry_notice', { p_inquiry_id: inquiry.inquiry_id })
+      // The database cancels the inquiry 7 days after the webhook confirms the delivery of this e-mail
+      if (!mail?.id) throw new Error('Resend sent no id')
+      const { error: recordError } = await supabaseAdmin.rpc('record_expiry_notice', { p_inquiry_id: inquiry.inquiry_id, p_email_id: mail.id })
       if (recordError) throw new Error(`Notice not recorded: ${recordError.message}`)
-      await writeEmailLog({ ...log, status: 'sent', resendEmailId: mail?.id })
+      await writeEmailLog({ ...log, status: 'sent', resendEmailId: mail.id })
       sent++
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown error'

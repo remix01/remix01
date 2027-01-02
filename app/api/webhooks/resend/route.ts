@@ -158,6 +158,9 @@ export async function POST(request: NextRequest) {
             resend_email_id: resendEmailId,
             metadata: event as unknown as import('@/types/supabase').Json,
             updated_at: now,
+            // Kept when a later event changes the status. A cancellation depends on them (inquiry_expired).
+            ...(eventType === 'email.delivered' && { delivered_at: now }),
+            ...(eventType === 'email.bounced' && { bounced_at: now }),
             // Left out when unknown, so that an earlier link stays
             ...(inquiryId && { inquiry_id: inquiryId }),
           },

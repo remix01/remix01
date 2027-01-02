@@ -57,6 +57,8 @@ describe('notice', () => {
     const token = /inquiry-extension\?t=([^"]+)"/.exec(html)![1]
     expect(await getInquiryToExtend(token)).toEqual({ id: ID, title: 'Pipa', open: true })
     expect(names()).toEqual(['inquiries_to_notify', 'record_expiry_notice'])
+    // The database looks up the delivery of this e-mail
+    expect(mockRpc).toHaveBeenCalledWith('record_expiry_notice', { p_inquiry_id: ID, p_email_id: 'm1' })
   })
 
   it('that failed is not recorded, so the inquiry is not cancelled', async () => {

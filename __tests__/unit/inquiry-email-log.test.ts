@@ -13,10 +13,10 @@ import { inquiryTag } from '@/lib/email/inquiry-tag'
 
 const INQUIRY = '11111111-2222-4333-8444-555555555555'
 const EMAIL = '99999999-2222-4333-8444-555555555555'
-const event = (tags?: unknown) =>
+const event = (tags?: unknown, type = 'email.delivered') =>
   POST(new NextRequest('http://localhost/api/webhooks/resend', {
     method: 'POST',
-    body: JSON.stringify({ type: 'email.delivered', data: { email_id: EMAIL, to: ['gost@example.com'], tags } }),
+    body: JSON.stringify({ type, data: { email_id: EMAIL, to: ['gost@example.com'], tags } }),
   }))
 
 beforeEach(() => {
@@ -53,4 +53,10 @@ it('ignores events about a deleted inquiry, so that they are not sent again', as
   mockUpsert.mockResolvedValue({ error: { code: '23503', message: 'fk' } })
   expect((await event({ inquiry_id: INQUIRY })).status).toBe(200)
   expect((await event()).status).toBe(503)
+})
+
+it('keeps the delivery and the bounce for the cancellation of an inquiry', async () => {
+  for (const type of ['email.sent', 'email.delivered', 'email.opened', 'email.bounced']) await event(undefined, type)
+  const kept = mockUpsert.mock.calls.map(([row]) => ['delivered_at', 'bounced_at'].filter((field) => field in row))
+  expect(kept).toEqual([[], ['delivered_at'], [], ['bounced_at']])
 })
