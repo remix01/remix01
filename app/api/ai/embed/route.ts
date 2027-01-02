@@ -10,6 +10,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { env, hasEmbeddings } from '@/lib/env'
+import { isAdvancedAIOn } from '@/lib/ai/advanced-flags'
 import { backfillEmbeddings, type EmbeddingTarget } from '@/lib/ai/rag'
 
 function verifyCronSecret(request: NextRequest): boolean {
@@ -31,6 +32,10 @@ export async function GET(request: NextRequest) {
   // Verify authorization
   if (!verifyCronSecret(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
+  if (!isAdvancedAIOn('AI_RAG_ENABLED')) {
+    return NextResponse.json({ success: true, skipped: true, reason: 'AI_RAG_ENABLED is not true', timestamp: new Date().toISOString() })
   }
 
   const startTime = Date.now()

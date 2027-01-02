@@ -3,6 +3,7 @@ import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { checkAIRateLimit, claimEndpointCall } from '@/lib/rate-limit/limiters'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 import { buildRAGContext, formatRAGContextForPrompt } from '@/lib/ai/rag'
 import { validateAgentOutput, OfferComparisonSchema, buildStructuredOutputInstruction } from '@/lib/ai/structured-output'
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
@@ -101,6 +102,7 @@ export async function POST(req: NextRequest) {
     let embeddingPaid = false
     try {
       const ragContext = await buildRAGContext(povprasevanje.title || '', {
+        userId: user.id,
         includeTasks: true,
         includeObrtniki: true,
         includeOffers: true,
@@ -117,11 +119,10 @@ export async function POST(req: NextRequest) {
     const systemPrompt = `Si LiftGO asistent za primerjavo ponudb v Sloveniji.
 Analiziraš ponudbe mojstrov in pomagaš stranki izbrati najboljšo.
 Vedno odgovarjaš v slovenščini.
-${ragSection}${structuredInstruction}`
+${DATA_NOTICE}${structuredInstruction}`
 
-    const userPrompt = `Analiziraj naslednje ponudbe za povpraševanje "${povprasevanje.title}":
-
-${ponudbeText}
+    // The craftsmen wrote the messages in the offers, so they are data too
+    const userPrompt = `${withData('Analiziraj zgornje ponudbe za to povpraševanje.', ragSection, asData('povpraševanje', povprasevanje.title, 500), asData('ponudbe', ponudbeText, 20000))}
 
 Pripravi JSON z naslednjo strukturo:
 {

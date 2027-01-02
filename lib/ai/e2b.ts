@@ -1,3 +1,4 @@
+import { isAdvancedAIOn } from '@/lib/ai/advanced-flags'
 import { env } from '@/lib/env'
 
 export interface E2BExecutionResult {
@@ -13,6 +14,9 @@ interface E2BExecution {
 }
 
 export async function runInE2B(code: string, _language: 'python' | 'javascript' = 'python'): Promise<E2BExecutionResult> {
+  if (!isAdvancedAIOn('AI_SANDBOX_ENABLED')) {
+    return { stdout: '', stderr: 'E2B disabled: AI_SANDBOX_ENABLED is not true', exitCode: 1 }
+  }
   if (!env.E2B_API_KEY) {
     return {
       stdout: '',

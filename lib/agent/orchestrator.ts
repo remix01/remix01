@@ -35,8 +35,6 @@ export async function orchestrate(
       conversationId: context.sessionId,
       useRAG: true,
       useTools: false,
-      additionalContext:
-        'Legacy adapter mode: advisory response only. No business-critical decisions. No activation logic.',
     })
 
     return {

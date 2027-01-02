@@ -7,6 +7,7 @@ This project includes an E2B sandbox execution tool for AI agents: `execute_code
 In **Vercel Dashboard → Project → Settings → Environment Variables**, add:
 
 - `E2B_API_KEY` (Secret)
+- `AI_SANDBOX_ENABLED=true` (off by default, see `ENV_FLAGS.md`)
 
 ## Required dependency
 

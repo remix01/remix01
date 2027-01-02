@@ -6,7 +6,10 @@ const mockRag = jest.fn()
 const mockRpc = jest.fn()
 let mockDb: ReturnType<typeof fakeSupabase>
 jest.mock('@anthropic-ai/sdk', () => ({ __esModule: true, default: class { messages = { create: mockCreate } } }))
-jest.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: 'craft' } } }) } }) }))
+jest.mock('@/lib/supabase/server', () => ({ createClient: async () => ({
+  auth: { getUser: async () => ({ data: { user: { id: 'craft' } } }) },
+  from: (t: string) => mockDb.client.from(t),
+}) }))
 jest.mock('@/lib/supabase-admin', () => ({
   supabaseAdmin: { from: (t: string) => mockDb.client.from(t), rpc: (...a: unknown[]) => mockRpc(...a) },
 }))

@@ -1,4 +1,5 @@
 import { Sandbox } from "@e2b/code-interpreter";
+import { isAdvancedAIOn } from "@/lib/ai/advanced-flags";
 
 const SANDBOX_TIMEOUT_MS = 60_000;
 const COMMAND_TIMEOUT_MS = 45_000;
@@ -22,6 +23,13 @@ export async function testInE2B(
   fileContent: string,
   testCommand: string
 ): Promise<E2BTestResult> {
+  if (!isAdvancedAIOn("AI_SANDBOX_ENABLED")) {
+    return {
+      stdout: "",
+      stderr: "AI_SANDBOX_ENABLED is not true — test skipped",
+      exitCode: -1,
+    };
+  }
   const apiKey = process.env.E2B_API_KEY;
   if (!apiKey) {
     return {

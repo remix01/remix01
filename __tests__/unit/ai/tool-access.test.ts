@@ -2,19 +2,28 @@ import { fakeSupabase } from '../../helpers/fakeSupabase'
 
 const REQ = '11111111-1111-4111-8111-111111111111'
 const db = fakeSupabase({
+  tasks: [{ id: 'x', customer_id: 'stranka' }, { id: 'y', customer_id: 'druga-stranka' }],
   povprasevanja: [{ id: REQ, title: 'Pipa', narocnik_id: 'stranka', obrtnik_id: null }],
   ponudbe: [{ id: 'p1', povprasevanje_id: REQ, obrtnik_id: 'mojster', status: 'sprejeta', price_estimate: 100 }],
 })
 jest.mock('@/lib/supabase-admin', () => ({ supabaseAdmin: { from: (t: string) => db.client.from(t) } }))
 jest.mock('@/lib/ai/rag', () => ({
-  searchTasks: async () => [{ id: 'x', title: 'Podobno', description: 'Pokličite 041 111 222', similarity: 0.9 }],
+  ...jest.requireActual('@/lib/ai/rag'),
+  searchTasks: async () => [
+    { id: 'x', title: 'Podobno', description: 'Pokličite 041 111 222', similarity: 0.9 },
+    { id: 'y', title: 'Janez Novak, Celovška 1', description: 'd', similarity: 0.8 },
+  ],
 }))
+jest.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: (t: string) => db.client.from(t) }) }))
 
 import { executeTool, getToolsForAgent, AI_TOOLS, TOOL_HANDLERS } from '@/lib/ai/tools'
 import { getRequestAccess } from '@/lib/ai/request-access'
 
 const as = (userId: string, agentType = 'support_agent') => ({ userId, agentType })
 const body = (r: any) => JSON.parse(r.content)
+
+beforeEach(() => { process.env.AI_RAG_ENABLED = 'true' })
+afterAll(() => { delete process.env.AI_RAG_ENABLED })
 
 describe('AI tool access', () => {
   it('offers no tool that runs code or edits files', () => {
@@ -40,8 +49,16 @@ describe('AI tool access', () => {
     expect(denied.content).toEqual(missing.content)
   })
 
-  it('does not pass on other customers\' ids or descriptions', async () => {
-    expect(body(await executeTool('search_similar_tasks', { query: 'pipa' }, as('tujec')))).toEqual([{ title: 'Podobno', similarity: 0.9 }])
+  it('finds only the requests of the same customer', async () => {
+    const search = async (user: string) => body(await executeTool('search_similar_tasks', { query: 'pipa' }, as(user)))
+    expect(await search('stranka')).toEqual([{ title: 'Podobno', similarity: 0.9 }])
+    expect(await search('tujec')).toEqual([])
+  })
+
+  it('has no search over requests while RAG is off', async () => {
+    delete process.env.AI_RAG_ENABLED
+    expect(getToolsForAgent('support_agent').map((t) => t.name)).toEqual(['get_task_details'])
+    expect((await executeTool('search_similar_tasks', { query: 'pipa' }, as('stranka'))).is_error).toBe(true)
   })
 
   it('hides the price range when it would reveal single offers', async () => {
