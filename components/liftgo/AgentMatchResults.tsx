@@ -197,8 +197,7 @@ export function AgentMatchResults({ povprasevanjeId, onSelectObrtnik, afterResul
       {results && results.length === 0 && !loading && !error && (
         <div className="rounded-lg bg-orange-50 p-4 text-center">
           <p className="text-orange-800">
-            Agent trenutno ne more priporočiti nobenega obrtnika. Poskusite pozneje ali spremenite
-            povpraševanje.
+            {reasoning || 'Trenutno ne moremo priporočiti nobenega mojstra. Poskusite pozneje ali spremenite povpraševanje.'}
           </p>
         </div>
       )}
