@@ -117,7 +117,7 @@ Vrstni red je namenski: najprej napake in denar, nato sled, šele potem orodja, 
 | PR | Commiti | Odvisen od |
 |---|---|---|
 | A (ta veja) | `docs(ai): načrt dokončanja, analiza vrzeli in poročilo` | – |
-| P0 = **#886** (osnutek) | dostop mojstra do povpraševanj in lastništvo ponudb | – |
+| P0 = **#886** | dostop mojstra do povpraševanj in lastništvo ponudb | – |
 | B = **#884** | priporočila mojstrov za lastnika, samo branje | – |
 | C = **#885** | napredne funkcije privzeto izklopljene, podatki ločeni od navodil, varnostni testi | – |
 | #874, nato #875 (osnutka) | usklajena z `main` 2. 1. 2027; #875 temelji na #874 | – |
@@ -141,7 +141,9 @@ Za vsak PR: tipi, testi (ne več kot 63 znanih padcev), objava na `staging`, izm
 
 ## Odločitve lastnika
 
-1. Združitev #884 in #885. Z #885 se RAG, `langchain` in peskovnik na produkciji izklopijo.
-2. Merge #874 in #875, oba izklopljena. #874 ima dve migraciji v `migrations_after_release/`; izvedeta se ločeno.
+Ločene odobritve in postopek: [`docs/AI_RELEASE_APPROVAL.md`](docs/AI_RELEASE_APPROVAL.md).
+
+1. Združitev #886, #885 in #884, ena naenkrat. Z #885 se RAG, `langchain` in peskovnik na produkciji izklopijo.
+2. Združitev #874 in #875, oba izklopljena. Migraciji #874 v `migrations_after_release/` se ne izvedeta sami.
 3. `AI_BUDGET_MODE=measure` na produkciji, ločeno od združitve. `enforce` šele po meritvi.
 4. Začetek faze 3 (PR D).

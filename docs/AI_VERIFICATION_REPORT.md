@@ -1,5 +1,7 @@
 # Poročilo o preverjanju AI arhitekture
 
+> Zadnji commiti, GO/NO-GO, postopek združevanja, pregled produkcijskih dnevnikov in ločene odobritve: [`AI_RELEASE_APPROVAL.md`](AI_RELEASE_APPROVAL.md). Spodnje številke testov veljajo za takrat navedene commite.
+
 ## Staging in P0 (2. 1. 2027)
 
 Staging je ločen: meritev izhodnih klicev kaže bazo `pvjzrfvwaoajcycdcgtq.supabase.co` in testni Redis, produkcija uporablja druga naslova. AI je nadomestna funkcija na testni bazi. **Izjema:** #886 temelji na `main`, kjer je RAG še privzeto vklopljen, zato je preizkus sprožil 6 pravih klicev OpenAI za vektorje (`text-embedding-3-small`) za tri izmišljene naslove povpraševanj. Strošek je zanemarljiv, a klici niso bili odobreni. Objava #885 pri isti poti ni poklicala OpenAI. Uporabljeni so bili štirje izmišljeni uporabniki; po preizkusu so izbrisani, število vrstic v vseh tabelah je enako kot prej, alias `staging` je vrnjen na prejšnjo objavo. Produkcijska baza ni bila brana.

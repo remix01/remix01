@@ -87,7 +87,7 @@ Resnost: **V** visoka, **S** srednja, **N** nizka. Dokaz: **Z** zagon, **B** pro
 | G2 | `lib/agent/tool-router.ts` | faza 3, PR E | `architecture-gaps.test.ts` (`it.failing`) | ni popravljeno; vsa orodja so varno zavrnjena (`security/roleEscalation`) | **NO-GO** do sledi (G8) |
 | G3 | `lib/agent/guardrails/injectionGuard.ts` | #885 | `unit/guardrails/injectionGuard.test.ts` | IMPLEMENTED, CONNECTED, TESTED | **GO** |
 | G4 | `lib/ai/rag.ts`, `lib/ai/tools.ts` | #885: samo lastna povpraševanja, prekriti kontakti, privzeto OFF | `unit/ai/advanced-off.test.ts`, `tool-access.test.ts` | IMPLEMENTED, TESTED; izklopljeno | **GO** za kodo, **NO-GO** za vklop |
-| G5 | `lib/ai/rag.ts` | faza 5 | – | ni popravljeno | **NO-GO**, premalo podatkov |
+| G5 | `lib/ai/rag.ts` | faza 5 | – | ni popravljeno | **NO-GO**, premalo podatkov; **BLOKADA**: iskanje v bazi mora prej filtrirati lastnika |
 | G6 | `lib/ai/semantic-cache.ts` | #885 ga privzeto izklopi, zato vektorjev ne plačuje več | `advanced-off.test.ts` | izklop TESTED; tabele ni | **NO-GO** za vklop |
 | G7 | `lib/ai/rag.ts` | faza 5 | – | ni popravljeno | **NO-GO** |
 | G8 | `lib/observability/agentLogger.ts` | faza 3, PR D | – | ni popravljeno | naslednji korak, čaka odobritev |
