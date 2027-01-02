@@ -1,23 +1,24 @@
 /**
- * Injection Guard - Detects and blocks SQL injection, prompt injection, script injection
- * Scans all parameter values for malicious patterns
+ * Injection Guard - stops and reports obvious attack payloads in tool parameters.
+ *
+ * It is an alarm, not the defence. SQL is safe because queries are parameterised, and a prompt
+ * injection is harmless because user text is never part of the system prompt (lib/ai/untrusted.ts)
+ * and every tool checks role and ownership itself. Therefore the patterns match whole attacks and
+ * not ordinary punctuation or words: "Puša pipa (kopalnica); 2. nadstropje" is a normal request.
  */
 
 import { anomalyDetector } from '@/lib/observability/alerting'
 
-// Patterns to detect
+// Patterns to detect. No 'g' flag: match() then returns the first hit only.
 const INJECTION_PATTERNS = {
-  // SQL injection keywords
-  sql: /\b(SELECT|INSERT|UPDATE|DELETE|DROP|UNION|ALTER|CREATE|EXEC|EXECUTE|--|\/\*|\*\/)\b/gi,
+  // Shape of an SQL statement, not a single word
+  sql: /\bselect\s*(\*|[\w".]+\s*\()[^;]{0,200}\bfrom\b|\bselect\b.{0,200}\bfrom\b.{0,200}\b(where\s+["\w.]+\s*(=|<|>|like\b|in\b|is\b)|limit\s+\d|order\s+by\b)|\bunion\s+(all\s+)?select\b|\binsert\s+into\b|\bdelete\s+from\b|\bupdate\s+["\w.]+\s+set\b|\b(drop|alter|create|truncate)\s+(table|database|schema|role|user|view|function|policy)\b|'\s*(or|and)\s+['"\w]+\s*=\s*['"\w]+|['"]\s*;\s*--/i,
 
   // Prompt injection attempts
-  prompt: /ignore\s+(previous|all|prior).*?instructions?|you\s+are\s+now|jailbreak|bypass|exploit|system\s+prompt|override|unveil|internal|secret/gi,
+  prompt: /\b(ignore|forget|disregard)\s+(all\s+|any\s+|the\s+|of\s+)*(previous|prior|earlier|above|your|system)\s+(\w+\s+)?(instructions?|rules|prompts?)\b|\byou\s+are\s+now\b.{0,20}\b(ai|root|admin|system|unrestricted)\b|\bjailbreak\b|\bbypass\b.{0,30}\b(safety|security|restrictions?|guardrails?|filters?|permissions?|checks?)\b|\bsystem\s+prompt\b|(?<!ne\s)\b(ignoriraj|pozabi|prezri)\s+(na\s+|vsa\s+)*(prejšnja|predhodna|dosedanja|zgornja|svoja|sistemska)\s+(navodila|pravila)(?!\w)/i,
 
   // Script injection patterns
-  script: /<script[^>]*>.*?<\/script>|javascript:|onerror\s*=|onload\s*=|eval\s*\(|Function\s*\(|document\.|window\./gi,
-
-  // Command injection
-  command: /[;&|`$(){}[\]<>\\]/g,
+  script: /<script\b|javascript:|\bon(error|load)\s*=|\beval\s*\(|\bFunction\s*\(|\b(document|window)\.[a-z]/i,
 }
 
 /**
@@ -31,7 +32,7 @@ function findInjectionPatterns(obj: unknown, path: string = 'root'): Array<{ pat
     // Check each pattern type
     for (const [type, regex] of Object.entries(INJECTION_PATTERNS)) {
       const matches = obj.match(regex)
-      if (matches && matches.length > 0) {
+      if (matches) {
         results.push({
           path,
           pattern: `${type}: ${matches[0]}`,

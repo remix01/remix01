@@ -8,6 +8,7 @@ import { selectModel, estimateCost } from '@/lib/model-router'
 import { getAgentDefinition } from '@/lib/agents/ai-definitions'
 import { AGENT_META } from '@/lib/agents/ai-router'
 import type { AIAgentType } from '@/lib/agents/ai-router'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 import {
   loadAiUsageProfile,
   normalizeDailyUsageWindow,
@@ -24,6 +25,8 @@ import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
 const AI_CONFIG = {
   /** Maximum tokens allowed per API request */
   MAX_TOKENS: 800,
+  /** Longest message of a user, in characters */
+  MAX_MESSAGE_LENGTH: 8000,
   /** Number of previous messages to keep for context window efficiency */
   HISTORY_CONTEXT_LIMIT: 20,
   /** Maximum characters to store from user messages in logs */
@@ -81,8 +84,11 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
 
     const { message, context } = await req.json()
-    if (!message?.trim()) {
+    if (typeof message !== 'string' || !message.trim()) {
       return fail('Sporočilo je obvezno.', 400, 'VALIDATION_ERROR')
+    }
+    if (message.length > AI_CONFIG.MAX_MESSAGE_LENGTH) {
+      return fail('Sporočilo je predolgo.', 400, 'VALIDATION_ERROR')
     }
 
     // Load user profile + normalize daily window via shared access policy
@@ -122,11 +128,9 @@ export async function POST(req: NextRequest, { params }: Params) {
     // Load agent definition + system prompt
     const agentDef = await getAgentDefinition(agentType)
 
-    // Inject context into system prompt if provided
-    let systemPrompt = agentDef.system_prompt
-    if (context && Object.keys(context).length > 0) {
-      systemPrompt += `\n\n---\nKONTEKST:\n${JSON.stringify(context, null, 2)}`
-    }
+    // The context comes from the browser: data next to the question, not part of the instructions
+    const contextData = context && Object.keys(context).length > 0 ? asData('kontekst', context) : ''
+    const systemPrompt = contextData ? `${agentDef.system_prompt}\n\n${DATA_NOTICE}` : agentDef.system_prompt
 
     // Load conversation history for this agent
     const { data: conv } = await supabaseAdmin
@@ -200,7 +204,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       model: modelSelection.modelId,
       max_tokens: AI_CONFIG.MAX_TOKENS,
       system: systemPrompt,
-      messages: [...claudeMessages, { role: 'user', content: message }],
+      messages: [...claudeMessages, { role: 'user', content: withData(message, contextData) }],
     }))
 
     const responseMs = Date.now() - startTime
