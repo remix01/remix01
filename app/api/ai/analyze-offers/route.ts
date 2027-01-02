@@ -7,7 +7,11 @@ import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
 import { offersAnalysisSchema, parseAnalysis } from '@/lib/ai/analysis-output'
 import { getRequestAccess } from '@/lib/ai/request-access'
 import { supabaseAdmin } from '@/lib/supabase-admin'
-import { asData, clip, withData } from '@/lib/ai/untrusted'
+import { asData, withData } from '@/lib/ai/untrusted'
+import { OFFERS_MAX, comparisonWarnings, fitOffers } from '@/lib/ai/offers-prompt'
+
+/** More rows do not fit in the answer, which would then be cut and refused. */
+const TABLE_MAX = 20
 
 export async function POST(req: NextRequest) {
   try {
@@ -46,7 +50,7 @@ export async function POST(req: NextRequest) {
 
     // The hash changes the key when an offer is edited
     const signature = createHash('sha256').update(JSON.stringify(offers)).digest('hex').slice(0, 16)
-    const cacheKey = `ai:offers-analysis:v2:${secCtx.userId}:${inquiryId}:${signature}`
+    const cacheKey = `ai:offers-analysis:v3:${secCtx.userId}:${inquiryId}:${signature}`
 
     // Redis returns stored JSON already parsed
     const cached = await executeRedisOperation<unknown>(
@@ -57,9 +61,11 @@ export async function POST(req: NextRequest) {
 
     if (cached) return NextResponse.json({ success: true, data: cached, cached: true })
 
-    // Each message gets an equal share, so that a long one cannot push competing offers out of the prompt
-    const share = Math.min(1000, Math.floor(20000 / offers.length))
-    const offerData = offers.map(({ message, ...offer }) => ({ ...offer, message: clip(message ?? '', share) }))
+    const fitted = fitOffers(offers)
+    const missing = [
+      fitted.cut > 0 && `Pri ponudbah z "message_truncated": true (${fitted.cut}) konec sporočila manjka. Ne trdi, da nečesa ne navajajo, in to zapiši v redFlags.`,
+      fitted.omitted > 0 && `Manjka ${fitted.omitted} ponudb. Primerjava ni popolna; to zapiši v redFlags in ne trdi, da je katera najboljša od vseh.`,
+    ].filter(Boolean)
 
     const prompt = withData(`Analiziraj ponudbe za stranko in vrni STROGO JSON v slovenščini:
 {
@@ -67,7 +73,8 @@ export async function POST(req: NextRequest) {
   "highlights": {"bestValue":"","fastest":"","highestRated":""},
   "redFlags": ["..."]
 }
-`.trim(), asData('ponudbe', offerData, 60000))
+V comparisonTable navedi ${fitted.offers.length > TABLE_MAX ? `${TABLE_MAX} najprimernejših ponudb` : 'vsako ponudbo'} z njenim id.
+${missing.join('\n')}`.trim(), asData('ponudbe', fitted.offers, OFFERS_MAX))
 
     const ai = await executeAgent({
       userId: secCtx.userId,
@@ -82,6 +89,8 @@ export async function POST(req: NextRequest) {
       // Not cached, so the next try asks the model again
       return NextResponse.json({ success: false, error: 'Analiza ni uspela. Poskusite znova.' }, { status: 502 })
     }
+    // Written here and not left to the model: an incomplete comparison must never look complete
+    parsed.redFlags = [...new Set([...comparisonWarnings(fitted, parsed.comparisonTable), ...parsed.redFlags])]
 
     await executeRedisOperation(
       (redis) => redis.set(cacheKey, JSON.stringify(parsed), { ex: 60 * 30 }),
