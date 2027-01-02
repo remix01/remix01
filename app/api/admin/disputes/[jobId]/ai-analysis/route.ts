@@ -8,6 +8,7 @@ import { DATA_NOTICE, asData, clipFields, withData } from '@/lib/ai/untrusted'
 import { fairTranscript } from '@/lib/ai/fair-share'
 
 const TRANSCRIPT_MAX = 6000
+const MESSAGES_MAX = 1000
 
 interface RouteContext { params: Promise<{ jobId: string }> }
 
@@ -22,21 +23,29 @@ export async function GET(_: Request, context: RouteContext) {
         id,
         title,
         status,
+        customer_id,
+        craftworker_id,
         payment:payment_id(amount, platform_fee, dispute_reason, status),
         conversation:conversation_id(message(body, created_at, sender_user_id, sender:sender_user_id(name)))
       `)
       .eq('id', jobId)
+      // The newest, because the database returns no more than this anyway
+      .order('created_at', { referencedTable: 'conversation.message', ascending: false })
+      .limit(MESSAGES_MAX, { referencedTable: 'conversation.message' })
       .single()
 
     if (!job) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
     const messages = [...((job as any).conversation?.message || [])].sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)))
+    // From the database: two people can have the same name, or one a name that looks like the other
+    const role = (id: string) => (id === (job as any).customer_id ? 'naročnik' : id === (job as any).craftworker_id ? 'mojster' : 'drugi')
     // Both sides get a fair share, whoever wrote longer or more
     const transcript = fairTranscript(messages.map((m: any) => ({
-      senderId: m.sender_user_id, sender: m.sender?.name || 'Unknown', body: m.body,
+      senderId: m.sender_user_id, sender: `[${role(m.sender_user_id)}] ${m.sender?.name || 'Unknown'}`, body: m.body,
     })), TRANSCRIPT_MAX)
-    const incomplete = transcript.cut + transcript.omitted > 0
-      && `Pogovor ni popoln (skrajšanih sporočil: ${transcript.cut}, izpuščenih starejših: ${transcript.omitted}).`
+    const more = messages.length >= MESSAGES_MAX ? ' ali več' : ''
+    const incomplete = (transcript.cut + transcript.omitted > 0 || more)
+      && `Pogovor ni popoln (skrajšanih sporočil: ${transcript.cut}, izpuščenih starejših: ${transcript.omitted}${more}).`
     const payment = (job as any).payment
 
     const facts = clipFields({

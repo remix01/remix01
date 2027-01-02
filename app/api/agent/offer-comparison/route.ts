@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { checkAIRateLimit, claimEndpointCall } from '@/lib/rate-limit/limiters'
 import { DATA_NOTICE, asData, clip, withData } from '@/lib/ai/untrusted'
-import { comparisonWarnings, fitOffers } from '@/lib/ai/offers-prompt'
+import { comparisonWarnings, fitOffers, missingNotice } from '@/lib/ai/offers-prompt'
 import { buildRAGContext, formatRAGContextForPrompt } from '@/lib/ai/rag'
 import { validateAgentOutput, OfferComparisonSchema, buildStructuredOutputInstruction } from '@/lib/ai/structured-output'
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
@@ -148,7 +148,8 @@ Pripravi JSON z naslednjo strukturo:
   ],
   "avgPrice": 100,
   "priceRange": "80-150 EUR"
-}`
+}
+${missingNotice(fitted, 'warnings')}`.trim()
 
     const ask = () => getAnthropicClient().messages.create({
       model: 'claude-haiku-4-5-20251001',

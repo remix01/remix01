@@ -54,6 +54,14 @@ export function fitOffers(all: Offer[], max = OFFERS_MAX) {
   }
 }
 
+/** What the model must know about offers it gets only in part, or not at all. Goes outside the data. */
+export function missingNotice({ cut, omitted }: ReturnType<typeof fitOffers>, warningsField: string): string {
+  return [
+    cut > 0 && `Pri ponudbah z "message_truncated": true (${cut}) konec sporočila manjka. Ne trdi, da nečesa ne navajajo, in to zapiši v ${warningsField}.`,
+    omitted > 0 && `Manjka ${omitted} ponudb. Primerjava ni popolna; to zapiši v ${warningsField} in ne trdi, da je katera najboljša od vseh.`,
+  ].filter(Boolean).join('\n')
+}
+
 /** What the customer must know when the model did not see, or did not list, everything. */
 export function comparisonWarnings({ offers, cut, omitted }: ReturnType<typeof fitOffers>, table: Array<Record<string, unknown>>): string[] {
   // The model sometimes writes more than the id, such as "ID: …"
