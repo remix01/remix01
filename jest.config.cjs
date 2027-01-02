@@ -8,6 +8,8 @@ module.exports = {
   },
   transform: {
     '^.+\\.(ts|tsx)$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.json' }],
+    // uuid has only ES modules, which Jest cannot load as they are
+    '/node_modules/uuid/.+\\.js$': ['ts-jest', { tsconfig: { allowJs: true, module: 'commonjs', target: 'es2022' }, isolatedModules: true, diagnostics: false }],
   },
   testPathIgnorePatterns: [
     '/node_modules/',
@@ -24,9 +26,6 @@ module.exports = {
     '/node_modules/.pnpm/(?!(uuid|@supabase))',
     '/node_modules/(?!(\\.pnpm|uuid|@supabase))',
   ],
-  globals: {
-    crypto: require('crypto'),
-  },
   // Must stay first: closes the network and refuses production keys
   setupFiles: ['<rootDir>/__tests__/safety/setup.cjs'],
   setupFilesAfterEnv: ['<rootDir>/__tests__/safety/after-setup.cjs', '<rootDir>/__tests__/setup-jest.ts'],
