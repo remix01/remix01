@@ -69,7 +69,7 @@ Vrstni red je namenski: najprej napake in denar, nato sled, šele potem orodja, 
 - Pisalna orodja so do faze 4 v registru, a vedno zavrnjena.
 - Stripe, escrow, vračila in izplačila **niso v registru**. Obstoječe zavrnitve ostanejo.
 - Lastništvo se preverja na `povprasevanja` in `ponudbe`; izjema za `partner` se odstrani; manjkajoč ID pomeni zavrnitev. To mora biti v **istem PR-ju** kot popravek imen, sicer G2 odpre G11.
-- Isti PR omeji `quote-generator`: mojster bere povpraševanje samo, če ga `getRequestAccess` dovoli.
+- `quote-generator`, `materials` in lastništvo ponudb so izločeni v #886; PR E jih ne ponavlja.
 
 **Sprejemna merila:** test prekriža vsa orodja in vloge; tuj `partner` ne vidi ponudbe; 50 navadnih slovenskih opisov je sprejetih, znani napadi so zavrnjeni; vsak klic ima zapis.
 **Testi:** G2 postane navaden; testi lastništva na lokalni bazi z dvema strankama in dvema obrtnikoma.
@@ -112,13 +112,14 @@ Vrstni red je namenski: najprej napake in denar, nato sled, šele potem orodja, 
 
 ## Predlog PR-jev in commitov
 
-**Priporočen vrstni red združevanja:** #884, #885, #874, #875. Združeni v tem vrstnem redu nimajo konfliktov; skupna različica je preizkušena (`docs/AI_VERIFICATION_REPORT.md`).
+**Priporočen vrstni red združevanja:** #886, #885, #884, #874, #875 (varnost pred novimi funkcijami). Združeni v tem vrstnem redu nimajo konfliktov; skupna različica je preizkušena (`docs/AI_VERIFICATION_REPORT.md`).
 
 | PR | Commiti | Odvisen od |
 |---|---|---|
 | A (ta veja) | `docs(ai): načrt dokončanja, analiza vrzeli in poročilo` | – |
-| B = **#884** (osnutek) | priporočila mojstrov za lastnika, samo branje | – |
-| C = **#885** (osnutek) | napredne funkcije privzeto izklopljene, podatki ločeni od navodil, varnostni testi | – |
+| P0 = **#886** (osnutek) | dostop mojstra do povpraševanj in lastništvo ponudb | – |
+| B = **#884** | priporočila mojstrov za lastnika, samo branje | – |
+| C = **#885** | napredne funkcije privzeto izklopljene, podatki ločeni od navodil, varnostni testi | – |
 | #874, nato #875 (osnutka) | usklajena z `main` 2. 1. 2027; #875 temelji na #874 | – |
 | D | `feat(ai): revizijska sled orodij` | C |
 | E | `feat(ai): enoten register orodij in lastništvo` (G2, G11, G12 skupaj) | B, C, D |

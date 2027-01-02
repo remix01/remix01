@@ -1,6 +1,25 @@
 # Poročilo o preverjanju AI arhitekture
 
-## Faza 1 in #874/#875 (2. 1. 2027)
+## Staging in P0 (2. 1. 2027)
+
+Staging je ločen: meritev izhodnih klicev kaže samo `pvjzrfvwaoajcycdcgtq.supabase.co` in testni Redis, produkcija uporablja druga naslova. AI je nadomestna funkcija na testni bazi. Uporabljeni so bili štirje izmišljeni uporabniki; po preizkusu so izbrisani, število vrstic v vseh tabelah je enako kot prej, alias `staging` je vrnjen na prejšnjo objavo. Produkcijska baza ni bila brana.
+
+| PR | Staging | Jest | Novi padci po imenih |
+|---|---|---|---|
+| osnova `main` `010767a2` | iskanje mojstrov zavrne tudi lastnika (403) | 1654 | – |
+| #886 | prej 7/10, po popravku 13/13 | 1689 | 0 |
+| #885 | 44/44 | 1770 | 0 |
+| #884 | 35/35 | 1683 | 0 |
+| vseh pet skupaj | ni preizkušeno | 1912 | 0 |
+
+- **#884:** 40 iskanj brez obvestil, dodelitev, `matching_logs` in AI porabe.
+- **#885:** nič izhodnih klicev k OpenAI, E2B ali LangSmith. Cron z veljavno skrivnostjo je preverjen samo z enotnim testom.
+- **Štiri nove zastavice v produkciji:** v dnevniku sprememb Vercela ni nobenega dodajanja teh imen. Tri imena so nastala šele v #885. `AI_SANDBOX_ENABLED` na `main` že obstaja in privzeto **dovoli** izvajanje kode; #885 to obrne.
+- **Ni preizkušeno:** pravi AI, celotna oddaja povpraševanja z e-poštnimi opomniki, `materials` in `job-summary` na stagingu (tam izklopljena).
+
+**Vrstni red:** #886, #885, #884, #874, #875. V tem vrstnem redu ni konfliktov.
+
+## Faza 1 in #874/#875 (2. 1. 2027, pred stagingom)
 
 Nič od spodnjega ni združeno ali vklopljeno. Produkcijska baza ni bila brana, staging ni bil uporabljen, klicev k ponudnikom AI ni bilo.
 
@@ -32,7 +51,7 @@ Povsod ostaja istih 63 padcev kot na `main`. To **ni** dokaz varnosti. Dokaz so 
 
 | | GO | NO-GO |
 |---|---|---|
-| Pregled in združitev | #884, #885, #874 (`off`), #875 (`false`), v tem vrstnem redu | – |
+| Pregled in združitev | glej vrstni red zgoraj; #874 z `off`, #875 z `false` | – |
 | Vklop na produkciji | – | vse; `measure`, usmerjevalnik in vsaka napredna funkcija ločeno |
 
 Vmesni preizkus #885 na stagingu s pravim modelom je priporočen pred združitvijo, ker spremeni, kje v vprašanju je kontekst.

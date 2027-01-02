@@ -83,7 +83,7 @@ Resnost: **V** visoka, **S** srednja, **N** nizka. Dokaz: **Z** zagon, **B** pro
 
 | # | Datoteka | Popravek | Test | Stanje | Odločitev |
 |---|---|---|---|---|---|
-| G1 | `app/api/agent/match/route.ts`, `lib/agent/liftgo-agent.ts`, `lib/agent/permissions/*` | #884 | `unit/matching/match-route.test.ts` (29) | IMPLEMENTED, CONNECTED, TESTED; v brskalniku in na stagingu ne | **GO** |
+| G1 | `app/api/agent/match/route.ts`, `lib/agent/liftgo-agent.ts`, `lib/agent/permissions/*` | #884 | `unit/matching/match-route.test.ts` (29); staging in brskalnik 35/35 | IMPLEMENTED, CONNECTED, TESTED, VERIFIED na stagingu | **GO** |
 | G2 | `lib/agent/tool-router.ts` | faza 3, PR E | `architecture-gaps.test.ts` (`it.failing`) | ni popravljeno; vsa orodja so varno zavrnjena (`security/roleEscalation`) | **NO-GO** do sledi (G8) |
 | G3 | `lib/agent/guardrails/injectionGuard.ts` | #885 | `unit/guardrails/injectionGuard.test.ts` | IMPLEMENTED, CONNECTED, TESTED | **GO** |
 | G4 | `lib/ai/rag.ts`, `lib/ai/tools.ts` | #885: samo lastna povpraševanja, prekriti kontakti, privzeto OFF | `unit/ai/advanced-off.test.ts`, `tool-access.test.ts` | IMPLEMENTED, TESTED; izklopljeno | **GO** za kodo, **NO-GO** za vklop |
@@ -93,9 +93,10 @@ Resnost: **V** visoka, **S** srednja, **N** nizka. Dokaz: **Z** zagon, **B** pro
 | G8 | `lib/observability/agentLogger.ts` | faza 3, PR D | – | ni popravljeno | naslednji korak, čaka odobritev |
 | G9 | `hitl_approvals`, `lib/ai/patterns/human-in-the-loop.ts` | faza 4 | – | ni popravljeno | **NO-GO** |
 | G10 | `lib/ai/budget.ts` | #874 zapiše vsak plačljiv klic prijavljenih, admina in opravil | `unit/ai/budget.test.ts`; lokalni PostgreSQL | IMPLEMENTED, CONNECTED, TESTED; SQL VERIFIED | **GO** z `off`; `measure` ločeno |
-| G11 | `lib/agent/permissions/ownership.ts` | faza 3, PR E | – | ni popravljeno, nedosegljivo | **NO-GO** brez G2 in G12 |
+| G11 | `lib/agent/permissions/ownership.ts`, `lib/agent/permissions/index.ts` | #886: ponudba pripada svojemu mojstru, naročniku ali skrbniku; manjkajoč ID je zavrnjen. Primer `inquiry` še bere staro tabelo (PR E) | `unit/ai/quote-access.test.ts` (36) | IMPLEMENTED, TESTED; orodja ostajajo nedosegljiva zaradi G2 | **GO** za #886 |
+| G19 | `app/api/agent/quote-generator/route.ts`, `app/api/agent/materials/route.ts`, `lib/ai/request-access.ts` | #886: mojster samo odprta ali njemu dodeljena povpraševanja, pred kvoto, RAG, AI in zapisom | `unit/ai/quote-access.test.ts`; staging prej 7/10, zdaj 13/13 | IMPLEMENTED, CONNECTED, TESTED; `quote-generator` VERIFIED na stagingu, `materials` samo TESTED | **GO** |
 | G12 | `lib/agent/guardrails/schemaGuard.ts`, `lib/agent/tools/*` | faza 3, PR E | – | ni popravljeno, nedosegljivo | **NO-GO** |
-| G13 | `lib/ai/orchestrator.ts`, `lib/ai/untrusted.ts`, `app/api/agent/*`, `app/api/ai/chat` | #885 | `advanced-off.test.ts` | IMPLEMENTED, CONNECTED, TESTED; s pravim modelom ne | **GO** |
+| G13 | `lib/ai/orchestrator.ts`, `lib/ai/untrusted.ts`, `app/api/agent/*`, `app/api/ai/chat` | #885 | `advanced-off.test.ts` | IMPLEMENTED, CONNECTED, TESTED; staging z lažnim AI, s pravim modelom ne | **GO** |
 | G14 | `lib/ai/models.ts` | faza 2, pozneje | – | ni popravljeno | brez tveganja |
 | G15 | `lib/llm/router.ts` | #875 za prijavljene; `chat()` v `providers.ts` obdrži svoj preklop | `unit/llm/router.test.ts` | IMPLEMENTED, CONNECTED, TESTED; OpenAI VERIFIED po navedbi PR-ja, pravi Claude ne | **GO** z `false` |
 | G16 | `lib/ai/patterns/*` | faza 6; izvajanje kode v #885 privzeto OFF | `advanced-off.test.ts` | nepovezano | **NO-GO** |
