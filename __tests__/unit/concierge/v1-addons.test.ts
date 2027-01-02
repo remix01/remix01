@@ -28,7 +28,7 @@ jest.mock('@/lib/dal/obrtniki', () => ({ listVerifiedObrtniki: () => masters() }
 jest.mock('@/lib/ai/ai-guard', () => ({ ...jest.requireActual('@/lib/ai/ai-guard'), isAIAvailable: () => true }))
 jest.mock('@/lib/ai/provider-pool', () => ({ getAnthropicClient: () => ({ messages: { create } }) }))
 jest.mock('@/lib/ai/providers', () => ({ ...jest.requireActual('@/lib/ai/providers'), chat: (...args: unknown[]) => chat(...args) }))
-jest.mock('@/lib/env', () => ({ ...jest.requireActual('@/lib/env'), hasAnthropicAI: () => false, hasOpenAI: () => true, hasGemini: () => true }))
+jest.mock('@/lib/env', () => ({ ...jest.requireActual('@/lib/env'), hasAnthropicAI: () => process.env.TEST_POOL_HAS_CLAUDE === 'true', hasOpenAI: () => true, hasGemini: () => true }))
 jest.mock('@/lib/ai/orchestrator', () => ({
   assertAgentAllowed: jest.fn(), AgentAccessError: class extends Error {}, QuotaExceededError: class extends Error {},
 }))
@@ -41,7 +41,7 @@ import { assertAgentAllowed, QuotaExceededError } from '@/lib/ai/orchestrator'
 import { FALLBACK_REPLY } from '@/lib/concierge/reply'
 import { isPaused, reportOutcome } from '@/lib/llm/router'
 
-const FLAGS = ['CONCIERGE_TRACE_ENABLED', 'CONCIERGE_EVIDENCE_ENABLED', 'LLM_POOL_ENABLED', 'LLM_ROUTER_ENABLED']
+const FLAGS = ['CONCIERGE_TRACE_ENABLED', 'CONCIERGE_EVIDENCE_ENABLED', 'LLM_POOL_ENABLED', 'LLM_ROUTER_ENABLED', 'TEST_POOL_HAS_CLAUDE']
 const output = {
   reply: 'Zaprite ventil.', topic: 'new_job', actions: [],
   slots: { category: 'vodovodna-dela', description: 'Pušča cev', location: 'Koper' },
@@ -222,7 +222,7 @@ describe('LLM pool', () => {
   })
 
   it('pauses Claude after three unusable answers, and asks it last when OpenAI fails', async () => {
-    process.env.LLM_ROUTER_ENABLED = 'true'
+    process.env.LLM_ROUTER_ENABLED = process.env.TEST_POOL_HAS_CLAUDE = 'true'
     signIn('u1')
     create.mockResolvedValue({ content: [{ type: 'text', text: 'Živjo' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 } })
     const request = jest.spyOn(global, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
