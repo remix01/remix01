@@ -257,11 +257,30 @@ describe('texts of several people', () => {
     expect((await (await disputeAnalysis(post({}), params({ jobId: 'j1' }))).json()).analysis).toContain(' ali več)')
   })
 
-  it('SEO: a long description leaves the other inquiries in', async () => {
+  it('SEO: a long title leaves the other inquiries in', async () => {
     const created_at = new Date().toISOString()
-    mockDb.tables.povprasevanja = [{ title: FLOOD, description: FLOOD, created_at }, { title: 'Čebelnjak', description: 'Popravilo strehe', created_at }]
+    mockDb.tables.povprasevanja = [{ title: FLOOD, created_at }, { title: 'Čebelnjak', created_at }]
     await seoInsights()
-    expect(sentText()).toContain('- Čebelnjak | Popravilo strehe')
+    expect(sentText()).toMatch(/^- Čebelnjak$/m)
+  })
+
+  it('SEO: no description, contact or address of a customer reaches the model', async () => {
+    mockDb.tables.povprasevanja = [{
+      title: 'Vodovodar, kličite 041 123 456 ali ana@example.com, Slovenska cesta 12 b', description: 'Ana Novak, Koper, geslo: abc',
+      stranka_ime: 'Ana', stranka_telefon: '041 999 999', location_city: 'Koper', created_at: new Date().toISOString(),
+    }]
+    await seoInsights()
+    expect(sentText()).toContain('- Vodovodar, kličite [ODSTRANJENO] ali [ODSTRANJENO], [ODSTRANJENO]')
+    expect(JSON.stringify(mockClaude.mock.lastCall)).not.toMatch(/Novak|Koper|abc|041|example|cesta/)
+  })
+
+  it('SEO: asks no model when the inquiries cannot be read', async () => {
+    const from = mockAdmin.from
+    const failed: any = { select: () => failed, gte: () => failed, or: () => failed, limit: async () => ({ data: null, error: { message: 'down' } }) }
+    mockAdmin.from = () => failed
+    expect((await seoInsights()).status).toBe(500)
+    mockAdmin.from = from
+    expect(mockClaude).not.toHaveBeenCalled()
   })
 })
 
