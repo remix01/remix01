@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
     // LangChain gives no token counts, so the cost is the most that the prompt and the answer can cost.
     const result = await withBudget(
       { userId: secCtx.userId },
-      { model: resolvedModel, maxCostUsd: maxCostUsd(resolvedModel, parsed.data.prompt, 1200, 7) }, // ChatOpenAI repeats a call up to 6 times
+      { model: resolvedModel, maxCostUsd: maxCostUsd(resolvedModel, parsed.data.prompt, 1200) },
       () => runLangGraphChat({ ...parsed.data, model: resolvedModel }),
       ({ output }) => maxCostUsd(resolvedModel, parsed.data.prompt, Math.min(1200, Buffer.byteLength(output)))
     )
