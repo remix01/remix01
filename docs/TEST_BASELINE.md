@@ -1,6 +1,6 @@
 # Izhodišče testov
 
-Strojno berljiv in edini veljaven seznam je [`__tests__/baseline/baseline.json`](../__tests__/baseline/baseline.json): vsak test po imenu in izid. Stanje ob zapisu: **79 padlih, vse datoteke se zaženejo**. Padli testi niso dokaz varnosti.
+Strojno berljiv in edini veljaven seznam je [`__tests__/baseline/baseline.json`](../__tests__/baseline/baseline.json): vsak test po imenu in izid. Stanje ob zapisu: **76 padlih, vse datoteke se zaženejo**. Padli testi niso dokaz varnosti.
 
 Prej je bilo 63 padlih in 8 nezagnanih datotek. Število je zraslo, ker je v teh datotekah 22 padcev, ki prej niso bili vidni; 6 starih padcev je odpravljenih.
 
@@ -87,7 +87,15 @@ Vzrok je bila nastavitev `globals.crypto`, ki je zamenjala Web Crypto. Ko Jest t
 - `__tests__/performance/agentLatency.test.ts`: 3 uspešnih, 2 padlih
 - `__tests__/unit/image-metadata.test.ts`: 12 uspešnih, 0 padlih
 
-## Padli testi (79)
+## Korak 3: 79 → 76
+
+Popravljeni so trije testi provizije v `__tests__/escrow/unit.test.ts`. Klicali so odstranjeno funkcijo `calculateFee`, zdaj kličejo tisto, ki računa dejansko plačilo; pričakovani zneski so enaki.
+
+  - Escrow Unit Tests › Commission Calculator › should calculate START package fee (10%)
+  - Escrow Unit Tests › Commission Calculator › should calculate PRO package fee (5%)
+  - Escrow Unit Tests › Commission Calculator › should handle edge case: 0 amount
+
+## Padli testi (76)
 
 - `lib/agent/state-machine/state-machine.test.ts`: 23
   - Escrow State Machine › should allow paid → disputed transition
@@ -142,11 +150,6 @@ Vzrok je bila nastavitev `globals.crypto`, ki je zamenjala Web Crypto. Ko Jest t
   - Escrow Happy Path Integration › Step 4: user accepts offer
   - Escrow Happy Path Integration › Step 5: escrow cannot be captured before active
   - Escrow Happy Path Integration › Step 6-10: full flow completes successfully
-- `__tests__/escrow/unit.test.ts`: 4
-  - Escrow Unit Tests › Commission Calculator › should calculate PRO package fee (5%)
-  - Escrow Unit Tests › Commission Calculator › should calculate START package fee (10%)
-  - Escrow Unit Tests › Commission Calculator › should default to START if package unknown
-  - Escrow Unit Tests › Commission Calculator › should handle edge case: 0 amount
 - `__tests__/contract/povprasevanje-compatibility.contract.test.js`: 3
   - Povprasevanje payload compatibility contract › accepts and maps modern request fields for authenticated create
   - Public create fallback insert compatibility contract › keeps response shape for public create locked to { success, id }
@@ -189,3 +192,5 @@ Vzrok je bila nastavitev `globals.crypto`, ki je zamenjala Web Crypto. Ko Jest t
   - QStash production env validation › throws in production when required QStash env vars are missing
 - `__tests__/escrow/stripe.integration.test.ts`: 1
   - Stripe Integration Tests › Payment Intent with Manual Capture › should create payment intent with manual capture
+- `__tests__/escrow/unit.test.ts`: 1
+  - Escrow Unit Tests › Commission Calculator › should default to START if package unknown

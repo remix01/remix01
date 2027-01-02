@@ -1,6 +1,12 @@
 import './setup'
-// @ts-expect-error calculateFee was removed from @/lib/stripe
-import { calculateFee } from '@/lib/stripe'
+import { calculateEscrow } from '@/lib/stripe/escrow'
+
+// calculateFee was replaced by the function that the payment uses now; the expected amounts are the old ones.
+// An unknown plan still fails: calculateEscrow does not know it, and paymentService treats it as PRO.
+const calculateFee = (amountCents: number, plan: string) => {
+  const { commissionCents, payoutCents } = calculateEscrow(amountCents, plan.toLowerCase() as 'start' | 'pro')
+  return { platformFee: commissionCents, partnerPayout: payoutCents }
+}
 
 describe('Escrow Unit Tests', () => {
   describe('Commission Calculator', () => {
