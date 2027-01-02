@@ -15,7 +15,7 @@ export async function POST() {
     const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
     const { data: inquiries } = await supabaseAdmin
       .from('povprasevanja')
-      .select('title, description, kategorija, search_query')
+      .select('title, description')
       .gte('created_at', since)
       .or('kategorija.eq.other,kategorija.is.null')
       .limit(300)
