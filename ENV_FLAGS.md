@@ -17,6 +17,19 @@ Atomske AI kvote (`AI_QUOTA_GUARD_ENABLED`, privzeto `false`): `docs/AI_QUOTAS.m
 
 Nastavitve za pool: `LLM_PROVIDER_ORDER` (privzeto `anthropic,openai`; možna sta še `gemini`, `ollama`), `OLLAMA_BASE_URL`, `OLLAMA_MODEL` (privzeto `llama3.1`). Ponudniki brez ključa se preskočijo.
 
+## Napredne AI funkcije
+
+Koda ostaja, a je **privzeto izklopljena**. Vklopi samo natančna vrednost `true`. Zastavice so spremenljivke okolja in niso v bazi, zato jih izpad baze ne more vklopiti. Preverjajo jih poti in tudi koda za njimi.
+
+| Flag | Privzeto | Kaj je izklopljeno | Obnašanje ob izklopu |
+|---|---|---|---|
+| `AI_SANDBOX_ENABLED` | `false` | Izvajanje kode (E2B): `/api/sandbox/*`, stran `/sandbox`, `dynamic-spawn` s kodo, preizkus sprememb kode | 503 `FEATURE_DISABLED`, stran 404 |
+| `AI_LANGCHAIN_ENABLED` | `false` | `/api/ai/langchain` in LangGraph | 503 `FEATURE_DISABLED`, tudi za prikaz stanja (GET) |
+| `AI_RAG_ENABLED` | `false` | Semantično iskanje, shranjevanje vektorjev, cron `backfill-embeddings`, `/api/ai/embed`, orodje `search_similar_tasks` | Agenti odgovarjajo brez dodatnega konteksta; cron vrne 200 `skipped: true` |
+| `AI_SEMANTIC_CACHE_ENABLED` | `false` | Ponovna uporaba shranjenih odgovorov iz `semantic_cache` | Vsako vprašanje gre k modelu |
+
+Tudi vklopljen RAG modelu pošlje samo lastna povpraševanja prijavljenega uporabnika, sporočila in ponudbe povpraševanja, do katerega ima dostop, ter profile preverjenih mojstrov. Kontakti so dodatno prekriti. Pred vklopom preverite, da so podatki dovolj kakovostni in da je obdelava pri ponudniku vektorjev dogovorjena. `backfill-embeddings` ob vklopu pošlje ponudniku vektorjev besedila iz vseh nastavljenih tabel, tudi sporočila.
+
 ## Preklop widgeta
 
 | Spremenljivka | Privzeto | Učinek |

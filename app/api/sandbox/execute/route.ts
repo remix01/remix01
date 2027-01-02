@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { featureDisabled, isAdvancedAIOn } from '@/lib/ai/advanced-flags'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
 import { executeSandboxCode, SandboxPolicyError } from '@/lib/services/e2b-sandbox'
 
@@ -6,6 +7,7 @@ export async function POST(req: NextRequest) {
   try {
     const security = await validateAIRequest(req)
     if ('error' in security) return security.error
+    if (!isAdvancedAIOn('AI_SANDBOX_ENABLED')) return featureDisabled()
 
     const body = await req.json()
     const code = typeof body?.code === 'string' ? body.code : ''

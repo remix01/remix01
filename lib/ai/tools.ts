@@ -11,12 +11,13 @@
 
 import type { Tool, ToolResultBlockParam } from '@anthropic-ai/sdk/resources/messages'
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import { isAdvancedAIOn } from './advanced-flags'
 import { getRequestAccess } from './request-access'
 
 export const AI_TOOLS: Tool[] = [
   {
     name: 'search_similar_tasks',
-    description: 'Poišče podobna povpraševanja z uporabo semantičnega iskanja',
+    description: 'Poišče podobna povpraševanja istega uporabnika z uporabo semantičnega iskanja',
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -79,11 +80,11 @@ function clampLimit(limit: unknown, fallback: number): number {
 }
 
 export const TOOL_HANDLERS: Record<string, ToolHandler> = {
-  async search_similar_tasks(input) {
+  async search_similar_tasks(input, { userId }) {
     const query = String(input.query ?? '').slice(0, 1000)
-    const { searchTasks } = await import('./rag')
-    const tasks = (await searchTasks(query, { limit: clampLimit(input.limit, 5) })) ?? []
-    // Other customers' requests: no ids and no free text, which may hold an address or phone
+    const { onlyOwnTasks, searchTasks } = await import('./rag')
+    // Only the user's own requests: even the title of another customer's may hold a name or an address
+    const tasks = await onlyOwnTasks(await searchTasks(query, { limit: clampLimit(input.limit, 5) }), userId)
     return tasks.map((task) => ({ title: task.title, similarity: task.similarity }))
   },
 
@@ -159,7 +160,8 @@ const AGENT_TOOLS: Record<string, string[]> = {
 
 function toolNamesForAgent(agentType: string): string[] {
   // An agent without an entry gets no tools
-  return Object.hasOwn(AGENT_TOOLS, agentType) ? AGENT_TOOLS[agentType] : []
+  const names = Object.hasOwn(AGENT_TOOLS, agentType) ? AGENT_TOOLS[agentType] : []
+  return isAdvancedAIOn('AI_RAG_ENABLED') ? names : names.filter((name) => name !== 'search_similar_tasks')
 }
 
 function errorResult(message: string): ToolResultBlockParam {

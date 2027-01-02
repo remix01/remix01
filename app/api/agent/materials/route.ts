@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { estimateCost } from '@/lib/model-router'
 import { getAgentDefinition } from '@/lib/agents/ai-definitions'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 import { buildRAGContext, formatRAGContextForPrompt } from '@/lib/ai/rag'
 import type { AIAgentType } from '@/lib/agents/ai-router'
 import { loadAiUsageProfile, normalizeDailyUsageWindow, evaluateAgentTierAccess, claimDailyMessage } from '@/lib/agents/route-access-policy'
@@ -55,6 +56,7 @@ export async function POST(req: NextRequest) {
     let embeddingPaid = false
     try {
       const ragContext = await buildRAGContext(work_description, {
+        userId: user.id,
         includeTasks: true,
         // Offers on the request are the competitors' prices: never for a craftsman
         includeOffers: false,
@@ -72,8 +74,8 @@ export async function POST(req: NextRequest) {
     const ask = () => client.messages.create({
       model: 'claude-sonnet-4-6',
       max_tokens: 800,
-      system: agentDef.system_prompt + ragSection + structuredInstruction,
-      messages: [{ role: 'user', content: `Opis dela: "${work_description}"` }],
+      system: `${agentDef.system_prompt}\n\n${DATA_NOTICE}${structuredInstruction}`,
+      messages: [{ role: 'user', content: withData('Pripravi seznam materiala za to delo.', ragSection, asData('opis dela', work_description, 8000)) }],
     })
     // The place is given back only if nothing was paid.
     const response = await (embeddingPaid ? ask() : claim.spend(ask))
