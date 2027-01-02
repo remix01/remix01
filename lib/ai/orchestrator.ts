@@ -38,6 +38,8 @@ import { buildRAGContext, formatRAGContextForPrompt, type RAGContext } from './r
 import { getSemanticCachedResponse, setSemanticCachedResponse } from './semantic-cache'
 import { getABAssignment, recordABImpression, type ABAssignment } from './ab-testing'
 import { executeTool, getToolsForAgent } from './tools'
+import { isAdvancedAIOn } from './advanced-flags'
+import { DATA_NOTICE, asData, withData } from './untrusted'
 import { getRequestAccess } from './request-access'
 import {
   AGENT_DAILY_LIMITS,
@@ -80,6 +82,7 @@ export interface AgentExecutionOptions {
   useRAG?: boolean
   useTools?: boolean
   systemPromptOverride?: string
+  /** Facts for this question. Sent as data in the user message, because parts of it come from users. */
   additionalContext?: string
   imageUrl?: string
   maxToolIterations?: number
@@ -247,7 +250,9 @@ export async function executeAgent(options: AgentExecutionOptions): Promise<Agen
   const onSpend = () => { embeddingPaid = true }
 
   // 1b. Semantic cache — skip for image/tool-heavy calls
-  const useSemanticCache = !skipSemanticCache && !imageUrl && useTools === false
+  // A saved answer is found by the question alone, so it cannot stand for one with extra context
+  const useSemanticCache =
+    isAdvancedAIOn('AI_SEMANTIC_CACHE_ENABLED') && !skipSemanticCache && !imageUrl && !additionalContext && useTools === false
   if (useSemanticCache) {
     try {
       const cached = await getSemanticCachedResponse(userMessage, agentType, userId, onSpend)
@@ -274,7 +279,7 @@ export async function executeAgent(options: AgentExecutionOptions): Promise<Agen
   let ragContext: RAGContext | undefined
   let ragPromptSection = ''
 
-  if (useRAG) {
+  if (useRAG && isAdvancedAIOn('AI_RAG_ENABLED')) {
     try {
       // taskId and conversationId come from the browser and RAG reads with the
       // service role: offers and messages only for the customer who owns the request.
@@ -284,6 +289,7 @@ export async function executeAgent(options: AgentExecutionOptions): Promise<Agen
       ])
 
       ragContext = await buildRAGContext(userMessage, {
+        userId,
         includeTasks: true,
         includeObrtniki: ['support_agent'].includes(agentType),
         includeMessages: ownsConversation,
@@ -313,8 +319,8 @@ export async function executeAgent(options: AgentExecutionOptions): Promise<Agen
   const fullSystemPrompt = `${baseSystemPrompt}
 
 Današnji datum: ${new Date().toLocaleDateString('sl-SI')}
-${ragPromptSection}
-${additionalContext ? `\nDodaten kontekst:\n${additionalContext}` : ''}${abAssignment?.variant.systemPromptSuffix ?? ''}`
+${DATA_NOTICE}${abAssignment?.variant.systemPromptSuffix ?? ''}`
+  const question = withData(userMessage, ragPromptSection, additionalContext ? asData('kontekst', additionalContext) : '')
 
   // 5. Build messages
   const messages: MessageParam[] = []
@@ -332,14 +338,14 @@ ${additionalContext ? `\nDodaten kontekst:\n${additionalContext}` : ''}${abAssig
         },
         {
           type: 'text',
-          text: userMessage,
+          text: question,
         },
       ],
     })
   } else {
     messages.push({
       role: 'user',
-      content: userMessage,
+      content: question,
     })
   }
 

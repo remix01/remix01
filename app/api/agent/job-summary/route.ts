@@ -1,5 +1,6 @@
 import { paidBy } from '@/lib/ai/budget'
 import { NextRequest, NextResponse } from 'next/server'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase/server'
@@ -70,7 +71,7 @@ export async function POST(req: NextRequest) {
       date: new Date().toLocaleDateString('sl-SI'),
     }
     const structuredInstruction = buildStructuredOutputInstruction('job_summary')
-    const systemPrompt = agentDef.system_prompt + `\n\n---\nKONTEKST:\n${JSON.stringify(context, null, 2)}${structuredInstruction}`
+    const systemPrompt = `${agentDef.system_prompt}\n\n${DATA_NOTICE}${structuredInstruction}`
 
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
     const claim = await claimDailyMessage(user.id, profile, effectiveUsed, dailyLimit)
@@ -81,7 +82,7 @@ export async function POST(req: NextRequest) {
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 700,
       system: systemPrompt,
-      messages: [{ role: 'user', content: 'Generiraj zaključno poročilo za to delo.' }],
+      messages: [{ role: 'user', content: withData('Generiraj zaključno poročilo za to delo.', asData('opravljeno delo', context, 12000)) }],
     }))
 
     const rawText = response.content.filter(b => b.type === 'text').map(b => (b as any).text).join('')

@@ -1,5 +1,7 @@
 # Izhodišče padlih testov
 
+**Popravek 2027-01-02:** `roleEscalation`, `attackVectors` in `raceConditions` v `__tests__/security` se spet zaženejo in so uspešni. Prej so klicali metode in tabele, ki ne obstajajo (`MessageBus.send`, `escrows`, `sessions`), in bi na pravi bazi brisali vrstice. Zdaj preverjajo resnične poti na sintetičnih podatkih. Ostaja 7 datotek, ki se ne zaženejo, in 63 padlih testov. Ti niso dokaz varnosti.
+
 Izmerjeno 2026-12-28 z `npx jest --json` na `main` (`99350fb`) in na veji AI Concierge. Seznama padlih datotek in testov sta **enaka po imenih**.
 
 | | Datoteke | Padle | Testi | Uspešni | Padli |
@@ -23,9 +25,6 @@ Jest ne prebere paketa `uuid` (`Unexpected token 'export'`):
 
 - `__tests__/integration/escrowFlow.test.ts`
 - `__tests__/performance/agentLatency.test.ts`
-- `__tests__/security/attackVectors.test.ts`
-- `__tests__/security/raceConditions.test.ts`
-- `__tests__/security/roleEscalation.test.ts`
 
 ## Padli testi
 

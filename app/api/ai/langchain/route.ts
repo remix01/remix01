@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { z } from 'zod'
 import { OPENAI_MODEL } from '@/lib/ai/models'
+import { featureDisabled, isAdvancedAIOn } from '@/lib/ai/advanced-flags'
 import { runLangGraphChat } from '@/lib/ai/langgraph'
 import { getLangSmithStatus } from '@/lib/ai/langsmith'
 import { getAICapabilityStatus, hasMinimumAIStackReady } from '@/lib/ai/capabilities'
@@ -30,6 +31,7 @@ export async function POST(request: NextRequest) {
   try {
     const security = await validateAIRequest(request)
     if ('error' in security) return security.error
+    if (!isAdvancedAIOn('AI_LANGCHAIN_ENABLED')) return featureDisabled()
     const { context: secCtx } = security
 
     const body = await request.json()
@@ -92,7 +94,9 @@ export async function POST(request: NextRequest) {
   }
 }
 
+/** Shows how the AI stack is configured, so nothing is told while the feature is off */
 export async function GET() {
+  if (!isAdvancedAIOn('AI_LANGCHAIN_ENABLED')) return featureDisabled()
   return NextResponse.json({
     status: 'ok',
     service: 'ai-langchain',

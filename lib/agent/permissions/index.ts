@@ -132,6 +132,11 @@ export async function checkPermission(
       }
     }
 
+    // An ownership check without an id proves nothing, so the call is refused
+    if (toolPermission.ownershipChecks?.some((check) => !params?.[check.paramKey])) {
+      return { allowed: false, error: 'Forbidden', code: 403 }
+    }
+
     // 3. Ownership-based checks (if applicable)
     if (toolPermission.ownershipChecks && toolPermission.ownershipChecks.length > 0) {
       for (const check of toolPermission.ownershipChecks) {

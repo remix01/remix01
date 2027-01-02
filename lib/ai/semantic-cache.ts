@@ -5,6 +5,7 @@
  * search for a cached response with similarity >= threshold. If found,
  * return instantly. Otherwise call LLM and store the result.
  *
+ * Off unless AI_SEMANTIC_CACHE_ENABLED=true; then no text leaves for an embedding.
  * All lookups and stores are scoped by user_id to prevent cross-user leakage.
  *
  * Storage: Redis (Upstash) for response text + TTL, pgvector for embeddings.
@@ -12,6 +13,7 @@
  */
 
 import { getRedis } from '@/lib/cache/redis-client'
+import { isAdvancedAIOn } from './advanced-flags'
 import { generateEmbedding } from './rag'
 import { createClient } from '@supabase/supabase-js'
 import { env } from '@/lib/env'
@@ -42,6 +44,7 @@ export async function getSemanticCachedResponse(
   userId: string,
   onSpend?: () => void
 ): Promise<SemanticCacheResult> {
+  if (!isAdvancedAIOn('AI_SEMANTIC_CACHE_ENABLED')) return { hit: false, response: null }
   try {
     const embedding = await generateEmbedding(userMessage, onSpend)
 
@@ -98,6 +101,7 @@ export async function setSemanticCachedResponse(
   response: string,
   userId: string
 ): Promise<void> {
+  if (!isAdvancedAIOn('AI_SEMANTIC_CACHE_ENABLED')) return
   if (response.length > MAX_CACHED_RESPONSE_LENGTH) return
 
   try {

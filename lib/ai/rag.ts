@@ -4,6 +4,8 @@
  * Provides semantic search capabilities using pgvector embeddings.
  * Supports tasks, obrtnik profiles, messages, and offers.
  *
+ * Off unless AI_RAG_ENABLED=true: searches return nothing and no text leaves for an embedding.
+ *
  * Embedding providers (priority order):
  * 1. OpenAI text-embedding-3-small (1536 dim)
  * 2. Gemini text-embedding-004 (768 dim, padded to 1536)
@@ -11,6 +13,8 @@
 
 import { withBudget } from '@/lib/ai/budget'
 import { createClient } from '@supabase/supabase-js'
+import { isAdvancedAIOn } from './advanced-flags'
+import { asData } from './untrusted'
 import { env, hasOpenAI, hasGemini, hasVoyageAPI } from '@/lib/env'
 
 // Use service role for embedding operations
@@ -260,7 +264,8 @@ export async function storeEmbedding(
   recordId: string,
   text: string
 ): Promise<void> {
-  const embedding = await generateEmbedding(text)
+  if (!isAdvancedAIOn('AI_RAG_ENABLED')) return
+  const embedding = await generateEmbedding(sanitizeForPrompt(text, 8000))
 
   const { error } = await supabaseAdmin
     .from(table)
@@ -292,6 +297,7 @@ export async function backfillEmbeddings(
   let errors = 0
   let quotaErrors = 0
   let providerConfigErrors = 0
+  if (!isAdvancedAIOn('AI_RAG_ENABLED')) return { processed, errors, quotaErrors, providerConfigErrors }
 
   // Get records that need embedding backfill.
   // Primary signal: embedding_updated_at is null.
@@ -351,6 +357,7 @@ export async function searchTasks(
     categoryId?: string
   } = {}
 ): Promise<RAGContext['tasks']> {
+  if (!isAdvancedAIOn('AI_RAG_ENABLED')) return []
   const { threshold = 0.7, limit = 10, categoryId } = options
 
   const embedding = await generateEmbedding(query, options.onSpend)
@@ -385,6 +392,7 @@ export async function searchObrtniki(
     onlyAvailable?: boolean
   } = {}
 ): Promise<RAGContext['obrtniki']> {
+  if (!isAdvancedAIOn('AI_RAG_ENABLED')) return []
   const { threshold = 0.7, limit = 10 } = options
 
   const embedding = await generateEmbedding(query, options.onSpend)
@@ -414,6 +422,7 @@ export async function searchMessages(
     onSpend?: () => void
   } = {}
 ): Promise<RAGContext['messages']> {
+  if (!isAdvancedAIOn('AI_RAG_ENABLED')) return []
   const { threshold = 0.6, limit = 20 } = options
 
   const embedding = await generateEmbedding(query, options.onSpend)
@@ -444,6 +453,7 @@ export async function searchOffers(
     onSpend?: () => void
   } = {}
 ): Promise<RAGContext['offers']> {
+  if (!isAdvancedAIOn('AI_RAG_ENABLED')) return []
   const { threshold = 0.6, limit = 10 } = options
 
   const embedding = await generateEmbedding(query, options.onSpend)
@@ -466,12 +476,31 @@ export async function searchOffers(
 // RAG Context Building
 // ═══════════════════════════════════════════════════════════════════════════
 
+/** Of the found requests only those of this customer: another customer's text may hold a name or an address. */
+export async function onlyOwnTasks(tasks: RAGContext['tasks'], userId: string | undefined): Promise<NonNullable<RAGContext['tasks']>> {
+  if (!tasks?.length || !userId) return []
+  const { data } = await supabaseAdmin.from('tasks').select('id').eq('customer_id', userId).in('id', tasks.map((t) => t.id))
+  const own = new Set((data ?? []).map((row) => row.id))
+  return tasks.filter((task) => own.has(task.id))
+}
+
+async function onlyVerified(craftsmen: RAGContext['obrtniki']): Promise<NonNullable<RAGContext['obrtniki']>> {
+  if (!craftsmen?.length) return []
+  const { data } = await supabaseAdmin.from('obrtnik_profiles').select('id').eq('is_verified', true).in('id', craftsmen.map((c) => c.id))
+  const verified = new Set((data ?? []).map((row) => row.id))
+  return craftsmen.filter((craftsman) => verified.has(craftsman.id))
+}
+
 /**
- * Build comprehensive RAG context for an AI agent
+ * Build comprehensive RAG context for an AI agent.
+ * The caller must check that `userId` owns conversationId and taskId before it includes
+ * messages or offers.
  */
 export async function buildRAGContext(
   query: string,
   options: {
+    /** The signed-in user. Without it no requests are returned. */
+    userId?: string
     includeTasks?: boolean
     includeObrtniki?: boolean
     includeMessages?: boolean
@@ -483,7 +512,10 @@ export async function buildRAGContext(
     onSpend?: () => void
   } = {}
 ): Promise<RAGContext> {
+  if (!isAdvancedAIOn('AI_RAG_ENABLED')) return {}
+
   const {
+    userId,
     includeTasks = true,
     includeObrtniki = true,
     includeMessages = false,
@@ -497,11 +529,11 @@ export async function buildRAGContext(
   const context: RAGContext = {}
   const promises: Promise<void>[] = []
 
-  if (includeTasks) {
+  if (includeTasks && userId) {
     promises.push(
       searchTasks(query, { limit: maxPerSource, onSpend })
-        .then((results) => {
-          context.tasks = results
+        .then(async (results) => {
+          context.tasks = await onlyOwnTasks(results, userId)
         })
         .catch((e) => console.warn('RAG task search failed:', e))
     )
@@ -510,8 +542,8 @@ export async function buildRAGContext(
   if (includeObrtniki) {
     promises.push(
       searchObrtniki(query, { limit: maxPerSource, onSpend })
-        .then((results) => {
-          context.obrtniki = results
+        .then(async (results) => {
+          context.obrtniki = await onlyVerified(results)
         })
         .catch((e) => console.warn('RAG obrtniki search failed:', e))
     )
@@ -543,73 +575,38 @@ export async function buildRAGContext(
 }
 
 const SENSITIVE_PATTERNS = [
-  /\b[A-Z]{2}\d{2}\s?\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\b/g,    // IBAN
+  /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,7}(?:\s?[A-Z0-9]{1,3})?\b/g, // IBAN
   /\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g,             // credit card
-  /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g,   // email
+  /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,       // email
   /(?:geslo|password|lozinka|passwort)\s*[:=]\s*\S+/gi,        // password patterns
-  /\b0[1-9]\d[\s/-]?\d{3}[\s/-]?\d{3}\b/g,                    // SI phone numbers
+  /(?<![\w])(?:(?:\+|00)\s?386\s?(?:\(0\)\s?)?|0)[1-9]\d?(?:[\s/.-]?\d){6,7}(?!\d)/g, // SI phone numbers
 ]
 
-function sanitizeForPrompt(text: string): string {
-  let sanitized = text
+function sanitizeForPrompt(text: string | null | undefined, max = 200): string {
+  let sanitized = text ?? ''
   for (const pattern of SENSITIVE_PATTERNS) {
     sanitized = sanitized.replace(pattern, '[ODSTRANJENO]')
   }
-  return sanitized
+  return sanitized.slice(0, max)
 }
 
 /**
- * Format RAG context for inclusion in AI prompt
+ * RAG context as a data block for a *user* message (never the system prompt).
+ * Contacts are masked as a second layer; the first is that buildRAGContext only returns
+ * the user's own requests and conversations and public profiles of verified craftsmen.
  */
 export function formatRAGContextForPrompt(context: RAGContext): string {
-  const sections: string[] = []
+  const percent = (similarity: number) => `podobnost: ${(similarity * 100).toFixed(0)}%`
+  const sections = [
+    ['Vaša podobna povpraševanja', context.tasks?.map((t) => `${sanitizeForPrompt(t.title)} (${percent(t.similarity)}): ${sanitizeForPrompt(t.description)}`)],
+    ['Relevantni mojstri', context.obrtniki?.map((o) => `${sanitizeForPrompt(o.business_name)} (${percent(o.similarity)}): ${sanitizeForPrompt(o.description)}`)],
+    ['Pretekli pogovori', context.messages?.map((m) => `[${m.created_at}]: ${sanitizeForPrompt(m.message, 150)}`)],
+    ['Ponudbe za to povpraševanje', context.offers?.map((o) => `€${o.price_estimate}: ${sanitizeForPrompt(o.message, 150)}`)],
+  ] as const
 
-  if (context.tasks?.length) {
-    sections.push(
-      `## Podobna povpraševanja:\n${context.tasks
-        .map(
-          (t) =>
-            `- ${t.title} (podobnost: ${(t.similarity * 100).toFixed(0)}%): ${t.description?.slice(0, 200)}...`
-        )
-        .join('\n')}`
-    )
-  }
-
-  if (context.obrtniki?.length) {
-    sections.push(
-      `## Relevantni mojstri:\n${context.obrtniki
-        .map(
-          (o) =>
-            `- ${o.business_name} (podobnost: ${(o.similarity * 100).toFixed(0)}%): ${o.description?.slice(0, 200)}...`
-        )
-        .join('\n')}`
-    )
-  }
-
-  if (context.messages?.length) {
-    sections.push(
-      `## Pretekli pogovori:\n${context.messages
-        .map((m) => `- [${m.created_at}]: ${sanitizeForPrompt(m.message.slice(0, 150))}...`)
-        .join('\n')}`
-    )
-  }
-
-  if (context.offers?.length) {
-    sections.push(
-      `## Podobne ponudbe:\n${context.offers
-        .map((o) => `- €${o.price_estimate}: ${sanitizeForPrompt(o.message?.slice(0, 150) || '')}...`)
-        .join('\n')}`
-    )
-  }
-
-  if (sections.length === 0) return ''
-
-  const MAX_RAG_CHARS = 3000
-  let combined = ''
-  for (const section of sections) {
-    if (combined.length + section.length > MAX_RAG_CHARS) break
-    combined += (combined ? '\n\n' : '') + section
-  }
-
-  return `\n<context>\n${combined}\n</context>\n`
+  const text = sections
+    .filter(([, lines]) => lines?.length)
+    .map(([title, lines]) => `## ${title}:\n${lines!.map((line) => `- ${line}`).join('\n')}`)
+    .join('\n\n')
+  return asData('LiftGO', text, 3000)
 }

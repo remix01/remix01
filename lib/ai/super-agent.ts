@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { TextBlock } from '@anthropic-ai/sdk/resources/messages'
+import { isAdvancedAIOn } from '@/lib/ai/advanced-flags'
 import { runInE2B, type E2BExecutionResult } from '@/lib/ai/e2b'
 import { searchCodebase } from '@/lib/ai/warp-grep'
 import { getMorphFastApplyTool } from '@/lib/ai/morph'
@@ -68,6 +69,8 @@ export async function morphAndExecuteWithContext(
   originalCode: string,
   filePath: string
 ): Promise<SuperAgentResult> {
+  if (!isAdvancedAIOn('AI_SANDBOX_ENABLED')) throw new Error('[super-agent] AI_SANDBOX_ENABLED is not true')
+
   // Step 1: WarpGrep — locate relevant context
   const contextResult = await searchCodebase(`${taskDescription} file:${filePath}`)
   const relatedFiles = extractFileReferences(contextResult.summary).slice(0, 3)

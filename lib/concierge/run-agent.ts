@@ -10,6 +10,7 @@ import {
   type AgentExecutionOptions,
 } from '@/lib/ai/orchestrator'
 import { isAIAvailable } from '@/lib/ai/ai-guard'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 import { mapLegacyAgentType } from '@/lib/agents/ai-router'
 import { hasAnthropicAI } from '@/lib/env'
 import { isRouterOn } from '@/lib/llm/router'
@@ -49,10 +50,9 @@ export async function runConciergeAgent(input: AgentExecutionOptions): Promise<{
     if (isAIQuotaGuardOn()) await claimAgentCall(options.userId, options.agentType, options.requestId)
     else if (!isAIAvailable()) await assertAgentAllowed(options.userId, options.agentType)
 
-    const result = await callLLM([{ role: 'user', content: options.userMessage }], {
-      systemPrompt: [options.systemPromptOverride ?? POOL_SYSTEM_PROMPT, options.additionalContext]
-        .filter(Boolean)
-        .join('\n\n'),
+    const context = options.additionalContext ? asData('kontekst', options.additionalContext) : ''
+    const result = await callLLM([{ role: 'user', content: withData(options.userMessage, context) }], {
+      systemPrompt: [options.systemPromptOverride ?? POOL_SYSTEM_PROMPT, context && DATA_NOTICE].filter(Boolean).join('\n\n'),
       signal: options.abortSignal,
     })
 

@@ -10,14 +10,15 @@ This guide configures these environment variables on Vercel:
 
 1. Open **Google Cloud Console** and create/select your project.
 2. Save the **Project ID** (not project name). This is your `GOOGLE_PROJECT_ID`.
-3. Enable required APIs:
-   - Maps JavaScript API
-   - Places API
-   - Geocoding API
-   - Custom Search API (if using Programmable Search JSON API)
-4. Create API key for Maps/Search usage and restrict it:
-   - Application restriction: HTTP referrers (web)
-   - API restrictions: only required APIs above
+3. Enable only the **Geocoding API**. The code uses no other Maps API. Do not start using the Custom
+   Search JSON API: Google closes it on 1 January 2027 and nothing in this repository calls it.
+4. Create the key for `GOOGLE_MAPS_API_KEY`. The server uses it (`lib/google/geocoding.ts`), so:
+   - API restriction: Geocoding API only.
+   - **Not** "HTTP referrers": Google refuses such a key for server calls (`REQUEST_DENIED`), and the
+     log shows `geocoding_failed` with that reason.
+   - "IP addresses" works only with fixed outgoing addresses, which Vercel Functions do not have by default.
+     Without them, set a low daily quota for the Geocoding API.
+   - A map in the browser would need its own key, restricted to HTTP referrers.
 
 ## 2) Programmable Search Engine (CSE)
 
@@ -85,41 +86,5 @@ After deployment, verify with:
 vercel env ls
 ```
 
-You can also verify directly from the app health endpoint:
-
-```bash
-curl -s https://<your-domain>/api/health | jq .env.google
-```
-
-Expected shape:
-
-```json
-{
-  "mapsApiKey": true,
-  "searchEngineId": true,
-  "projectId": true,
-  "allConfigured": true
-}
-```
-
-This confirms the three Google variables are present in the running Vercel environment without exposing secret values.
-
-
-For full platform readiness (core + integrations + score):
-
-```bash
-curl -s https://<your-domain>/api/health | jq .env
-```
-
-Useful quick checks:
-
-```bash
-# Google only
-curl -s https://<your-domain>/api/health | jq .env.google
-
-# Completion score across key integrations
-curl -s https://<your-domain>/api/health | jq .env.score
-
-# Missing Stripe vars
-curl -s https://<your-domain>/api/health | jq .env.integrations.stripe.missing
-```
+`/api/health` does not report the Google variables. See `docs/GOOGLE_CLOUD_INTEGRATION.md` for the
+actual state.
