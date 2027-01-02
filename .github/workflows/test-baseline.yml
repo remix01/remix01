@@ -1,0 +1,46 @@
+name: Test baseline
+
+# No secrets and no real keys: the tests run with a closed network and an empty environment.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-baseline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup pnpm (Corepack)
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.9 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: The network guard stops every attempt
+        run: pnpm test:guard
+
+      - name: The comparison notices every kind of loss
+        run: node --test scripts/test-baseline-selftest.mjs
+
+      - name: Compare all tests with the recorded list
+        run: pnpm test:baseline
