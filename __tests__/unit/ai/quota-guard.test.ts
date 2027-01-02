@@ -48,7 +48,7 @@ jest.mock('@/lib/supabase-admin', () => ({
 // The orchestrator makes its own client
 jest.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: (t: string) => jest.requireMock('@/lib/supabase-admin').supabaseAdmin.from(t) }) }))
 jest.mock('@/lib/admin-auth', () => ({ ...jest.requireActual('@/lib/admin-auth'), requireAdmin: async () => ({ userId: 'admin', role: 'super_admin' }) }))
-jest.mock('@/lib/supabase/server', () => ({ createAdminClient: () => jest.requireMock('@/lib/supabase-admin').supabaseAdmin, createClient: async () => ({ auth: { getUser: async () => ({ data: { user: mockUser }, error: null }) } }) }))
+jest.mock('@/lib/supabase/server', () => ({ createAdminClient: () => jest.requireMock('@/lib/supabase-admin').supabaseAdmin, createClient: async () => ({ auth: { getUser: async () => ({ data: { user: mockUser }, error: null }) }, from: (t: string) => mockDb.client.from(t) }) }))
 jest.mock('@anthropic-ai/sdk', () => {
   const real = jest.requireActual('@anthropic-ai/sdk')
   return { __esModule: true, default: class { static APIError = real.default.APIError; messages = { create: mockCreate } } }
@@ -267,7 +267,7 @@ it.each([['offer-comparison', offerComparison], ['materials', materials], ['quot
     process.env.FEATURE_AI_MATERIALS_AGENT = '1'
     Object.assign(mockDb.tables, {
       obrtnik_profiles: [{ id: 'ana', subscription_tier: 'pro' }],
-      povprasevanja: [{ id: request, narocnik_id: 'ana', title: 'Cev' }],
+      povprasevanja: [{ id: request, narocnik_id: 'ana', obrtnik_id: 'ana', title: 'Cev' }],
       ponudbe: ['a', 'b'].map((id) => ({ id, povprasevanje_id: request, status: 'poslana' })),
     })
     const send = () => post(route, { povprasevanje_id: request, povprasevanjeId: request, work_description: 'Cev' })

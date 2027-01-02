@@ -12,6 +12,7 @@ import { loadAiUsageProfile, normalizeDailyUsageWindow, evaluateAgentTierAccess,
 import { logAgentUsage, recordAgentCost } from '@/lib/agents/usage-logging'
 import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
 import { validateAgentOutput, QuoteGeneratorSchema, buildStructuredOutputInstruction } from '@/lib/ai/structured-output'
+import { getRequestForCraftsman } from '@/lib/ai/request-access'
 
 export async function POST(req: NextRequest) {
   try {
@@ -39,20 +40,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Ni dostopa.', upgrade_required: true }, { status: 403 })
     }
 
+    // Before the quota, the search, the model and the draft
+    const pov = await getRequestForCraftsman(supabase, user.id, povprasevanje_id)
+    if (!pov) return NextResponse.json({ error: 'Povpraševanje ni najdeno.' }, { status: 404 })
+
     const dailyLimit = access.dailyLimit
     const profile = await loadAiUsageProfile(user.id)
     const effectiveUsed = await normalizeDailyUsageWindow(user.id, profile)
     if (effectiveUsed >= dailyLimit) {
       return NextResponse.json({ error: `Dnevni limit dosežen (${dailyLimit}).`, limit_reached: true }, { status: 429 })
     }
-
-    // Load povpraševanje
-    const { data: pov } = await supabaseAdmin
-      .from('povprasevanja')
-      .select('id, title, description, location_city, urgency, budget_min, budget_max, preferred_date_from, preferred_date_to')
-      .eq('id', povprasevanje_id)
-      .maybeSingle()
-    if (!pov) return NextResponse.json({ error: 'Povpraševanje ni najdeno.' }, { status: 404 })
 
     const agentDef = await getAgentDefinition('quote_generator')
     const context = {
