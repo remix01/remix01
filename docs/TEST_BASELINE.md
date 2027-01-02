@@ -1,6 +1,6 @@
 # Izhodišče testov
 
-Strojno berljiv in edini veljaven seznam je [`__tests__/baseline/baseline.json`](../__tests__/baseline/baseline.json): vsak test po imenu in izid. Stanje ob zapisu: **1891 uspešnih, 63 padlih, 8 datotek, ki se ne zaženejo**. Padli in nezagnani testi niso dokaz varnosti.
+Strojno berljiv in edini veljaven seznam je [`__tests__/baseline/baseline.json`](../__tests__/baseline/baseline.json): vsak test po imenu in izid. Stanje ob zapisu: **63 padlih, 8 datotek, ki se ne zaženejo**. Padli in nezagnani testi niso dokaz varnosti.
 
 ## Primerjava
 
