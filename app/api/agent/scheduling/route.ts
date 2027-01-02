@@ -5,7 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { confirmSchedulingRequest } from '@/lib/agent/scheduling/confirmAppointment'
 import { checkAIRateLimit, claimEndpointCall } from '@/lib/rate-limit/limiters'
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
-import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
+import { DATA_NOTICE, asData, clipFields, withData } from '@/lib/ai/untrusted'
 
 function success(payload: Record<string, unknown>) {
   return NextResponse.json({ ok: true, data: payload, ...payload })
@@ -128,13 +128,13 @@ Predlagaj 3 konkretne termine v naslednjih 14 dneh. Vrni JSON:
   "calendarIntegration": ${!!narocnikCal || !!obrtnikCal}
 }`
     // Texts of the request and wishes typed by the customer
-    const wishes = asData('delo in želje naročnika', {
-      delo: pov?.title || 'Ni navedeno',
+    const wishes = asData('delo in želje naročnika', clipFields({
       nujnost: pov?.urgency || 'normalno',
       preference: preferredDates || undefined,
       cas_dneva: preferredTimeOfDay || undefined,
+      delo: pov?.title || 'Ni navedeno',
       opombe: notes || undefined,
-    })
+    }, { nujnost: 50, preference: 4000, cas_dneva: 200, delo: 300, opombe: 4000 }), 10000)
 
     const claim = await claimEndpointCall(user.id, 'scheduling')
     const response = await claim.spend(() => getAnthropicClient().messages.create({

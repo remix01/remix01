@@ -212,7 +212,7 @@ describe('user text is never an instruction of the system', () => {
   })
 
   it('asData cuts long values and cannot be closed from inside', () => {
-    expect(asData('x', 'a'.repeat(50), 10)).toBe('<podatki vir="x">\naaaaaaaaaa…\n</podatki>')
+    expect(asData('x', 'a'.repeat(50), 10)).toBe('<podatki vir="x" skrajsano="da">\naaaaaaaaaa…\n</podatki>')
     expect(asData('x', { note: ATTACK }).match(/<\s*\/?\s*podatki/g)).toEqual(['<podatki', '</podatki'])
     expect(asData('x', '  ')).toBe('')
     expect(withData('Vprašanje', '', 'blok')).toBe('blok\n\nVprašanje')

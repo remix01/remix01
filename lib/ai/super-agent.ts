@@ -5,7 +5,7 @@ import { runInE2B, type E2BExecutionResult } from '@/lib/ai/e2b'
 import { searchCodebase } from '@/lib/ai/warp-grep'
 import { getMorphFastApplyTool } from '@/lib/ai/morph'
 import { selectModel } from '@/lib/model-router'
-import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
+import { DATA_NOTICE, asData, clipFields, withData } from '@/lib/ai/untrusted'
 
 export interface SuperAgentResult {
   diff: string
@@ -130,16 +130,15 @@ async function generateExecutionSummary(input: SummaryInput): Promise<string> {
   const apiKey = process.env.ANTHROPIC_API_KEY
   if (!apiKey) return 'Summary unavailable: ANTHROPIC_API_KEY not configured.'
 
-  const promptLines = [
-    `Task: ${input.taskDescription}`,
-    `File: ${input.filePath}`,
-    input.relatedFiles.length ? `Related files: ${input.relatedFiles.join(', ')}` : '',
-    `\nSandbox exit code: ${input.e2bResult.exitCode}`,
-    input.e2bResult.stdout ? `stdout:\n${input.e2bResult.stdout}` : '',
-    input.e2bResult.stderr ? `stderr:\n${input.e2bResult.stderr}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n')
+  // The exit code first and every text with its own limit: the output cannot hide that the run failed
+  const run = clipFields({
+    exit_code: input.e2bResult.exitCode,
+    task: input.taskDescription,
+    file: input.filePath,
+    related_files: input.relatedFiles.length ? input.relatedFiles.join(', ') : undefined,
+    stderr: input.e2bResult.stderr || undefined,
+    stdout: input.e2bResult.stdout || undefined,
+  }, { task: 3000, file: 300, related_files: 1000, stderr: 7000, stdout: 7000 })
 
   try {
     const anthropic = new Anthropic({ apiKey })
@@ -150,7 +149,7 @@ async function generateExecutionSummary(input: SummaryInput): Promise<string> {
       messages: [
         {
           role: 'user',
-          content: withData('Summarize what the code modification did and whether it succeeded.', asData('code run', promptLines, 20000)),
+          content: withData('Summarize what the code modification did and whether it succeeded.', asData('code run', run, 20000)),
         },
       ],
     })

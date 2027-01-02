@@ -95,3 +95,48 @@ it('does not cache failed or invalid analyses', async () => {
   expect((await call(MINE, { id: 'o1' })).status).toBe(500)
   expect(store.size).toBe(0)
 })
+
+describe('an incomplete comparison never looks complete', () => {
+  const seed = (count: number, message: (i: number) => string) => {
+    mockDb.tables.ponudbe = Array.from({ length: count }, (_, i) => ({ id: `p${i}`, povprasevanje_id: MINE, message: message(i), price_estimate: 7000 + i, price_type: 'fiksna', obrtnik: null }))
+    return mockDb.tables.ponudbe.map(({ id }) => ({ id }))
+  }
+  const answer = (ids: string[], redFlags: string[] = []) =>
+    executeAgent.mockResolvedValue({ response: JSON.stringify({ comparisonTable: ids.map((offerId) => ({ offerId })), highlights: { bestValue: 'p0' }, redFlags }) })
+  const flags = async (offers: object[]) => (await call(MINE, ...offers)).body.data.redFlags
+
+  it('keeps all 2000 characters of every message when there are few offers', async () => {
+    const offers = seed(10, () => `${'"'.repeat(1900)}${'a'.repeat(83)} DDV ni vključen!`)
+    answer(offers.map(({ id }: any) => id))
+    expect(mockDb.tables.ponudbe[0].message).toHaveLength(2000)
+    expect(await flags(offers)).toEqual([])
+    expect(prompt().match(/DDV ni vključen!"/g)).toHaveLength(10)
+    expect(prompt()).not.toContain('message_truncated": true')
+  })
+
+  it('tells the model and the customer about a cut message, whatever the model answers and also from the cache', async () => {
+    const offers = seed(2, (i) => (i ? 'Kratko' : 'a'.repeat(2001)))
+    answer(['p0', 'p1'])
+    const expected = [expect.stringMatching(/ni popolna.*celotnega sporočila.*: 1\)/)]
+    expect(await flags(offers)).toEqual(expected)
+    expect(prompt().match(/"message_truncated": true,/g)).toHaveLength(1)
+    expect(await flags(offers)).toEqual(expected)
+    expect(executeAgent).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps every price with 200 long offers, and says how many are left out of more', async () => {
+    const offers = seed(203, () => '"\n'.repeat(5000))
+    answer(Array.from({ length: 200 }, (_, i) => `p${i}`), ['Cena p1 je nizka'])
+    const found = await flags(offers)
+    expect(found).toEqual([expect.stringContaining('ponudb: 200)'), expect.stringContaining('izpuščenih: 3)'), 'Cena p1 je nizka'])
+    for (let i = 0; i < 200; i++) expect(prompt()).toContain(`"price_estimate": ${7000 + i},`)
+    expect(prompt()).toContain('Manjka 3 ponudb')
+    expect(prompt()).not.toContain('skrajsano="da"')
+  })
+
+  it('notices offers that the model left out of the table', async () => {
+    const offers = seed(3, () => 'Pridem')
+    answer(['p0', 'p2'])
+    expect(await flags(offers)).toEqual([expect.stringContaining('manjka jih: 1)')])
+  })
+})
