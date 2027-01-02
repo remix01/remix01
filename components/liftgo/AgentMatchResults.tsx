@@ -12,6 +12,7 @@ interface MatchResult {
   score: number
   reasons: string[]
   estimatedPrice?: string
+  paidPlacement?: boolean
 }
 
 interface AgentMatchResultsProps {
@@ -126,6 +127,11 @@ export function AgentMatchResults({ povprasevanjeId, onSelectObrtnik, afterResul
                   <div className="mb-3 flex items-center justify-between">
                     <h4 className="text-lg font-bold text-gray-900">
                       {match.businessName}
+                      {match.paidPlacement && (
+                        <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-normal text-amber-800">
+                          Plačana prednost
+                        </span>
+                      )}
                     </h4>
                     <Badge className={`${getScoreBadgeColor(match.score)} text-sm font-semibold`}>
                       {match.score}/100

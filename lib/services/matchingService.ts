@@ -15,7 +15,7 @@ export const matchingService = {
    * Find matches for a service request
    * Business logic extracted from POST /api/matching
    * 
-   * Returns raw match results without side effects.
+   * Returns raw match results. Searching again must not alert anyone, so only the log row is written.
    */
   async findMatches(
     requestId: string,
@@ -54,7 +54,7 @@ export const matchingService = {
       lat,
       lng,
       categoryId,
-    })
+    }, { alertAdmins: false })
 
     return {
       matches: result.matches || [],

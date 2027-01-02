@@ -13,6 +13,7 @@ interface Match {
   isVerified: boolean
   categoryMatch: boolean
   distanceKm?: number
+  paidPlacement?: boolean
 }
 
 interface InstantMatchPanelProps {
@@ -146,8 +147,12 @@ export function InstantMatchPanel({ povprasevanjeId, afterResults }: InstantMatc
                   {match.categoryMatch && (
                     <span className="text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded">Kategorija ✓</span>
                   )}
+                  {match.paidPlacement && (
+                    <span className="text-xs bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">Plačana prednost</span>
+                  )}
                 </div>
                 <div className="flex items-center gap-3 mt-0.5">
+                  {!(match.avgRating > 0) && <span className="text-xs text-slate-500">Še brez ocen</span>}
                   {match.avgRating > 0 && (
                     <span className="flex items-center gap-1 text-xs text-slate-600">
                       <Star className="w-3 h-3 fill-yellow-400 text-yellow-400" />

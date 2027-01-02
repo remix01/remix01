@@ -30,8 +30,10 @@ export interface PermissionCheckResult {
 export const toolRegistry: Record<string, {
   requiredRole: Role
   ownershipChecks?: Array<{
-    resource: 'inquiry' | 'offer' | 'escrow'
+    resource: 'inquiry' | 'offer' | 'escrow' | 'povprasevanje'
     paramKey: string
+    /** Refuse the call when the id is missing, instead of skipping the check */
+    required?: boolean
   }>
 }> = {
   // Escrow tools
@@ -61,6 +63,13 @@ export const toolRegistry: Record<string, {
   },
   'inquiry.create': {
     requiredRole: 'guest', // Inquiries can be created by anyone
+  },
+
+  // Recommended craftsmen for the customer's own povpraševanje (read-only). Ownership decides, not
+  // the role: a customer whose profile has no role yet counts as 'guest'. The route refuses guests (401).
+  'agent.match': {
+    requiredRole: 'guest',
+    ownershipChecks: [{ resource: 'povprasevanje', paramKey: 'povprasevanjeId', required: true }],
   },
 
   // Offer tools
@@ -137,6 +146,7 @@ export async function checkPermission(
       for (const check of toolPermission.ownershipChecks) {
         const resourceId = params[check.paramKey]
         if (!resourceId) {
+          if (check.required) return { allowed: false, error: 'Forbidden', code: 403 }
           continue // Skip if param not provided
         }
 

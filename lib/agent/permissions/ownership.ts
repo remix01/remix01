@@ -6,7 +6,7 @@
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { Role } from './roles'
 
-type ResourceType = 'inquiry' | 'offer' | 'escrow'
+type ResourceType = 'inquiry' | 'offer' | 'escrow' | 'povprasevanje'
 
 /**
  * Check if user owns a resource or is an admin
@@ -62,6 +62,20 @@ export async function assertOwnership(
         }
 
         if (data.partner_id !== userId && userRole !== 'partner') {
+          throw new OwnershipError('Forbidden')
+        }
+        break
+      }
+
+      case 'povprasevanje': {
+        const { data, error } = await supabaseAdmin
+          .from('povprasevanja')
+          .select('narocnik_id')
+          .eq('id', id)
+          .maybeSingle()
+
+        if (error) throw error
+        if (!data || !data.narocnik_id || data.narocnik_id !== userId) {
           throw new OwnershipError('Forbidden')
         }
         break

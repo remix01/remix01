@@ -7,6 +7,10 @@ import { z } from 'zod'
 
 // Define Zod schemas for each tool
 const toolSchemas = {
+  'agent.match': z.object({
+    povprasevanjeId: z.string().uuid('Invalid povpraševanje ID'),
+  }),
+
   // Inquiry tools
   createInquiry: z.object({
     title: z.string().min(3, 'Title must be at least 3 characters').max(200),

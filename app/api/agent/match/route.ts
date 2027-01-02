@@ -1,30 +1,66 @@
 import { isStructuredError } from '@/lib/utils/error'
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { matchObrtnikiForPovprasevanje } from '@/lib/agent/liftgo-agent'
 import { runRouteGuardrails } from '@/lib/agents/guardrails-access'
-import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
+import { handleAuthError } from '@/lib/api/auth-errors'
+import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
 
+const bodySchema = z.object({ povprasevanjeId: z.string().uuid() })
+
+/**
+ * Recommended craftsmen for the customer's own povpraševanje. Uses the shared matcher, no AI model,
+ * so it does not count in the AI quota. Leads and notifications are sent when the request is created.
+ */
 export async function POST(request: NextRequest) {
   try {
-    const security = await validateAIRequest(request, { skipQuotaCheck: true })
-    if ('error' in security) return security.error
-    const { context: secCtx } = security
-
-    const { povprasevanjeId } = await request.json()
-
-    if (!povprasevanjeId) {
+    const supabase = await createClient()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError) return handleAuthError(authError)
+    if (!user) {
+      const message = 'Nepooblaščen dostop.'
       return NextResponse.json(
-        { error: 'povprasevanjeId je obvezen' },
+        { ok: false, error: message, canonical_error: { code: 'UNAUTHORIZED', message } },
+        { status: 401 }
+      )
+    }
+
+    const rateLimited = await checkAIRateLimit(request, user.id)
+    if (rateLimited) return rateLimited
+
+    const body: unknown = await request.json().catch(() => null)
+    const parsed = bodySchema.safeParse(body)
+    if (!parsed.success) {
+      const missing = !(body as { povprasevanjeId?: unknown } | null)?.povprasevanjeId
+      return NextResponse.json(
+        { error: missing ? 'povprasevanjeId je obvezen' : 'povprasevanjeId ni veljaven' },
         { status: 400 }
+      )
+    }
+    const { povprasevanjeId } = parsed.data
+
+    // Ownership comes before anything else that reads or writes. A foreign and
+    // an unknown id get the same answer, so ids cannot be probed.
+    const { data: povprasevanje, error: ownerError } = await supabase
+      .from('povprasevanja')
+      .select('narocnik_id')
+      .eq('id', povprasevanjeId)
+      .maybeSingle()
+
+    if (ownerError) throw ownerError
+    if (!povprasevanje || povprasevanje.narocnik_id !== user.id) {
+      return NextResponse.json(
+        { error: 'Nimate dostopa do tega povpraševanja' },
+        { status: 403 }
       )
     }
 
     // Run guardrails via shared route policy helper
     try {
       await runRouteGuardrails('agent.match', { povprasevanjeId }, {
-        id: secCtx.userId,
+        id: user.id,
         email: undefined,
       })
     } catch (error: unknown) {
@@ -34,22 +70,6 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Verify ownership
-    const supabase = await createClient()
-    const { data: povprasevanje } = await supabase
-      .from('povprasevanja')
-      .select('narocnik_id')
-      .eq('id', povprasevanjeId)
-      .single()
-
-    if (!povprasevanje || povprasevanje.narocnik_id !== secCtx.userId) {
-      return NextResponse.json(
-        { error: 'Nimate dostopa do tega povpraševanja' },
-        { status: 403 }
-      )
-    }
-
-    // 4. Call agent
     const result = await matchObrtnikiForPovprasevanje(povprasevanjeId)
 
     if (result.error) {
@@ -59,7 +79,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // 5. Save results to Supabase
+    // Keep the result for the admin statistics
     // (only the service role may write agent_matches)
     const { error: insertError } = await supabaseAdmin
       .from('agent_matches' as any)
