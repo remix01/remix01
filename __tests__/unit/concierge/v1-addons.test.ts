@@ -25,7 +25,7 @@ jest.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: {
 jest.mock('@/lib/ai-cache', () => ({ buildCacheKey: (k: string) => k, getCachedResponse: async () => null, setCachedResponse: async () => {} }))
 jest.mock('@/lib/dal/categories', () => ({ getActiveCategoriesPublic: async () => [{ slug: 'vodovodna-dela', name: 'Vodovodna dela' }] }))
 jest.mock('@/lib/dal/obrtniki', () => ({ listVerifiedObrtniki: () => masters() }))
-jest.mock('@/lib/ai/ai-guard', () => ({ ...jest.requireActual('@/lib/ai/ai-guard'), isAIAvailable: () => true }))
+jest.mock('@/lib/ai/ai-guard', () => ({ ...jest.requireActual('@/lib/ai/ai-guard'), isAIAvailable: () => process.env.TEST_CIRCUIT_OPEN !== 'true' }))
 jest.mock('@/lib/ai/provider-pool', () => ({ getAnthropicClient: () => ({ messages: { create } }) }))
 jest.mock('@/lib/ai/providers', () => ({ ...jest.requireActual('@/lib/ai/providers'), chat: (...args: unknown[]) => chat(...args) }))
 jest.mock('@/lib/env', () => ({ ...jest.requireActual('@/lib/env'), hasAnthropicAI: () => process.env.TEST_POOL_HAS_CLAUDE === 'true', hasOpenAI: () => true, hasGemini: () => true }))
@@ -41,7 +41,7 @@ import { assertAgentAllowed, QuotaExceededError } from '@/lib/ai/orchestrator'
 import { FALLBACK_REPLY } from '@/lib/concierge/reply'
 import { isPaused, reportOutcome } from '@/lib/llm/router'
 
-const FLAGS = ['CONCIERGE_TRACE_ENABLED', 'CONCIERGE_EVIDENCE_ENABLED', 'LLM_POOL_ENABLED', 'LLM_ROUTER_ENABLED', 'TEST_POOL_HAS_CLAUDE']
+const FLAGS = ['CONCIERGE_TRACE_ENABLED', 'CONCIERGE_EVIDENCE_ENABLED', 'LLM_POOL_ENABLED', 'LLM_ROUTER_ENABLED', 'TEST_POOL_HAS_CLAUDE', 'TEST_CIRCUIT_OPEN']
 const output = {
   reply: 'Zaprite ventil.', topic: 'new_job', actions: [],
   slots: { category: 'vodovodna-dela', description: 'Pušča cev', location: 'Koper' },
@@ -238,6 +238,27 @@ describe('LLM pool', () => {
     } finally {
       reportOutcome('anthropic', true)
       reportOutcome('openai', true)
+    }
+  })
+
+  it('a refusal of OpenAI is final, and an open circuit stops OpenAI too', async () => {
+    process.env.LLM_ROUTER_ENABLED = process.env.TEST_POOL_HAS_CLAUDE = 'true'
+    signIn('u1')
+    for (let i = 0; i < 3; i++) reportOutcome('anthropic', false)
+    const request = jest.spyOn(global, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+      id: 'x', choices: [{ message: { refusal: 'Ne.' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1000, completion_tokens: 200 },
+    })))
+    try {
+      expect((await ask()).data.reply).toBe(FALLBACK_REPLY.sl)
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(create).not.toHaveBeenCalled()
+      expect(chat).not.toHaveBeenCalled()
+      expect(usage).toEqual([expect.objectContaining({ cost_usd: 0.0002 })])
+      process.env.TEST_CIRCUIT_OPEN = 'true'
+      await ask()
+      expect(request).toHaveBeenCalledTimes(1)
+    } finally {
+      reportOutcome('anthropic', true)
     }
   })
 

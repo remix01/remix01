@@ -1,4 +1,5 @@
 import { CLAUDE_COSTS, claudeParams, GEMINI_MODEL, OPENAI_MODEL } from '@/lib/ai/models'
+import { isAIAvailable } from '@/lib/ai/ai-guard'
 import { costUsd } from '@/lib/ai/budget'
 import { calculateCost, chat, type ChatMessage } from '@/lib/ai/providers'
 import { askOpenAI, fallbackModel, isProviderFault, isRouterOn, reportOutcome } from '@/lib/llm/router'
@@ -39,6 +40,8 @@ export interface PoolResult {
   model: string
   usage: { inputTokens: number; outputTokens: number }
   costUsd: number
+  /** The model declined the question. That is final: nobody else is asked. */
+  refused?: boolean
 }
 
 export type ProviderCall = (messages: ChatMessage[], options: PoolOptions) => Promise<PoolResult>
@@ -104,7 +107,8 @@ const routedOpenAI: Pick<Provider, 'call' | 'maxCost'> = {
     })
     const content = answer.content.map((block) => (block.type === 'text' ? block.text : '')).join('')
     // The same checks as in callLLM. A refusal is an answer, one that the caller cannot use is a failure.
-    reportOutcome('openai', answer.stop_reason === 'refusal' || Boolean(content.trim() && (validate?.(content) ?? true)))
+    const refused = answer.stop_reason === 'refusal'
+    reportOutcome('openai', refused || Boolean(content.trim() && (validate?.(content) ?? true)))
     const { input_tokens: inputTokens, output_tokens: outputTokens } = answer.usage
     return {
       content,
@@ -112,6 +116,7 @@ const routedOpenAI: Pick<Provider, 'call' | 'maxCost'> = {
       model,
       usage: { inputTokens, outputTokens },
       costUsd: costUsd(model, inputTokens, outputTokens),
+      refused,
     }
   },
   maxCost: (messages, { systemPrompt, maxTokens = DEFAULT_MAX_TOKENS }) =>
@@ -146,7 +151,8 @@ const callOllama: ProviderCall = async (messages, options) => {
 const PROVIDERS: ProviderMap = {
   anthropic: { available: hasAnthropicAI, ...viaExistingClient('anthropic') },
   openai: {
-    available: hasOpenAI,
+    // chat() checks the shared circuit breaker itself, the way of the router does not.
+    available: () => hasOpenAI() && (!isRouterOn() || isAIAvailable()),
     call: (...args) => (isRouterOn() ? routedOpenAI : legacyOpenAI).call(...args),
     maxCost: (...args) => (isRouterOn() ? routedOpenAI : legacyOpenAI).maxCost!(...args),
   },
@@ -204,6 +210,7 @@ export async function callLLM(
       continue
     }
     let answered = false
+    let refused = false
     try {
       const result = await runAttempt(
         (signal) => provider.call(messages, { ...options, signal }),
@@ -211,6 +218,7 @@ export async function callLLM(
         options.signal
       )
       answered = true
+      refused = Boolean(result.refused)
       spent.inputTokens += result.usage.inputTokens
       spent.outputTokens += result.usage.outputTokens
       spent.costUsd += result.costUsd
@@ -223,6 +231,7 @@ export async function callLLM(
       options.signal?.throwIfAborted()
       const reason = err instanceof Error ? err.message : 'unknown'
       failures.push({ provider: name, reason })
+      if (refused) break
       console.warn(`[llm/pool] ${name} failed, trying next`)
     }
   }
