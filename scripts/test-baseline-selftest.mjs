@@ -57,6 +57,7 @@ test('an error outside the tests that is gone is a fix, but not when the file is
   const key = '(error outside the tests)'
   const known = { 'a.test.ts': { one: 'passed', [key]: 'failed' } }
   const changes = (now) => Object.fromEntries(Object.entries(compare(known, now)).filter(([, tests]) => tests.length))
+  assert.deepEqual(changes(known), {})
   assert.deepEqual(changes({ 'a.test.ts': { one: 'passed' } }), { fixed: [`a.test.ts › ${key}`] })
   assert.deepEqual(changes({ 'a.test.ts': {} }), { missing: ['a.test.ts › one'], fixed: [`a.test.ts › ${key}`] })
   assert.deepEqual(changes({}), { missing: ['a.test.ts › one', `a.test.ts › ${key}`] })
