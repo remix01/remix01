@@ -20,7 +20,7 @@ Testi, ki potrebujejo strežnik ali bazo, naj tečejo tako; `TEST_ALLOW_LOCAL_PO
 | Ukaz | Obseg |
 |---|---|
 | `pnpm test:database` | Pravi Postgres 16, zgrajen iz vseh `supabase/migrations`. Plačila, spori, ponudbe, povpraševanja, sporočila, skrbniške vloge in sled: kdo vidi, kdo sme spremeniti, česa baza ne sprejme |
-| `pnpm test:server` | Pravi strežnik Next.js: 17 zahtev brez prijave, brez podpisa Stripe ali z napačnim ključem. Vse morajo biti zavrnjene |
+| `pnpm test:server` | Pravi strežnik Next.js: 18 zahtev brez prijave, s tuje strani, brez podpisa Stripe ali z napačnim ključem. Vsaka mora biti zavrnjena s točno določenim odgovorom |
 | `__tests__/unit/money/` | Ponudbe samo v svojem imenu; znesek in provizija iz baze; paket sledi Stripu; izplačilni račun; 401 na vseh poteh agentov; vnos v sled za vsako spremembo plačila |
 
 `__tests__/database/supabase.sql` nadomešča samo tisto, kar projekt Supabase ponudi pred prvo migracijo. Baza zato ni kopija produkcije: dokazuje pravila iz migracij, ne morebitnih ročnih sprememb.
