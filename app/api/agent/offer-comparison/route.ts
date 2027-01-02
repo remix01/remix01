@@ -3,14 +3,11 @@ import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { checkAIRateLimit, claimEndpointCall } from '@/lib/rate-limit/limiters'
-import { DATA_NOTICE, asData, clip, withData } from '@/lib/ai/untrusted'
-import { comparisonWarnings, fitOffers, missingNotice } from '@/lib/ai/offers-prompt'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
+import { COMPARISON_MAX, OFFER_COLUMNS, comparisonWarnings, describeOffer, fitOffers, missingNotice } from '@/lib/ai/offers-prompt'
 import { buildRAGContext, formatRAGContextForPrompt } from '@/lib/ai/rag'
 import { validateAgentOutput, OfferComparisonSchema, buildStructuredOutputInstruction } from '@/lib/ai/structured-output'
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
-
-const OFFERS_ROOM = 20_000
-const BUSINESS_NAME_MAX = 100
 
 function success(payload: Record<string, unknown>) {
   return NextResponse.json({ ok: true, data: payload, ...payload })
@@ -63,22 +60,7 @@ export async function POST(req: NextRequest) {
     // Load ponudbe with obrtnik info
     const { data: ponudbe } = await supabaseAdmin
       .from('ponudbe')
-      .select(`
-        id,
-        message,
-        price_estimate,
-        price_type,
-        available_date,
-        status,
-        created_at,
-        obrtnik:obrtnik_profiles(
-          business_name,
-          avg_rating,
-          total_reviews,
-          is_verified,
-          response_time_hours
-        )
-      `)
+      .select(OFFER_COLUMNS)
       .eq('povprasevanje_id', povprasevanjeId)
       .eq('status', 'poslana')
       .order('id')
@@ -88,20 +70,7 @@ export async function POST(req: NextRequest) {
     }
 
     // The craftsmen wrote the names and messages: each has its own limit, so none can push out another offer
-    const fitted = fitOffers(ponudbe.map((p) => {
-      const o = p.obrtnik as any
-      return {
-        id: p.id,
-        mojster: clip(o?.business_name || 'Neznan', BUSINESS_NAME_MAX),
-        ocena: `${o?.avg_rating?.toFixed(1) || 'N/A'}/5 (${o?.total_reviews || 0} ocen)`,
-        verificiran: o?.is_verified ? 'Da' : 'Ne',
-        odzivni_cas: o?.response_time_hours ? `${o.response_time_hours}h` : 'N/A',
-        cena: p.price_estimate ? `${p.price_estimate} EUR` : 'Po dogovoru',
-        vrsta_cene: p.price_type === 'fiksna' ? 'fiksna' : p.price_type === 'ocena' ? 'ocena' : 'po ogledu',
-        razpolozljivost: p.available_date ? new Date(p.available_date).toLocaleDateString('sl-SI') : 'Ni navedena',
-        message: p.message || 'Ni sporočila',
-      }
-    }), OFFERS_ROOM)
+    const fitted = fitOffers(ponudbe.map(describeOffer), COMPARISON_MAX)
 
     // Before the search, because that can already pay for an embedding
     const claim = await claimEndpointCall(user.id, 'offer-comparison')
@@ -129,7 +98,7 @@ Analiziraš ponudbe mojstrov in pomagaš stranki izbrati najboljšo.
 Vedno odgovarjaš v slovenščini.
 ${DATA_NOTICE}${structuredInstruction}`
 
-    const userPrompt = `${withData('Analiziraj zgornje ponudbe za to povpraševanje.', ragSection, asData('povpraševanje', povprasevanje.title, 500), asData('ponudbe', fitted.offers, OFFERS_ROOM))}
+    const userPrompt = `${withData('Analiziraj zgornje ponudbe za to povpraševanje.', ragSection, asData('povpraševanje', povprasevanje.title, 500), asData('ponudbe', fitted.offers, COMPARISON_MAX))}
 
 Pripravi JSON z naslednjo strukturo:
 {

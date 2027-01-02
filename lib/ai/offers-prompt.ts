@@ -73,3 +73,41 @@ export function comparisonWarnings({ offers, cut, omitted }: ReturnType<typeof f
     unlisted > 0 && `Primerjava ni popolna: AI v tabeli ni navedel vseh ponudb (manjka jih: ${unlisted}).`,
   ].filter((warning): warning is string => !!warning)
 }
+
+/** Room for the comparison a customer starts on the page of a request. */
+export const COMPARISON_MAX = 20_000
+const BUSINESS_NAME_MAX = 100
+
+/** Columns that describeOffer() needs. */
+export const OFFER_COLUMNS = `
+        id,
+        message,
+        price_estimate,
+        price_type,
+        available_date,
+        status,
+        created_at,
+        obrtnik:obrtnik_profiles(
+          business_name,
+          avg_rating,
+          total_reviews,
+          is_verified,
+          response_time_hours
+        )
+      `
+
+/** An offer from the database as the model sees it. The name has its own limit, because a craftsman writes it. */
+export function describeOffer(p: any): Offer & Record<string, unknown> {
+  const o = p.obrtnik
+  return {
+    id: p.id,
+    mojster: clip(o?.business_name || 'Neznan', BUSINESS_NAME_MAX),
+    ocena: `${o?.avg_rating?.toFixed(1) || 'N/A'}/5 (${o?.total_reviews || 0} ocen)`,
+    verificiran: o?.is_verified ? 'Da' : 'Ne',
+    odzivni_cas: o?.response_time_hours ? `${o.response_time_hours}h` : 'N/A',
+    cena: p.price_estimate ? `${p.price_estimate} EUR` : 'Po dogovoru',
+    vrsta_cene: p.price_type === 'fiksna' ? 'fiksna' : p.price_type === 'ocena' ? 'ocena' : 'po ogledu',
+    razpolozljivost: p.available_date ? new Date(p.available_date).toLocaleDateString('sl-SI') : 'Ni navedena',
+    message: p.message || 'Ni sporočila',
+  }
+}

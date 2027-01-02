@@ -8,7 +8,9 @@ import { selectModel, estimateCost } from '@/lib/model-router'
 import { getAgentDefinition } from '@/lib/agents/ai-definitions'
 import { AGENT_META } from '@/lib/agents/ai-router'
 import type { AIAgentType } from '@/lib/agents/ai-router'
-import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
+import { DATA_NOTICE, asData, clipFields, withData } from '@/lib/ai/untrusted'
+import { COMPARISON_MAX, OFFER_COLUMNS, comparisonWarnings, describeOffer, fitOffers, missingNotice } from '@/lib/ai/offers-prompt'
+import { getRequestAccess } from '@/lib/ai/request-access'
 import {
   loadAiUsageProfile,
   normalizeDailyUsageWindow,
@@ -37,6 +39,8 @@ type StoredMessage = {
   role: 'user' | 'agent'
   content: string
   timestamp: number
+  /** The request whose offers were compared. One conversation holds them all. */
+  povprasevanjeId?: string
 }
 
 type Params = { params: Promise<{ agentType: string }> }
@@ -128,9 +132,22 @@ export async function POST(req: NextRequest, { params }: Params) {
     // Load agent definition + system prompt
     const agentDef = await getAgentDefinition(agentType)
 
+    // Offers are never taken from the browser: it says only which request, and only the owner may compare
+    const comparing = agentType === 'offer_comparison' && context && Object.keys(context).length > 0
+    const povprasevanjeId = comparing ? context.povprasevanjeId : undefined
+    if (comparing && typeof povprasevanjeId !== 'string') {
+      return fail('Osvežite stran in poskusite znova.', 400, 'VALIDATION_ERROR')
+    }
+    const comparison = comparing ? await loadComparison(user.id, povprasevanjeId) : null
+    if (comparing && !comparison) return fail('Povpraševanje ni najdeno.', 404, 'NOT_FOUND')
+    // The button also counts declined and withdrawn offers; without two open ones nothing is paid
+    if (comparison && comparison.count < 2) {
+      return fail('Za primerjavo potrebujete vsaj 2 aktivni ponudbi.', 400, 'VALIDATION_ERROR')
+    }
+
     // The context comes from the browser: data next to the question, not part of the instructions
-    const contextData = context && Object.keys(context).length > 0 ? asData('kontekst', context) : ''
-    const systemPrompt = contextData ? `${agentDef.system_prompt}\n\n${DATA_NOTICE}` : agentDef.system_prompt
+    const contextData = comparison?.data ?? (context && Object.keys(context).length > 0 ? asData('kontekst', context) : '')
+    const systemPrompt = [agentDef.system_prompt, contextData && DATA_NOTICE, comparison?.notice].filter(Boolean).join('\n\n')
 
     // Load conversation history for this agent
     const { data: conv } = await supabaseAdmin
@@ -153,7 +170,9 @@ export async function POST(req: NextRequest, { params }: Params) {
     const typedConv = conv ? { id: conv.id, messages: history } : null
 
     // Keep last N messages for context window efficiency
-    const claudeMessages = history.slice(-AI_CONFIG.HISTORY_CONTEXT_LIMIT).map(m => ({
+    // Answers about the offers of another request would be wrong here
+    const relevant = comparing ? history.filter((m) => m.povprasevanjeId === povprasevanjeId) : history
+    const claudeMessages = relevant.slice(-AI_CONFIG.HISTORY_CONTEXT_LIMIT).map(m => ({
       role: (m.role === 'agent' ? 'assistant' : 'user') as 'user' | 'assistant',
       content: m.content,
     }))
@@ -212,6 +231,8 @@ export async function POST(req: NextRequest, { params }: Params) {
       .filter(b => b.type === 'text')
       .map(b => (b as { type: 'text'; text: string }).text)
       .join('')
+      // Written here and not left to the model: an incomplete comparison must never look complete
+      .concat(...(comparison?.warnings ?? []).map((warning) => `\n\n⚠️ ${warning}`))
 
     const inputTokens = response.usage.input_tokens
     const outputTokens = response.usage.output_tokens
@@ -219,7 +240,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     const modelShortName = modelSelection.modelId.includes('haiku') ? 'haiku-4' : 'sonnet-4'
 
     if (cacheKey) await setCachedResponse(cacheKey, assistantText)
-    await persistConversation(user.id, agentType, typedConv, history, message, assistantText)
+    await persistConversation(user.id, agentType, typedConv, history, message, assistantText, povprasevanjeId)
     await logUsage(user.id, agentType, modelShortName, inputTokens, outputTokens, costUsd, responseMs, cacheKey, message)
 
     console.log(`[agent/${agentType}] model=${modelSelection.modelId} tokens=${inputTokens}+${outputTokens} cost=$${costUsd.toFixed(6)}`)
@@ -262,6 +283,11 @@ export async function GET(req: NextRequest, { params }: Params) {
       .limit(1)
       .maybeSingle()
 
+    // The dialog of a request shows only the comparison of its own offers
+    const povprasevanjeId = req.nextUrl.searchParams.get('povprasevanjeId')
+    if (povprasevanjeId && Array.isArray(data?.messages)) {
+      return success({ messages: data.messages.filter((m: any) => m?.povprasevanjeId === povprasevanjeId) })
+    }
     return success({ messages: data?.messages ?? [] })
   } catch {
     return success({ messages: [] })
@@ -280,6 +306,22 @@ export async function DELETE(req: NextRequest, { params }: Params) {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return fail('Nepooblaščen dostop.', 401, 'UNAUTHORIZED')
 
+    // The dialog of a request shows only its own comparison, so it clears only that one
+    const povprasevanjeId = req.nextUrl.searchParams.get('povprasevanjeId')
+    if (povprasevanjeId) {
+      const { data, error } = await supabaseAdmin.from('ai_agent_conversations').select('id, messages')
+        .eq('user_id', user.id).eq('agent_type', agentType).eq('status', 'active')
+      if (error) return fail('Pogovora ni bilo mogoče počistiti.', 500, 'INTERNAL_ERROR')
+      for (const { id, messages } of data ?? []) {
+        if (!Array.isArray(messages)) continue
+        const kept = messages.filter((m: any) => m?.povprasevanjeId !== povprasevanjeId)
+        if (kept.length === messages.length) continue
+        const { error } = await supabaseAdmin.from('ai_agent_conversations').update({ messages: kept }).eq('id', id)
+        if (error) return fail('Pogovora ni bilo mogoče počistiti.', 500, 'INTERNAL_ERROR')
+      }
+      return success({ success: true })
+    }
+
     await supabaseAdmin
       .from('ai_agent_conversations')
       .update({ status: 'archived' })
@@ -295,6 +337,30 @@ export async function DELETE(req: NextRequest, { params }: Params) {
 
 // ── helpers ───────────────────────────────────────────────────────────[...]
 
+/** The request and its offers from the database, or null when it is not the user's own. */
+async function loadComparison(userId: string, povprasevanjeId: string) {
+  if ((await getRequestAccess(userId, povprasevanjeId)) !== 'owner') return null
+  const [request, offers] = await Promise.all([
+    supabaseAdmin.from('povprasevanja').select('title, description, budget_min, budget_max').eq('id', povprasevanjeId).maybeSingle(),
+    supabaseAdmin.from('ponudbe').select(OFFER_COLUMNS).eq('povprasevanje_id', povprasevanjeId)
+      .in('status', ['poslana', 'sprejeta']).order('id'),
+  ])
+  // Without them the model would compare nothing and could make something up
+  const failed = request.error ?? offers.error
+  if (failed) throw new Error(`[agent/offer_comparison] ${failed.message}`)
+
+  const fitted = fitOffers((offers.data ?? []).map((offer: any) => ({ ...describeOffer(offer), status: offer.status })), COMPARISON_MAX)
+  return {
+    count: offers.data?.length ?? 0,
+    data: withData(
+      asData('ponudbe', fitted.offers, COMPARISON_MAX),
+      asData('povpraševanje', clipFields({ ...request.data }, { title: 300, description: 4000 }), 6000),
+    ),
+    notice: missingNotice(fitted, 'odgovor'),
+    warnings: comparisonWarnings(fitted, fitted.offers.map(({ id }) => ({ offerId: id }))),
+  }
+}
+
 async function persistConversation(
   userId: string,
   agentType: string,
@@ -302,11 +368,13 @@ async function persistConversation(
   history: StoredMessage[],
   userMessage: string,
   assistantText: string,
+  povprasevanjeId?: string,
 ) {
+  const about = povprasevanjeId ? { povprasevanjeId } : {}
   const updatedHistory: StoredMessage[] = [
     ...history,
-    { role: 'user', content: userMessage, timestamp: Date.now() },
-    { role: 'agent', content: assistantText, timestamp: Date.now() },
+    { role: 'user', content: userMessage, timestamp: Date.now(), ...about },
+    { role: 'agent', content: assistantText, timestamp: Date.now(), ...about },
   ]
 
   if (existingConv?.id) {

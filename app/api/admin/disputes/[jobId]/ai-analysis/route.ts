@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/admin-auth'
-import { supabaseAdmin } from '@/lib/supabase-admin'
+import { getDisputeDetails } from '@/lib/services/escrowReview'
 import { chat } from '@/lib/ai/providers'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { claimEndpointCall } from '@/lib/rate-limit/limiters'
@@ -8,7 +8,6 @@ import { DATA_NOTICE, asData, clipFields, withData } from '@/lib/ai/untrusted'
 import { fairTranscript } from '@/lib/ai/fair-share'
 
 const TRANSCRIPT_MAX = 6000
-const MESSAGES_MAX = 1000
 
 interface RouteContext { params: Promise<{ jobId: string }> }
 
@@ -17,44 +16,28 @@ export async function GET(_: Request, context: RouteContext) {
     const { userId } = await requireAdmin()
     const { jobId } = await context.params
 
-    const { data: job } = await supabaseAdmin
-      .from('job')
-      .select(`
-        id,
-        title,
-        status,
-        customer_id,
-        craftworker_id,
-        payment:payment_id(amount, platform_fee, dispute_reason, status),
-        conversation:conversation_id(message(body, created_at, sender_user_id, sender:sender_user_id(name)))
-      `)
-      .eq('id', jobId)
-      // The newest, because the database returns no more than this anyway
-      .order('created_at', { referencedTable: 'conversation.message', ascending: false })
-      .limit(MESSAGES_MAX, { referencedTable: 'conversation.message' })
-      .single()
+    const details = await getDisputeDetails(jobId)
+    if (!details) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
-    if (!job) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-
-    const messages = [...((job as any).conversation?.message || [])].sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)))
-    // From the database: two people can have the same name, or one a name that looks like the other
-    const role = (id: string) => (id === (job as any).customer_id ? 'naročnik' : id === (job as any).craftworker_id ? 'mojster' : 'drugi')
-    // Both sides get a fair share, whoever wrote longer or more
-    const transcript = fairTranscript(messages.map((m: any) => ({
-      senderId: m.sender_user_id, sender: `[${role(m.sender_user_id)}] ${m.sender?.name || 'Unknown'}`, body: m.body,
+    const { messages, dispute } = details
+    // Both sides get a fair share, whoever wrote longer or more. The model gets the role from the
+    // database and no name: a name is not needed, and one can look like the other party
+    const transcript = fairTranscript(messages.map(({ senderId, role, body }) => ({
+      senderId, sender: role === 'customer' ? 'naročnik' : 'mojster', body,
     })), TRANSCRIPT_MAX)
-    const more = messages.length >= MESSAGES_MAX ? ' ali več' : ''
+    const more = details.messagesComplete ? '' : ' ali več'
     const incomplete = (transcript.cut + transcript.omitted > 0 || more)
       && `Pogovor ni popoln (skrajšanih sporočil: ${transcript.cut}, izpuščenih starejših: ${transcript.omitted}${more}).`
-    const payment = (job as any).payment
 
     const facts = clipFields({
-      status: (job as any).status,
-      placilo_eur: Number(payment?.amount || 0).toFixed(2),
-      provizija_eur: Number(payment?.platform_fee || 0).toFixed(2),
-      razlog_spora: payment?.dispute_reason || 'ni naveden',
-      projekt: (job as any).title,
-    }, { status: 50, razlog_spora: 6000, projekt: 200 })
+      status: details.status,
+      placilo_eur: (details.amountCents / 100).toFixed(2),
+      provizija_eur: (details.commissionCents / 100).toFixed(2),
+      spor_odprl: dispute.opened_by_role ?? 'ni znano',
+      razlog_spora: dispute.reason || 'ni naveden',
+      opis_spora: dispute.description || undefined,
+      projekt: details.title,
+    }, { status: 50, spor_odprl: 50, razlog_spora: 2000, opis_spora: 4000, projekt: 200 })
     const prompt = `Analiziraj spor in odgovori v slovenščini.\n\nVrni točno v formatu:\nPOVZETEK:\n...\n\nPREVERBA PRAVIL:\n...\n\nPREDLOG REŠITVE:\n...${incomplete ? `\n\n${incomplete} Navedi to v povzetku.` : ''}`
 
     const claim = await claimEndpointCall(userId, 'admin-dispute-analysis')
