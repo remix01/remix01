@@ -13,6 +13,7 @@
 
 import { createClient } from '@supabase/supabase-js'
 import { isAdvancedAIOn } from './advanced-flags'
+import { maskContacts } from './mask-contacts'
 import { asData } from './untrusted'
 import { env, hasOpenAI, hasGemini, hasVoyageAPI } from '@/lib/env'
 
@@ -571,20 +572,8 @@ export async function buildRAGContext(
   return context
 }
 
-const SENSITIVE_PATTERNS = [
-  /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,7}(?:\s?[A-Z0-9]{1,3})?\b/g, // IBAN
-  /\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g,             // credit card
-  /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,       // email
-  /(?:geslo|password|lozinka|passwort)\s*[:=]\s*\S+/gi,        // password patterns
-  /(?<![\w])(?:(?:\+|00)\s?386\s?(?:\(0\)\s?)?|0)[1-9]\d?(?:[\s/.-]?\d){6,7}(?!\d)/g, // SI phone numbers
-]
-
 function sanitizeForPrompt(text: string | null | undefined, max = 200): string {
-  let sanitized = text ?? ''
-  for (const pattern of SENSITIVE_PATTERNS) {
-    sanitized = sanitized.replace(pattern, '[ODSTRANJENO]')
-  }
-  return sanitized.slice(0, max)
+  return maskContacts(text).slice(0, max)
 }
 
 /**
