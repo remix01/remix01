@@ -51,12 +51,29 @@ export interface MatchResult {
   city: string | null
   rating: number
   isVerified: boolean
+  /** Reviews behind `rating`; 0 means a new craftsman, whose rating says nothing */
+  totalReviews: number
+  /** Measured response time; null when there is none yet (estimatedResponseMinutes is then a default) */
+  responseTimeHours: number | null
   score: number               // final (boosted) score
   breakdown: MatchBreakdown
   distanceKm: number
   estimatedResponseMinutes: number
   subscriptionTier: string
   rank: number
+}
+
+/**
+ * What a search may cause besides its result. All are on for a new request; a customer who
+ * only looks at recommendations, as often as they like, must not alert anyone.
+ */
+export interface MatchingEffects {
+  /** Tell the admins when nobody fits */
+  alertAdmins?: boolean
+  /** Write a row to matching_logs */
+  log?: boolean
+  /** Look up an unknown town with the paid geocoder */
+  geocode?: boolean
 }
 
 interface MatchingInput {
@@ -181,6 +198,8 @@ interface ScoredPartner {
   city: string | null
   rating: number
   isVerified: boolean
+  totalReviews: number
+  responseTimeHours: number | null
   score: number
   breakdown: MatchBreakdown
   distanceKm: number
@@ -245,10 +264,11 @@ function coverage(
 
 async function resolvePlace(
   city: string | null,
-  stored: Coordinates | null
+  stored: Coordinates | null,
+  geocode = true
 ): Promise<Place> {
   const known = stored ?? locateCity(city)
-  if (known || !city) return { city: city ?? '', point: known }
+  if (known || !city || !geocode) return { city: city ?? '', point: known }
   const geocoded = await geocodeLocation(city)
   return { city, point: toCoordinates(geocoded?.lat, geocoded?.lng) }
 }
@@ -422,10 +442,13 @@ async function rankCraftsmen(input: RankInput) {
       const reasons: ScoringReason[] = [
         { code: 'category', message: 'Category match', impact: categoryScore },
         { code: 'location', message: `Distance ${distanceKm}km`, impact: locationScore },
-        { code: 'response', message: `Response ${p.response_time_hours ?? 24}h`, impact: responseScore },
-        { code: 'rating', message: `Rating ${p.avg_rating.toFixed(1)}/5`, impact: ratingScore },
+        { code: 'response', message: p.response_time_hours ? `Response ${p.response_time_hours}h` : 'No response time yet', impact: responseScore },
+        { code: 'rating', message: p.total_reviews > 0 ? `Rating ${p.avg_rating.toFixed(1)}/5` : 'No reviews yet', impact: ratingScore },
         { code: 'activity', message: p.is_online ? 'Online' : 'Offline', impact: activityScore },
       ]
+      if (subscriptionBoost > 0) {
+        reasons.push({ code: 'paid_boost', message: `Paid plan ${p.subscription_tier}`, impact: subscriptionBoost })
+      }
       if (inactivityPenalty > 0) {
         reasons.push({ code: 'inactivity', message: `${p.recent_inactivity_count} ignored leads (7d)`, impact: -inactivityPenalty })
       }
@@ -438,6 +461,8 @@ async function rankCraftsmen(input: RankInput) {
         city: p.city,
         rating: p.avg_rating,
         isVerified: true,  // hard filter above
+        totalReviews: p.total_reviews,
+        responseTimeHours: p.response_time_hours,
         score: finalScore,
         breakdown: {
           categoryScore,
@@ -496,7 +521,10 @@ export async function findCraftsmen(input: {
 
 // ─── Main export ─────────────────────────────────────────────────────────────
 
-export async function matchPartnersForRequest(input: MatchingInput) {
+export async function matchPartnersForRequest(
+  input: MatchingInput,
+  { alertAdmins = true, log = true, geocode = true }: MatchingEffects = {}
+) {
   const startTime = Date.now()
 
   try {
@@ -527,7 +555,8 @@ export async function matchPartnersForRequest(input: MatchingInput) {
     // 2. Where the job is: coordinates if we have them, else the town name
     const place = await resolvePlace(
       pov.location_city,
-      toCoordinates(input.lat, input.lng) ?? toCoordinates(pov.lat, pov.lng)
+      toCoordinates(input.lat, input.lng) ?? toCoordinates(pov.lat, pov.lng),
+      geocode
     )
 
     // 3. Filter and score
@@ -538,7 +567,7 @@ export async function matchPartnersForRequest(input: MatchingInput) {
     })
 
     if (scored.length === 0) {
-      await sendNotification({
+      if (alertAdmins) await sendNotification({
         userId: null,
         type: 'lead_no_match',
         title: 'Ni razpoložljivih obrtnikov',
@@ -549,7 +578,7 @@ export async function matchPartnersForRequest(input: MatchingInput) {
 
       console.warn(JSON.stringify({
         level: 'warn',
-        event: 'matching_zero_results_admin_alert',
+        event: alertAdmins ? 'matching_zero_results_admin_alert' : 'matching_zero_results',
         requestId: input.requestId,
         fallbackSteps,
         candidatesTotal,
@@ -571,7 +600,7 @@ export async function matchPartnersForRequest(input: MatchingInput) {
 
     // 7. Log
     const executionTime = Date.now() - startTime
-    const { data: logData, error: logError } = await supabase
+    const { data: logData, error: logError } = !log ? { data: null, error: null } : await supabase
       .from('matching_logs' as any)
       .insert({
         request_id: input.requestId,
