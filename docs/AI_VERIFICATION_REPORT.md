@@ -1,5 +1,46 @@
 # Poročilo o preverjanju AI arhitekture
 
+## Faza 1 in #874/#875 (2. 1. 2027)
+
+Nič od spodnjega ni združeno ali vklopljeno. Produkcijska baza ni bila brana, staging ni bil uporabljen, klicev k ponudnikom AI ni bilo.
+
+| PR | Testi | Novi padci po imenih | Tipi, lint | Build |
+|---|---|---|---|---|
+| osnova `main` `81b0ad3` | 1653 | – | – | – |
+| #884 | 1682 | 0 | uspešno | uspešno |
+| #885 | 1770 | 0 | uspešno | uspešno |
+| #874 z novim `main` | 1686 | 0 | tipi uspešno | zajet v #875 |
+| #875 z novim #874 | 1730 | 0 | uspešno | uspešno |
+| vsi štirje skupaj | 1876 | 0 | tipi uspešno | uspešno |
+
+Povsod ostaja istih 63 padcev kot na `main`. To **ni** dokaz varnosti. Dokaz so naslednji testi:
+
+| Trditev | Dokaz | Raven |
+|---|---|---|
+| Lastnik 200, gost 401, tujec 403, brez zapisov in obvestil | `match-route.test.ts` | TESTED |
+| Vračilo in sprostitev plačila samo za upravičene; enkratna ob sočasnih zahtevah | `__tests__/security/*`, prava koda, nadomestna baza in Stripe | TESTED |
+| Ti testi zaznajo okvaro | namerne okvare kode (preverjanje stranke, vloge, zaklep, filter lastnika) so jih podrle | VERIFIED |
+| Od osmih sočasnih sprejemov ponudbe uspe natanko eden | `__tests__/sql/accept_ponudba_race.sh`, lokalni PostgreSQL 16 | VERIFIED lokalno |
+| 100 rezervacij iz 20 povezav ne preseže meje (START 1, PRO 8, gosti 1,80 od 2 USD) | migraciji iz #874 na lokalnem PostgreSQL 16, pognani dvakrat | VERIFIED lokalno |
+| Dvojna poravnava se šteje enkrat; `anon` in `authenticated` nimata dostopa | isto | VERIFIED lokalno |
+| Ob preklopu na OpenAI se kvota porabi enkrat, vsak poskus ima svojo rezervacijo | `router.test.ts`, `quota-guard.test.ts` | TESTED |
+| Napredne funkcije so brez zastavice izklopljene, tudi ob izpadu baze | `advanced-off.test.ts` | TESTED |
+
+**BLOCKED ali neopravljeno:** pravi Claude (staging ima nadomestni ključ), staging za #884 in #885 (potreben dogovor z drugimi sejami), pregled vmesnika v brskalniku, primerjava slovenskih odgovorov OpenAI in Clauda.
+
+### Ali je varno
+
+| | GO | NO-GO |
+|---|---|---|
+| Pregled in združitev | #884, #885, #874 (`off`), #875 (`false`), v tem vrstnem redu | – |
+| Vklop na produkciji | – | vse; `measure`, usmerjevalnik in vsaka napredna funkcija ločeno |
+
+Vmesni preizkus #885 na stagingu s pravim modelom je priporočen pred združitvijo, ker spremeni, kje v vprašanju je kontekst.
+
+---
+
+## Pregled pred implementacijo
+
 Datum: 2. 1. 2027, commit `81b0ad3`. Poročilo opisuje **stanje pred implementacijo**. Na produkciji in stagingu so bile izvedene samo bralne poizvedbe (števila, sheme, imena spremenljivk); klicev k ponudnikom AI ni bilo.
 
 **VERIFIED:** dokazano z zagonom ali s podatki okolja. **DEMO ONLY:** koda obstaja, v rabi ali s pravimi podatki ni dokazana. **BLOCKED:** brez popravka ali odločitve ne deluje oziroma je ni mogoče preveriti.
@@ -44,7 +85,7 @@ Datum: 2. 1. 2027, commit `81b0ad3`. Poročilo opisuje **stanje pred implementac
 | Celoten Jest | 1594 uspešnih, **63 padlih**; število je enako znani osnovi v `docs/TEST_BASELINE.md`. 10 datotek se ne zažene |
 | Novi `architecture-gaps.test.ts` | 12 uspešnih, od tega 11 označuje znane vrzeli (`it.failing`) |
 
-Med datotekami, ki se ne zaženejo, so `roleEscalation`, `attackVectors` in `raceConditions`. Zato varnost pravic **ni** pokrita s temi testi; popraviti jih je treba pred fazo 3.
+Med datotekami, ki se na `main` ne zaženejo, so `roleEscalation`, `attackVectors` in `raceConditions`. Popravljene so v #885.
 
 ## Kako deluje `architecture-gaps.test.ts`
 

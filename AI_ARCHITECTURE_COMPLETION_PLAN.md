@@ -1,6 +1,6 @@
 # Načrt dokončanja AI arhitekture LiftGO
 
-Stanje: 2. 1. 2027. **Status: predlog, čaka na odobritev.** Koda aplikacije ni spremenjena.
+Stanje: 2. 1. 2027. **Faza 1 je odobrena in pripravljena kot osnutka PR-jev #884 (B) in #885 (C). #874 in #875 sta usklajena z `main`.** Nič od tega ni združeno ali vklopljeno. Faze 3–6 so načrt in čakajo na odobritev.
 Podlaga: [`docs/AI_GAP_ANALYSIS.md`](docs/AI_GAP_ANALYSIS.md) (oznake G1–G18) in [`docs/AI_VERIFICATION_REPORT.md`](docs/AI_VERIFICATION_REPORT.md).
 
 ## Načela
@@ -16,9 +16,9 @@ Podlaga: [`docs/AI_GAP_ANALYSIS.md`](docs/AI_GAP_ANALYSIS.md) (oznake G1–G18) 
 
 | Faza | Vsebina | Vrzeli | Zastavica (privzeto `false`) | Tveganje |
 |---|---|---|---|---|
-| 1 | Popravki in varne privzete vrednosti | G1, G4, G13, del G10 | `AI_LANGCHAIN_ENABLED`, `AI_RAG_ENABLED`, `AI_SEMANTIC_CACHE_ENABLED`; `AI_SANDBOX_ENABLED` dobi privzeto `false` | nizko |
+| 1 | Popravki in varne privzete vrednosti | G1, G3, G4, G13 | `AI_LANGCHAIN_ENABLED`, `AI_RAG_ENABLED`, `AI_SEMANTIC_CACHE_ENABLED`; `AI_SANDBOX_ENABLED` dobi privzeto `false` | nizko |
 | 2 | Stroški in ponudniki (#874, #875) | G10, G14, G15 | `AI_BUDGET_MODE=off`, `LLM_ROUTER_ENABLED` | srednje |
-| 3 | Revizijska sled in enoten register orodij | G2, G3, G8, G11, G12 | `AI_TOOL_AUDIT_ENABLED`, `AI_TOOL_ROUTER_ENABLED` | srednje |
+| 3 | Revizijska sled in enoten register orodij | G2, G8, G11, G12 | `AI_TOOL_AUDIT_ENABLED`, `AI_TOOL_ROUTER_ENABLED` | srednje |
 | 4 | Človeška odobritev (HITL) | G9 | `AI_HITL_ENABLED` | visoko |
 | 5 | RAG na pravih podatkih | G5, G6, G7 | `AI_RAG_ENABLED` iz faze 1 | srednje |
 | 6 | Vzorci in čiščenje dokumentov | G16, G17 | `AI_PATTERNS_ENABLED` | nizko |
@@ -27,19 +27,20 @@ Vrstni red je namenski: najprej napake in denar, nato sled, šele potem orodja, 
 
 ### Faza 1: popravki in varne privzete vrednosti
 
-- `agent.match` v register pravic (vloga `user`) in v sheme. Preverjanje lastništva v poti že obstaja in ostane. Omejitev klicev v guardrails ostane.
+- `agent.match` v register pravic in v sheme, s strogim lastništvom na `povprasevanja`. Pot uporablja skupni Smart Matching in samo bere.
 - Peskovnik, `langchain`, RAG in semantični predpomnilnik samo z zastavico; cron za vektorje brez `AI_RAG_ENABLED` ne naredi ničesar. Javni `GET /api/ai/langchain` ne razkriva več nastavitev.
 - `formatRAGContextForPrompt` očisti tudi naslove in opise.
 - Besedilo brskalnika gre iz sistemskih navodil v uporabniško sporočilo, z omejitvijo dolžine.
 
 **Sprejemna merila:** lastnik povpraševanja dobi predloge, tuj uporabnik 403, neprijavljen 401; brez zastavic peskovnik in `langchain` vrneta 503 in ne kličeta ponudnika; oblika obstoječih odgovorov je enaka.
 **Testi:** G1 in G4 v `architecture-gaps.test.ts` postaneta navadna; testi poti za 200/401/403/503.
-**Tveganje:** G1 prvič zares zažene plačljivo AI ujemanje, zato se mora klic šteti v kvoto in zapisati v `ai_usage_logs`. Če kdo peskovnik uporablja, ga izklop ustavi.
+**Tveganje:** če kdo peskovnik, `langchain` ali RAG danes uporablja, ga izklop ustavi.
+**Popravek prve različice načrta:** ta je trdila, da G1 zažene plačljivo AI ujemanje. To ne drži. `/api/agent/match` ne kliče LLM, zato ne porablja kvote in nima zapisa v `ai_usage_logs`.
 **Povrnitev:** revert; za peskovnik zadošča `AI_SANDBOX_ENABLED=true`.
 
 ### Faza 2: stroški in ponudniki
 
-- Merge #874 z `off`, nato na produkciji najmanj 14 dni `measure`. Pred `enforce` popraviti previsoko rezervacijo ob napaki 500 (opisana v PR-ju).
+- Merge #874 z `off`, nato na produkciji najmanj 14 dni `measure`. Pred `enforce` popraviti previsoko rezervacijo ob napaki 500 (opisana v PR-ju in v `docs/AI_BUDGETS.md`).
 - Merge #875, izklopljen. Ostane edini splošni preklop; `LLM_POOL_ENABLED` se ne vklaplja posebej.
 - Imena modelov samo v `lib/ai/models.ts`.
 
@@ -50,13 +51,28 @@ Vrstni red je namenski: najprej napake in denar, nato sled, šele potem orodja, 
 
 ### Faza 3: sled in enoten register orodij
 
+**Vrstni red:** najprej sled (PR D) in zeleni varnostni testi (#885), šele nato register (PR E). G2, G11 in G12 gredo v isti PR, ker sam popravek imen (G2) odpre luknji G11 in G12.
+
 - Vsak klic orodja se zapiše **pred izvedbo in po njej** v `agent_logs`: kdo, orodje, izid, trajanje, ID zahteve. Brez osebnih podatkov. Zapis je del zahteve, ne časovnika. Če zapis pred pisalnim orodjem ne uspe, se orodje ne izvede.
-- Register iz `lib/agent/permissions` postane edini vir; imena so `inquiry.create`, `offer.create`, `offer.accept`.
+- Register iz `lib/agent/permissions` postane edini vir. En zapis na orodje vsebuje kanonično ime, shemo, vloge, lastništvo, vrsto (`read` ali `write`) in izvedbo. Stara imena (`createInquiry` …) se odstranijo, ne preslikajo.
+
+| Orodje | Vrsta | Kdo | Lastništvo | Zamenja |
+|---|---|---|---|---|
+| `craftsmen.search` | branje | vsi | ni zasebno | `find_matching_obrtniki` |
+| `agent.match` | branje | stranka | `povprasevanja.narocnik_id` | je v #884 |
+| `inquiry.get` | branje | stranka, mojster z dostopom | `getRequestAccess` | `get_task_details` |
+| `offer.list` | branje | stranka | prek povpraševanja | – |
+| `inquiry.create` | pisanje | stranka | ustvarjalec | `createInquiry` |
+| `offer.create` | pisanje, **samo osnutek z odobritvijo** | mojster | `ponudbe.obrtnik_id` | `submitOffer` |
+| `offer.accept` | pisanje, **samo z odobritvijo** | stranka | prek povpraševanja; izvede RPC `accept_ponudba` | `acceptOffer` |
+
+- Pisalna orodja so do faze 4 v registru, a vedno zavrnjena.
+- Stripe, escrow, vračila in izplačila **niso v registru**. Obstoječe zavrnitve ostanejo.
 - Lastništvo se preverja na `povprasevanja` in `ponudbe`; izjema za `partner` se odstrani; manjkajoč ID pomeni zavrnitev. To mora biti v **istem PR-ju** kot popravek imen, sicer G2 odpre G11.
-- Escrow orodja ostanejo zavrnjena. `injectionGuard` ne ustavlja več ločil; SQL je že varen zaradi parametrov.
+- Isti PR omeji `quote-generator`: mojster bere povpraševanje samo, če ga `getRequestAccess` dovoli.
 
 **Sprejemna merila:** test prekriža vsa orodja in vloge; tuj `partner` ne vidi ponudbe; 50 navadnih slovenskih opisov je sprejetih, znani napadi so zavrnjeni; vsak klic ima zapis.
-**Testi:** G2 in G3 postaneta navadna; testi lastništva na lokalni bazi z dvema strankama in dvema obrtnikoma.
+**Testi:** G2 postane navaden; testi lastništva na lokalni bazi z dvema strankama in dvema obrtnikoma.
 **Tveganje:** pravice. Obvezen je varnostni pregled.
 **Povrnitev:** `AI_TOOL_ROUTER_ENABLED=false`; bralna orodja orkestratorja so od njega neodvisna.
 
@@ -73,10 +89,10 @@ Vrstni red je namenski: najprej napake in denar, nato sled, šele potem orodja, 
 
 ### Faza 5: RAG
 
-**Priporočilo: odložiti.** Osem povpraševanj ne omogoča koristnega iskanja podobnih. Začeti pri približno 200 povpraševanjih ali 100 obrtnikih z opisom.
+**Odloženo** za zasebna povpraševanja. Javno iskanje mojstrov ni del te faze in ne čaka nanjo: [`docs/PUBLIC_CRAFTSMEN_SERVICE_PLAN.md`](docs/PUBLIC_CRAFTSMEN_SERVICE_PLAN.md). Osem povpraševanj ne omogoča koristnega iskanja podobnih. Začeti pri približno 200 povpraševanjih ali 100 obrtnikih z opisom.
 
 - En ponudnik in model; stolpca `embedding_model` in `embedding_source_hash`. Vektor za `povprasevanja` brez naslova in kontakta.
-- Iskanje vrne samo splošne podatke (kategorija, obseg, cena), ne besedila druge stranke.
+- Iskanje vrne samo lastna povpraševanja uporabnika (v #885 že velja). Podatki drugih strank le kot anonimizirani povzetki (kategorija, obseg, cena), nikoli kot besedilo.
 - Semantični predpomnilnik: nova migracija samo za splošna vprašanja, ločeno po uporabniku, ali trajna opustitev.
 
 **Sprejemna merila:** na 50 ročno ocenjenih vprašanjih je prava zadetka vsaj v 80 % med prvimi petimi; v navodilih modela ni osebnih podatkov; en vektor na vprašanje.
@@ -96,16 +112,16 @@ Vrstni red je namenski: najprej napake in denar, nato sled, šele potem orodja, 
 
 ## Predlog PR-jev in commitov
 
-Vsak PR je samostojen in ga je mogoče umakniti posebej.
+**Priporočen vrstni red združevanja:** #884, #885, #874, #875. Združeni v tem vrstnem redu nimajo konfliktov; skupna različica je preizkušena (`docs/AI_VERIFICATION_REPORT.md`).
 
 | PR | Commiti | Odvisen od |
 |---|---|---|
 | A (ta veja) | `docs(ai): načrt dokončanja, analiza vrzeli in poročilo` | – |
-| B | `fix(ai): pravica za agent.match`; `test(ai): poti match` | A |
-| C | `fix(ai): peskovnik, langchain in RAG samo z zastavico`; `fix(ai): čiščenje besedila v RAG`; `fix(ai): besedilo brskalnika zunaj sistemskih navodil` | A |
-| #874, #875 | obstoječa; najprej osvežitev z `main` | odobritev |
-| D | `feat(ai): revizijska sled orodij` | #874 |
-| E | `feat(ai): enoten register orodij in lastništvo` | D |
+| B = **#884** (osnutek) | priporočila mojstrov za lastnika, samo branje | – |
+| C = **#885** (osnutek) | napredne funkcije privzeto izklopljene, podatki ločeni od navodil, varnostni testi | – |
+| #874, nato #875 (osnutka) | usklajena z `main` 2. 1. 2027; #875 temelji na #874 | – |
+| D | `feat(ai): revizijska sled orodij` | C |
+| E | `feat(ai): enoten register orodij in lastništvo` (G2, G11, G12 skupaj) | B, C, D |
 | F | `feat(ai): odobritve z rokom in enkratno izvedbo`, migracija v `migrations_after_release/` | E |
 | G | `feat(ai): RAG na povpraševanjih` | C, dovolj podatkov |
 | H | `docs(ai): uskladitev dokumentov`; `chore(ai): oznake zastarele kode` | E |
@@ -124,6 +140,7 @@ Za vsak PR: tipi, testi (ne več kot 63 znanih padcev), objava na `staging`, izm
 
 ## Odločitve lastnika
 
-1. Faza 1 (PR B in C), vključno s tem, da peskovnik in `langchain` postaneta privzeto izklopljena.
+1. Združitev #884 in #885. Z #885 se RAG, `langchain` in peskovnik na produkciji izklopijo.
 2. Merge #874 in #875, oba izklopljena. #874 ima dve migraciji v `migrations_after_release/`; izvedeta se ločeno.
-3. Odlog RAG do zadostnih podatkov.
+3. `AI_BUDGET_MODE=measure` na produkciji, ločeno od združitve. `enforce` šele po meritvi.
+4. Začetek faze 3 (PR D).

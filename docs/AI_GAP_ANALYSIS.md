@@ -1,5 +1,7 @@
 # Analiza vrzeli AI arhitekture
 
+> Razdelki 1–4 opisujejo stanje na `main` pred fazo 1. Kaj je popravljeno in kaj ne, je v razdelku 5 (»Stanje po fazi 1«).
+
 Stanje: 2. 1. 2027, `main` `81b0ad3` (isti commit teče na produkciji). Načrt: [`AI_ARCHITECTURE_COMPLETION_PLAN.md`](../AI_ARCHITECTURE_COMPLETION_PLAN.md). Dokazi: [`AI_VERIFICATION_REPORT.md`](AI_VERIFICATION_REPORT.md).
 
 ## Povzetek
@@ -74,6 +76,31 @@ Resnost: **V** visoka, **S** srednja, **N** nizka. Dokaz: **Z** zagon, **B** pro
 | G16 | Brez klicatelja: `lib/ai/patterns/*`, `extended-orchestrator`, `super-agent`, `e2b`, `morph`, `warp-grep` in agenti vodila v `lib/agents/*`. `dynamic-spawn` kliče Claude mimo kvote | N, dokler ni klican | K |
 | G17 | Dokumenti navajajo omejitve 10/100, koda ima druge; `/api/agent/chat` piše 100, velja 200 | N | K |
 | G18 | Na produkciji obstaja spremenljivka `UPSTASH_REDIS_RESET_TOKEN` (verjetno tipkarska napaka). Koda je ne bere; Redis se povezuje z drugim parom | N | Vercel, imena |
+
+### Stanje po fazi 1 (2. 1. 2027)
+
+**IMPLEMENTED**: koda je napisana. **CONNECTED**: kliče jo resnična pot. **TESTED**: avtomatski test z nadomestki. **VERIFIED**: dokazano s pravo storitvijo ali bazo. GO pomeni »pripravljeno za pregled in združitev«, ne »vklopi na produkciji«.
+
+| # | Datoteka | Popravek | Test | Stanje | Odločitev |
+|---|---|---|---|---|---|
+| G1 | `app/api/agent/match/route.ts`, `lib/agent/liftgo-agent.ts`, `lib/agent/permissions/*` | #884 | `unit/matching/match-route.test.ts` (29) | IMPLEMENTED, CONNECTED, TESTED; v brskalniku in na stagingu ne | **GO** |
+| G2 | `lib/agent/tool-router.ts` | faza 3, PR E | `architecture-gaps.test.ts` (`it.failing`) | ni popravljeno; vsa orodja so varno zavrnjena (`security/roleEscalation`) | **NO-GO** do sledi (G8) |
+| G3 | `lib/agent/guardrails/injectionGuard.ts` | #885 | `unit/guardrails/injectionGuard.test.ts` | IMPLEMENTED, CONNECTED, TESTED | **GO** |
+| G4 | `lib/ai/rag.ts`, `lib/ai/tools.ts` | #885: samo lastna povpraševanja, prekriti kontakti, privzeto OFF | `unit/ai/advanced-off.test.ts`, `tool-access.test.ts` | IMPLEMENTED, TESTED; izklopljeno | **GO** za kodo, **NO-GO** za vklop |
+| G5 | `lib/ai/rag.ts` | faza 5 | – | ni popravljeno | **NO-GO**, premalo podatkov |
+| G6 | `lib/ai/semantic-cache.ts` | #885 ga privzeto izklopi, zato vektorjev ne plačuje več | `advanced-off.test.ts` | izklop TESTED; tabele ni | **NO-GO** za vklop |
+| G7 | `lib/ai/rag.ts` | faza 5 | – | ni popravljeno | **NO-GO** |
+| G8 | `lib/observability/agentLogger.ts` | faza 3, PR D | – | ni popravljeno | naslednji korak, čaka odobritev |
+| G9 | `hitl_approvals`, `lib/ai/patterns/human-in-the-loop.ts` | faza 4 | – | ni popravljeno | **NO-GO** |
+| G10 | `lib/ai/budget.ts` | #874 zapiše vsak plačljiv klic prijavljenih, admina in opravil | `unit/ai/budget.test.ts`; lokalni PostgreSQL | IMPLEMENTED, CONNECTED, TESTED; SQL VERIFIED | **GO** z `off`; `measure` ločeno |
+| G11 | `lib/agent/permissions/ownership.ts` | faza 3, PR E | – | ni popravljeno, nedosegljivo | **NO-GO** brez G2 in G12 |
+| G12 | `lib/agent/guardrails/schemaGuard.ts`, `lib/agent/tools/*` | faza 3, PR E | – | ni popravljeno, nedosegljivo | **NO-GO** |
+| G13 | `lib/ai/orchestrator.ts`, `lib/ai/untrusted.ts`, `app/api/agent/*`, `app/api/ai/chat` | #885 | `advanced-off.test.ts` | IMPLEMENTED, CONNECTED, TESTED; s pravim modelom ne | **GO** |
+| G14 | `lib/ai/models.ts` | faza 2, pozneje | – | ni popravljeno | brez tveganja |
+| G15 | `lib/llm/router.ts` | #875 za prijavljene; `chat()` v `providers.ts` obdrži svoj preklop | `unit/llm/router.test.ts` | IMPLEMENTED, CONNECTED, TESTED; OpenAI VERIFIED po navedbi PR-ja, pravi Claude ne | **GO** z `false` |
+| G16 | `lib/ai/patterns/*` | faza 6; izvajanje kode v #885 privzeto OFF | `advanced-off.test.ts` | nepovezano | **NO-GO** |
+| G17 | dokumenti | faza 6 | – | ni popravljeno | – |
+| G18 | Vercel | spremenljivko preveri lastnik | – | – | – |
 
 Preverjeno in **ni vrzel**: uporabnik si ne more sam spremeniti paketa ali števca AI (`trg_protect_profile_columns`); v `ai_usage_logs` in `agent_logs` ne more pisati, ker ni ustrezne politike RLS; `archive_ai_usage_logs` navadnim uporabnikom ni dostopna.
 
