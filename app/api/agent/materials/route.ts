@@ -11,6 +11,7 @@ import { loadAiUsageProfile, normalizeDailyUsageWindow, evaluateAgentTierAccess,
 import { logAgentUsage, recordAgentCost } from '@/lib/agents/usage-logging'
 import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
 import { validateAgentOutput, MaterialsListSchema, buildStructuredOutputInstruction } from '@/lib/ai/structured-output'
+import { getRequestForCraftsman } from '@/lib/ai/request-access'
 
 export async function POST(req: NextRequest) {
   try {
@@ -34,6 +35,11 @@ export async function POST(req: NextRequest) {
     const access = evaluateAgentTierAccess('materials_agent' as AIAgentType, tier)
     if (!access.allowed) {
       return NextResponse.json({ error: 'Materiali so samo za PRO obrtnike.', upgrade_required: true, upgrade_url: '/cenik' }, { status: 403 })
+    }
+
+    // The request is optional; a given one must be open to this craftsman
+    if (povprasevanje_id && !(await getRequestForCraftsman(supabase, user.id, povprasevanje_id))) {
+      return NextResponse.json({ error: 'Povpraševanje ni najdeno.' }, { status: 404 })
     }
 
     const dailyLimit = access.dailyLimit

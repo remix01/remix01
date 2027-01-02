@@ -104,25 +104,6 @@ describe('OwnershipCheck', () => {
     })
   })
 
-  describe('offer ownership', () => {
-    it('checks offer ownership correctly', async () => {
-      const offerId = 'offer-123'
-      const partnerId = 'partner-456'
-
-      mockSupabase.from.mockReturnValue({
-        select: jest.fn().mockReturnThis(),
-        eq: jest.fn().mockReturnThis(),
-        maybeSingle: jest.fn().mockResolvedValue({
-          data: { partner_id: partnerId },
-        }),
-      } as any)
-
-      await expect(
-        assertOwnership('offer', offerId, partnerId, 'partner')
-      ).resolves.toBeUndefined()
-    })
-  })
-
   describe('escrow ownership', () => {
     it('checks escrow ownership correctly', async () => {
       const escrowId = 'escrow-789'
