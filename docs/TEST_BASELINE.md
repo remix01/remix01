@@ -27,6 +27,66 @@ Velja za vse tri nastavitve Jest (`__tests__/safety/`), pred prvo vrstico aplika
 
 Zapora varuje pred pomoto, ne pred namerno zlonamerno testno kodo. `resend-mcp/` ima svoje teste (Vitest) in tu ni zajet.
 
+## Razlika: 63 → 79
+
+63 − 6 odpravljenih + 22 prej skritih = 79. Vseh 2031 testov s prejšnjega seznama je še na njem, preskočenega ni nobenega.
+
+### Prej skriti padci (22)
+
+Vsi so v datotekah, ki se prej niso zagnale. Aplikacija se ni spremenila.
+
+- `__tests__/escrow/escrow.test.ts`: 9 (potrebuje zagnan strežnik in bazo)
+  - Escrow E2E Tests › 1. Create Escrow Transaction › should create escrow with manual capture
+  - Escrow E2E Tests › 1. Create Escrow Transaction › should reject invalid amount
+  - Escrow E2E Tests › 2. Webhook Processing › should process payment_intent.succeeded
+  - Escrow E2E Tests › 3. Idempotency Check › should handle duplicate webhook events
+  - Escrow E2E Tests › 4. Release Funds › should release funds to partner
+  - Escrow E2E Tests › 5. Dispute Workflow › should open dispute
+  - Escrow E2E Tests › 5. Dispute Workflow › should resolve dispute as admin
+  - Escrow E2E Tests › 6. Security - Webhook Signature › should reject webhook with invalid signature
+  - Escrow E2E Tests › 6. Security - Webhook Signature › should reject webhook without signature
+- `__tests__/escrow/stripe.integration.test.ts`: 1 (potrebuje testni Stripe)
+  - Stripe Integration Tests › Payment Intent with Manual Capture › should create payment intent with manual capture
+- `__tests__/escrow/unit.test.ts`: 4 (`calculateFee` ne obstaja več)
+  - Escrow Unit Tests › Commission Calculator › should calculate PRO package fee (5%)
+  - Escrow Unit Tests › Commission Calculator › should calculate START package fee (10%)
+  - Escrow Unit Tests › Commission Calculator › should default to START if package unknown
+  - Escrow Unit Tests › Commission Calculator › should handle edge case: 0 amount
+- `__tests__/integration/escrowFlow.test.ts`: 6 (testni podatki in agent se ne ujemajo več)
+  - Escrow Happy Path Integration › Step 1: user creates inquiry
+  - Escrow Happy Path Integration › Step 2: partner submits offer
+  - Escrow Happy Path Integration › Step 3: user cannot submit offer — wrong role
+  - Escrow Happy Path Integration › Step 4: user accepts offer
+  - Escrow Happy Path Integration › Step 5: escrow cannot be captured before active
+  - Escrow Happy Path Integration › Step 6-10: full flow completes successfully
+- `__tests__/performance/agentLatency.test.ts`: 2 (lažni agent nima metode `handle`)
+  - Agent Response Latency › agent handles 10 concurrent requests without degradation
+  - Agent Response Latency › full tool execution (createInquiry) completes in under 500ms
+
+### Odpravljeni padci (6)
+
+Vzrok je bila nastavitev `globals.crypto`, ki je zamenjala Web Crypto.
+
+- `__tests__/marketplace/coreFlow.test.ts`: 5
+  - Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › rejects disposable email addresses
+  - Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › rejects honeypot-filled submissions (bot protection)
+  - Core Marketplace Flow › Step 1 — Anonymous user submits povpraševanje › rejects missing required fields
+  - Core Marketplace Flow › Step 4 — Obrtnik submits ponudba › rejects ponudba where obrtnik_id does not match authenticated user (403)
+  - Core Marketplace Flow › Step 5 — Naročnik receives notification › returns { success: true } when insert succeeds
+- `lib/agent/state-machine/state-machine.test.ts`: 1
+  - State Machine Integration › should reject unknown resource type
+
+### Prej nezagnane datoteke (8)
+
+- `__tests__/escrow/escrow.test.ts`: 0 uspešnih, 9 padlih
+- `__tests__/escrow/state.test.ts`: 7 uspešnih, 0 padlih
+- `__tests__/escrow/stripe.integration.test.ts`: 7 uspešnih, 1 padlih
+- `__tests__/escrow/unit.test.ts`: 4 uspešnih, 4 padlih
+- `__tests__/escrow/webhookIdempotency.test.ts`: 14 uspešnih, 0 padlih
+- `__tests__/integration/escrowFlow.test.ts`: 0 uspešnih, 6 padlih
+- `__tests__/performance/agentLatency.test.ts`: 3 uspešnih, 2 padlih
+- `__tests__/unit/image-metadata.test.ts`: 12 uspešnih, 0 padlih
+
 ## Padli testi (79)
 
 - `lib/agent/state-machine/state-machine.test.ts`: 23
