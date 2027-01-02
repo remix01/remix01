@@ -309,12 +309,15 @@ export async function DELETE(req: NextRequest, { params }: Params) {
     // The dialog of a request shows only its own comparison, so it clears only that one
     const povprasevanjeId = req.nextUrl.searchParams.get('povprasevanjeId')
     if (povprasevanjeId) {
-      const { data } = await supabaseAdmin.from('ai_agent_conversations').select('id, messages')
+      const { data, error } = await supabaseAdmin.from('ai_agent_conversations').select('id, messages')
         .eq('user_id', user.id).eq('agent_type', agentType).eq('status', 'active')
+      if (error) return fail('Pogovora ni bilo mogoče počistiti.', 500, 'INTERNAL_ERROR')
       for (const { id, messages } of data ?? []) {
         if (!Array.isArray(messages)) continue
         const kept = messages.filter((m: any) => m?.povprasevanjeId !== povprasevanjeId)
-        if (kept.length < messages.length) await supabaseAdmin.from('ai_agent_conversations').update({ messages: kept }).eq('id', id)
+        if (kept.length === messages.length) continue
+        const { error } = await supabaseAdmin.from('ai_agent_conversations').update({ messages: kept }).eq('id', id)
+        if (error) return fail('Pogovora ni bilo mogoče počistiti.', 500, 'INTERNAL_ERROR')
       }
       return success({ success: true })
     }

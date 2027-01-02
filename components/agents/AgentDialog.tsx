@@ -125,7 +125,11 @@ export function AgentDialog({
   }
 
   const clearConversation = async () => {
-    await fetch(conversationUrl, { method: 'DELETE' })
+    const res = await fetch(conversationUrl, { method: 'DELETE' }).catch(() => null)
+    if (!res?.ok) {
+      setMessages(prev => [...prev, { role: 'agent', content: '⚠️ Pogovora ni bilo mogoče počistiti. Poskusite znova.', timestamp: Date.now() }])
+      return
+    }
     setMessages([])
     setHistoryLoaded(false)
     if (initialMessage) sendMessage(initialMessage, true)

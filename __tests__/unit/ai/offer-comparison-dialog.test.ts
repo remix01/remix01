@@ -135,3 +135,16 @@ it('leaves other agents and a chat without a request as they were', async () => 
   expect(sent().system).toBe('SISTEM')
   expect(prompt()).toBe('Primerjaj prejete ponudbe.')
 })
+
+it('does not report a failed clearing as done', async () => {
+  await ask({ povprasevanjeId: MINE })
+  const clear = async () => (await DELETE(new NextRequest(`http://localhost/x?povprasevanjeId=${MINE}`, { method: 'DELETE' }), params())).status
+  const from = mockDb.client.from
+  const failing = { then: (done: (r: object) => void) => done({ data: null, error: { message: 'x' } }), eq: () => failing } as any
+  for (const method of ['select', 'update']) {
+    mockDb.client.from = ((t: string) => new Proxy(from(t), { get: (o: any, k) => k === method && t === 'ai_agent_conversations' ? () => failing : typeof o[k] === 'function' ? o[k].bind(o) : o[k] })) as any
+    expect(await clear()).toBe(500)
+  }
+  mockDb.client.from = from
+  expect(await clear()).toBe(200)
+})
