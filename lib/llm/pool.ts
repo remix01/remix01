@@ -1,7 +1,7 @@
 import { CLAUDE_COSTS, claudeParams, GEMINI_MODEL, OPENAI_MODEL } from '@/lib/ai/models'
 import { costUsd } from '@/lib/ai/budget'
 import { calculateCost, chat, type ChatMessage } from '@/lib/ai/providers'
-import { askOpenAI, fallbackModel, isRouterOn, reportOutcome } from '@/lib/llm/router'
+import { askOpenAI, fallbackModel, isProviderFault, isRouterOn, reportOutcome } from '@/lib/llm/router'
 import { hasAnthropicAI, hasGemini, hasOpenAI } from '@/lib/env'
 import { estimateCost, selectModel } from '@/lib/model-router'
 
@@ -90,7 +90,7 @@ function viaExistingClient(provider: 'anthropic' | 'openai' | 'gemini'): Pick<Pr
 
 /** With LLM_ROUTER_ENABLED the pool asks the same OpenAI model as the router. */
 const routedOpenAI: Pick<Provider, 'call' | 'maxCost'> = {
-  call: async (messages, { systemPrompt, maxTokens = DEFAULT_MAX_TOKENS, signal }) => {
+  call: async (messages, { systemPrompt, maxTokens = DEFAULT_MAX_TOKENS, signal, validate }) => {
     const model = fallbackModel()
     const answer = await askOpenAI({
       model,
@@ -98,13 +98,16 @@ const routedOpenAI: Pick<Provider, 'call' | 'maxCost'> = {
       max_completion_tokens: maxTokens,
       reasoning_effort: 'none',
     }, signal).catch((error) => {
-      reportOutcome('openai', false)
+      // A wrong request says nothing about OpenAI.
+      if (isProviderFault(error)) reportOutcome('openai', false)
       throw error
     })
-    reportOutcome('openai', true)
+    const content = answer.content.map((block) => (block.type === 'text' ? block.text : '')).join('')
+    // The same checks as in callLLM. A refusal is an answer, one that the caller cannot use is a failure.
+    reportOutcome('openai', answer.stop_reason === 'refusal' || Boolean(content.trim() && (validate?.(content) ?? true)))
     const { input_tokens: inputTokens, output_tokens: outputTokens } = answer.usage
     return {
-      content: answer.content.map((block) => (block.type === 'text' ? block.text : '')).join(''),
+      content,
       provider: 'openai',
       model,
       usage: { inputTokens, outputTokens },

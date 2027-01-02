@@ -242,6 +242,28 @@ describe('LLM pool', () => {
   })
 
   it.each([
+    ['invalid JSON', { content: 'Živjo' }, 200, true],
+    ['nothing', { content: '' }, 200, true],
+    ['a refusal', { refusal: 'Ne.' }, 200, false],
+    ['a rejected request', {}, 400, false],
+  ])('pauses OpenAI only for its own fault: %s', async (_name, message, status, paused) => {
+    process.env.LLM_ROUTER_ENABLED = 'true'
+    signIn('u1')
+    create.mockResolvedValue({ content: [{ type: 'text', text: 'Živjo' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 10 } })
+    jest.spyOn(global, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+      id: 'x', choices: [{ message, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 },
+    }), { status }))
+    try {
+      for (let i = 0; i < 3; i++) await ask()
+      expect(global.fetch).toHaveBeenCalledTimes(3)
+      expect(isPaused('openai')).toBe(paused)
+    } finally {
+      reportOutcome('anthropic', true)
+      reportOutcome('openai', true)
+    }
+  })
+
+  it.each([
     ['a refusal', () => create.mockResolvedValue({ content: [], stop_reason: 'refusal', usage: { input_tokens: 10, output_tokens: 1 } })],
     ...[400, 413, 422].map((status) => [`${status}`, () => create.mockRejectedValue(Anthropic.APIError.generate(status, {}, 'no', new Headers()))] as const),
   ])('the router does not take the question to OpenAI after %s, and Claude is not paused', async (_name, prepare) => {
