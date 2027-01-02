@@ -181,6 +181,14 @@ describe('recommendations only read', () => {
     expect(mockGeocode).not.toHaveBeenCalled()
   })
 
+  it.each(['Kranj, HR', 'Češka, Jesenice'])('does not offer Slovenian craftsmen for %s', async (city) => {
+    seed([craftsman('mojster-1', { location_city: 'Kranj', service_radius_km: 100 })], { location_city: city })
+    const { body } = await match({ povprasevanjeId: ANINO })
+    expect(body.matches).toEqual([])
+    expect(body.reasoning).toContain('Kraja povpraševanja ne prepoznamo')
+    expect(mockGeocode).not.toHaveBeenCalled()
+  })
+
   it('POST /api/matching alerts nobody either and keeps its matchingId', async () => {
     seed([craftsman('mojster-1')])
     expect((await matchingService.findMatches(ANINO, 46.05, 14.5, ELEKTRIKA, 'ana') as any).matchingId).toBeTruthy()
