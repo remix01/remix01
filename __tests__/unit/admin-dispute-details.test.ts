@@ -55,6 +55,7 @@ it('shows the money, the reason and only the messages of both parties about this
       { id: 'm1', sender: 'Bor d.o.o.', body: 'Končano', isBlocked: false, sentAt: '2027-01-01' },
       { id: 'm3', sender: 'Ana Novak', body: 'Ni končano', isBlocked: false, sentAt: '2027-01-03' },
     ],
+    messagesComplete: true,
     violations: [],
     payment: { amount: 120.5, platformFee: 12.05, status: 'disputed' },
     dispute: { reason: 'Delo ni končano', description: 'Manjkajo ploščice', status: 'open', openedBy: 'narocnik', createdAt: '2027-01-01' },
@@ -65,6 +66,11 @@ it('shows the money, the reason and only the messages of both parties about this
 it('knows the customer of an older escrow from the request', async () => {
   mockDb.tables.escrow_transactions[0].user_id = null
   expect((await get()).body.messages.map((m: any) => m.sender)).toEqual(['Bor d.o.o.', 'Ana Novak'])
+})
+
+it('says when messages can be missing', async () => {
+  mockDb.tables.escrow_transactions[0].partner_id = null
+  expect((await get()).body).toMatchObject({ messages: [], messagesComplete: false })
 })
 
 it('opens no conversation without a dispute, and no invalid id reaches the database', async () => {

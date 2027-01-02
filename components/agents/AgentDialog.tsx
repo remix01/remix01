@@ -41,12 +41,14 @@ export function AgentDialog({
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
   const meta = AGENT_META[agentType]
+  // A comparison of offers belongs to one request
+  const request = context?.povprasevanjeId
+  const conversationUrl = `/api/agent/${agentType}${typeof request === 'string' ? `?povprasevanjeId=${encodeURIComponent(request)}` : ''}`
 
   // Load history when dialog opens
   useEffect(() => {
     if (!open || historyLoaded) return
-    const request = context?.povprasevanjeId
-    fetch(`/api/agent/${agentType}${typeof request === 'string' ? `?povprasevanjeId=${encodeURIComponent(request)}` : ''}`)
+    fetch(conversationUrl)
       .then(r => r.json())
       .then(({ messages: hist }) => {
         if (Array.isArray(hist) && hist.length > 0) {
@@ -123,7 +125,7 @@ export function AgentDialog({
   }
 
   const clearConversation = async () => {
-    await fetch(`/api/agent/${agentType}`, { method: 'DELETE' })
+    await fetch(conversationUrl, { method: 'DELETE' })
     setMessages([])
     setHistoryLoaded(false)
     if (initialMessage) sendMessage(initialMessage, true)

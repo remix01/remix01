@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/admin-auth'
-import { DISPUTE_MESSAGES_MAX, getDisputeDetails } from '@/lib/services/escrowReview'
+import { getDisputeDetails } from '@/lib/services/escrowReview'
 import { chat } from '@/lib/ai/providers'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { claimEndpointCall } from '@/lib/rate-limit/limiters'
@@ -20,12 +20,12 @@ export async function GET(_: Request, context: RouteContext) {
     if (!details) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
     const { messages, dispute } = details
-    // Both sides get a fair share, whoever wrote longer or more. The role is from the database:
-    // two people can have the same name, or one a name that looks like the other
-    const transcript = fairTranscript(messages.map(({ senderId, role, sender, body }) => ({
-      senderId, sender: `[${role === 'customer' ? 'naročnik' : 'mojster'}] ${sender}`, body,
+    // Both sides get a fair share, whoever wrote longer or more. The model gets the role from the
+    // database and no name: a name is not needed, and one can look like the other party
+    const transcript = fairTranscript(messages.map(({ senderId, role, body }) => ({
+      senderId, sender: role === 'customer' ? 'naročnik' : 'mojster', body,
     })), TRANSCRIPT_MAX)
-    const more = messages.length >= DISPUTE_MESSAGES_MAX ? ' ali več' : ''
+    const more = details.messagesComplete ? '' : ' ali več'
     const incomplete = (transcript.cut + transcript.omitted > 0 || more)
       && `Pogovor ni popoln (skrajšanih sporočil: ${transcript.cut}, izpuščenih starejših: ${transcript.omitted}${more}).`
 

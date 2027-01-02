@@ -140,6 +140,10 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
     const comparison = comparing ? await loadComparison(user.id, povprasevanjeId) : null
     if (comparing && !comparison) return fail('Povpraševanje ni najdeno.', 404, 'NOT_FOUND')
+    // The button also counts declined and withdrawn offers; without two open ones nothing is paid
+    if (comparison && comparison.count < 2) {
+      return fail('Za primerjavo potrebujete vsaj 2 aktivni ponudbi.', 400, 'VALIDATION_ERROR')
+    }
 
     // The context comes from the browser: data next to the question, not part of the instructions
     const contextData = comparison?.data ?? (context && Object.keys(context).length > 0 ? asData('kontekst', context) : '')
@@ -302,6 +306,19 @@ export async function DELETE(req: NextRequest, { params }: Params) {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return fail('Nepooblaščen dostop.', 401, 'UNAUTHORIZED')
 
+    // The dialog of a request shows only its own comparison, so it clears only that one
+    const povprasevanjeId = req.nextUrl.searchParams.get('povprasevanjeId')
+    if (povprasevanjeId) {
+      const { data } = await supabaseAdmin.from('ai_agent_conversations').select('id, messages')
+        .eq('user_id', user.id).eq('agent_type', agentType).eq('status', 'active')
+      for (const { id, messages } of data ?? []) {
+        if (!Array.isArray(messages)) continue
+        const kept = messages.filter((m: any) => m?.povprasevanjeId !== povprasevanjeId)
+        if (kept.length < messages.length) await supabaseAdmin.from('ai_agent_conversations').update({ messages: kept }).eq('id', id)
+      }
+      return success({ success: true })
+    }
+
     await supabaseAdmin
       .from('ai_agent_conversations')
       .update({ status: 'archived' })
@@ -331,6 +348,7 @@ async function loadComparison(userId: string, povprasevanjeId: string) {
 
   const fitted = fitOffers((offers.data ?? []).map((offer: any) => ({ ...describeOffer(offer), status: offer.status })), COMPARISON_MAX)
   return {
+    count: offers.data?.length ?? 0,
     data: withData(
       asData('ponudbe', fitted.offers, COMPARISON_MAX),
       asData('povpraševanje', clipFields({ ...request.data }, { title: 300, description: 4000 }), 6000),

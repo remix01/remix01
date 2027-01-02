@@ -21,7 +21,7 @@ jest.mock('@/lib/agents/route-access-policy', () => ({
   evaluateAgentTierAccess: () => ({ allowed: true, dailyLimit: 10 }),
   claimDailyMessage: async () => (mockClaim(), { allowed: true, used: 1, spend: (call: () => unknown) => call() }),
 }))
-import { GET, POST } from '@/app/api/agent/[agentType]/route'
+import { DELETE, GET, POST } from '@/app/api/agent/[agentType]/route'
 
 const MINE = '11111111-1111-4111-8111-111111111111'
 const SECOND = '22222222-2222-4222-8222-222222222222'
@@ -48,7 +48,7 @@ beforeEach(() => {
       { id: SECOND, narocnik_id: 'ana', title: 'Streha' },
       { id: OTHER, narocnik_id: 'tuj', title: 'Zaupno' },
     ],
-    ponudbe: [offer('a1', MINE, 120), offer('a2', MINE, 150, { status: 'sprejeta' }), offer('a3', MINE, 666, { status: 'draft' }), offer('b1', SECOND, 7777), offer('c1', OTHER, 9999)],
+    ponudbe: [offer('a1', MINE, 120), offer('a2', MINE, 150, { status: 'sprejeta' }), offer('a3', MINE, 666, { status: 'draft' }), offer('b1', SECOND, 7777), offer('b2', SECOND, 7778), offer('c1', OTHER, 9999)],
     ai_agent_conversations: [],
   })
 })
@@ -105,6 +105,19 @@ it('keeps the answers about each request apart', async () => {
   expect(await shown(`?povprasevanjeId=${SECOND}`)).toHaveLength(2)
   expect(await shown(`?povprasevanjeId=${MINE}`)).toHaveLength(4)
   expect(await shown()).toHaveLength(6)
+  // Clearing one dialog leaves the comparison of the other request
+  await DELETE(new NextRequest(`http://localhost/x?povprasevanjeId=${MINE}`, { method: 'DELETE' }), params())
+  expect([(await shown(`?povprasevanjeId=${MINE}`)).length, (await shown(`?povprasevanjeId=${SECOND}`)).length]).toEqual([0, 2])
+  await DELETE(new NextRequest('http://localhost/x', { method: 'DELETE' }), params())
+  expect(mockDb.tables.ai_agent_conversations[0].status).toBe('archived')
+})
+
+it('pays for nothing when fewer than two offers are open', async () => {
+  mockDb.tables.ponudbe[1].status = 'zavrnjena'
+  const { status, body } = await ask({ povprasevanjeId: MINE })
+  expect([status, body.error]).toEqual([400, 'Za primerjavo potrebujete vsaj 2 aktivni ponudbi.'])
+  expect(mockClaude).not.toHaveBeenCalled()
+  expect(mockClaim).not.toHaveBeenCalled()
 })
 
 it('fails instead of comparing nothing when the offers cannot be read', async () => {

@@ -117,7 +117,7 @@ async function casesFrom(start: number): Promise<EscrowCase[]> {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** The database returns no more than this anyway; as many messages mean that there can be more. */
-export const DISPUTE_MESSAGES_MAX = 1000
+const DISPUTE_MESSAGES_MAX = 1000
 
 /**
  * One dispute for an admin: the escrow, the last dispute record and the messages of its two parties
@@ -171,6 +171,8 @@ export async function getDisputeDetails(escrowId: string) {
     amountCents: escrow.amount_total_cents,
     commissionCents: escrow.commission_cents,
     dispute,
+    /** False when there can be more messages, or when a party or the request is not known. */
+    messagesComplete: !!escrow.inquiry_id && parties.length === 2 && (messages.data?.length ?? 0) < DISPUTE_MESSAGES_MAX,
     // Oldest first
     messages: [...(messages.data ?? [])].reverse().map((m) => {
       const role = m.sender_id === customerId ? 'customer' as const : 'craftsman' as const

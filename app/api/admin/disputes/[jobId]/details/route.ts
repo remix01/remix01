@@ -22,6 +22,7 @@ export async function GET(_request: NextRequest, context: RouteContext) {
 
     return NextResponse.json({
       messages: details.messages.map(({ id, sender, body, sentAt }) => ({ id, sender, body, isBlocked: false, sentAt })),
+      messagesComplete: details.messagesComplete,
       // Recorded only for conversations of the old system
       violations: [],
       payment: {
