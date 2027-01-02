@@ -61,6 +61,11 @@ export function compare(known, now) {
   for (const test of before.keys()) {
     // Tests of a file that did not start are reported once, as the file; one that now starts is no loss
     const file = test.split(' › ')[0]
+    // An error outside the tests is recorded only while it happens: gone means repaired, if the file still runs
+    if (test === `${file} › ${SUITE_ERROR}` && typeof now[file] === 'object') {
+      changes.fixed.push(test)
+      continue
+    }
     if (!after.has(test) && after.get(file) !== 'not started' && !(before.get(test) === 'not started' && file in now)) {
       changes.missing.push(test)
     }
