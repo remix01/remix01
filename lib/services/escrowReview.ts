@@ -114,3 +114,69 @@ async function casesFrom(start: number): Promise<EscrowCase[]> {
     }
   })
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** The database returns no more than this anyway; as many messages mean that there can be more. */
+const DISPUTE_MESSAGES_MAX = 1000
+
+/**
+ * One dispute for an admin: the escrow, the last dispute record and the messages of its two parties
+ * about this request. Null without a dispute record, so that no other conversation can be read.
+ */
+export async function getDisputeDetails(escrowId: string) {
+  if (!UUID.test(escrowId)) return null
+  const [escrowResult, disputeResult] = await Promise.all([
+    supabaseAdmin.from('escrow_transactions')
+      .select('id, status, stripe_capture_status, stripe_release_status, amount_total_cents, commission_cents, user_id, partner_id, customer_email, inquiry_id')
+      .eq('id', escrowId).maybeSingle(),
+    supabaseAdmin.from('escrow_disputes')
+      .select('reason, description, status, resolution, opened_by_role, created_at, resolved_at')
+      .eq('escrow_id', escrowId).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+  ])
+  const failed = escrowResult.error ?? disputeResult.error
+  if (failed) throw new Error(`[ESCROW] dispute: ${failed.message}`)
+  const escrow = escrowResult.data
+  const dispute = disputeResult.data
+  if (!escrow || !dispute) return null
+
+  const { data: inquiry, error: inquiryError } = escrow.inquiry_id
+    ? await supabaseAdmin.from('povprasevanja').select('title, narocnik_id').eq('id', escrow.inquiry_id).maybeSingle()
+    : { data: null, error: null }
+  if (inquiryError) throw new Error(`[ESCROW] dispute request: ${inquiryError.message}`)
+
+  // Older rows know the customer only by e-mail
+  const customerId = escrow.user_id ?? inquiry?.narocnik_id ?? null
+  const parties = [customerId, escrow.partner_id].filter((id): id is string => !!id)
+  const [messages, customer, craftsman] = await Promise.all([
+    escrow.inquiry_id && parties.length === 2
+      ? supabaseAdmin.from('sporocila').select('id, sender_id, message, created_at')
+          .eq('povprasevanje_id', escrow.inquiry_id).in('sender_id', parties).in('receiver_id', parties)
+          .order('created_at', { ascending: false }).limit(DISPUTE_MESSAGES_MAX)
+      : { data: [], error: null },
+    customerId ? supabaseAdmin.from('profiles').select('full_name').eq('id', customerId).maybeSingle() : { data: null, error: null },
+    escrow.partner_id ? supabaseAdmin.from('obrtnik_profiles').select('business_name').eq('id', escrow.partner_id).maybeSingle() : { data: null, error: null },
+  ])
+  const unread = messages.error ?? customer.error ?? craftsman.error
+  if (unread) throw new Error(`[ESCROW] dispute messages: ${unread.message}`)
+
+  const names = {
+    customer: customer.data?.full_name || escrow.customer_email || 'Neznana stranka',
+    craftsman: craftsman.data?.business_name || 'Neznan mojster',
+  }
+  return {
+    escrowId: escrow.id,
+    title: inquiry?.title ?? 'Brez naslova',
+    status: escrow.status,
+    stage: paymentStage(escrow),
+    amountCents: escrow.amount_total_cents,
+    commissionCents: escrow.commission_cents,
+    dispute,
+    /** False when there can be more messages, or when a party or the request is not known. */
+    messagesComplete: !!escrow.inquiry_id && parties.length === 2 && (messages.data?.length ?? 0) < DISPUTE_MESSAGES_MAX,
+    // Oldest first
+    messages: [...(messages.data ?? [])].reverse().map((m) => {
+      const role = m.sender_id === customerId ? 'customer' as const : 'craftsman' as const
+      return { id: m.id, senderId: m.sender_id, role, sender: names[role], body: m.message, sentAt: m.created_at }
+    }),
+  }
+}

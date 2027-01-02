@@ -41,11 +41,14 @@ export function AgentDialog({
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
   const meta = AGENT_META[agentType]
+  // A comparison of offers belongs to one request
+  const request = context?.povprasevanjeId
+  const conversationUrl = `/api/agent/${agentType}${typeof request === 'string' ? `?povprasevanjeId=${encodeURIComponent(request)}` : ''}`
 
   // Load history when dialog opens
   useEffect(() => {
     if (!open || historyLoaded) return
-    fetch(`/api/agent/${agentType}`)
+    fetch(conversationUrl)
       .then(r => r.json())
       .then(({ messages: hist }) => {
         if (Array.isArray(hist) && hist.length > 0) {
@@ -122,7 +125,11 @@ export function AgentDialog({
   }
 
   const clearConversation = async () => {
-    await fetch(`/api/agent/${agentType}`, { method: 'DELETE' })
+    const res = await fetch(conversationUrl, { method: 'DELETE' }).catch(() => null)
+    if (!res?.ok) {
+      setMessages(prev => [...prev, { role: 'agent', content: '⚠️ Pogovora ni bilo mogoče počistiti. Poskusite znova.', timestamp: Date.now() }])
+      return
+    }
     setMessages([])
     setHistoryLoaded(false)
     if (initialMessage) sendMessage(initialMessage, true)
