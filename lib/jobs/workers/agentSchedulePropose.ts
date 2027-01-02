@@ -3,6 +3,7 @@ import type { TextBlock } from '@anthropic-ai/sdk/resources/messages'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { estimateCost } from '@/lib/model-router'
 import type { Job, AgentScheduleProposePayload } from '../queue'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 
 const MODEL = 'claude-haiku-4-5-20251001'
 
@@ -47,10 +48,15 @@ export async function handleAgentSchedulePropose(job: Job<AgentScheduleProposePa
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 600,
-      system: `Si LiftGO urnik asistent. Mojster: ${obrtnik?.business_name ?? 'Mojster'}.\nRazpoložljivost:\n${availabilityText}\nMožni datumi:\n${nextDays.slice(0, 8).join('\n')}\nVrni SAMO JSON objekt brez markdown:`,
+      system: `Si LiftGO urnik asistent. Predlagaj termine glede na razpoložljivost mojstra, možne datume in preference stranke.\n${DATA_NOTICE}\nVrni SAMO JSON objekt brez markdown.`,
       messages: [{
         role: 'user',
-        content: `Preference stranke: "${preferences.raw}"\nVrni: {"proposed_slots":[{"label":"string","date_iso":"YYYY-MM-DD","time_from":"HH:MM","time_to":"HH:MM"}],"message_for_craftsman":"string","summary":"string"}`,
+        content: withData(`Vrni: {"proposed_slots":[{"label":"string","date_iso":"YYYY-MM-DD","time_from":"HH:MM","time_to":"HH:MM"}],"message_for_craftsman":"string","summary":"string"}`, asData('termini', {
+          mojster: obrtnik?.business_name ?? 'Mojster',
+          razpolozljivost: availabilityText,
+          mozni_datumi: nextDays.slice(0, 8),
+          preference_stranke: preferences.raw,
+        })),
       }],
     })
 

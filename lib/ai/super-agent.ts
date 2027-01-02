@@ -5,6 +5,7 @@ import { runInE2B, type E2BExecutionResult } from '@/lib/ai/e2b'
 import { searchCodebase } from '@/lib/ai/warp-grep'
 import { getMorphFastApplyTool } from '@/lib/ai/morph'
 import { selectModel } from '@/lib/model-router'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 
 export interface SuperAgentResult {
   diff: string
@@ -145,10 +146,11 @@ async function generateExecutionSummary(input: SummaryInput): Promise<string> {
     const response = await anthropic.messages.create({
       model: input.modelUsed,
       max_tokens: 512,
+      system: DATA_NOTICE,
       messages: [
         {
           role: 'user',
-          content: `Summarize what the code modification did and whether it succeeded:\n\n${promptLines}`,
+          content: withData('Summarize what the code modification did and whether it succeeded.', asData('code run', promptLines, 20000)),
         },
       ],
     })

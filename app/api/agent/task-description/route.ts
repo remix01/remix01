@@ -3,6 +3,7 @@ import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { createClient } from '@/lib/supabase/server'
 import { checkAIRateLimit, claimEndpointCall } from '@/lib/rate-limit/limiters'
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 
 function success(payload: Record<string, unknown>) {
   return NextResponse.json({ ok: true, data: payload, ...payload })
@@ -37,7 +38,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { keywords, category, existingDescription } = await req.json()
-    if (!keywords?.trim()) {
+    if (typeof keywords !== 'string' || !keywords.trim()) {
       return fail('Ključne besede so obvezne.', 400, 'VALIDATION_ERROR')
     }
 
@@ -47,13 +48,10 @@ Vedno odgovarjaš v slovenščini.
 Tvoja naloga: na podlagi ključnih besed in kategorije pripravi:
 1. Tri različice opisa: kratek (1-2 stavka), podroben (3-5 stavkov), tehničen (s tehničnimi detajli)
 2. 2-3 dodatna vprašanja, ki bi razjasnila nejasnosti
-Odgovori SAMO v JSON formatu brez markdown blokov.`
+Odgovori SAMO v JSON formatu brez markdown blokov.
+${DATA_NOTICE}`
 
-    const userPrompt = `Kategorija dela: ${category || 'splošno'}
-Ključne besede: ${keywords}
-${existingDescription ? `Obstoječi opis: ${existingDescription}` : ''}
-
-Pripravi JSON z naslednjo strukturo:
+    const userPrompt = `Pripravi JSON z naslednjo strukturo:
 {
   "variants": {
     "kratek": "kratek opis",
@@ -63,13 +61,18 @@ Pripravi JSON z naslednjo strukturo:
   "questions": ["vprašanje 1", "vprašanje 2", "vprašanje 3"],
   "suggestedTitle": "predlagani naslov"
 }`
+    const jobData = asData('opis dela', {
+      kategorija: category || 'splošno',
+      kljucne_besede: keywords,
+      obstojeci_opis: existingDescription || undefined,
+    }, 8000)
 
     const claim = await claimEndpointCall(user.id, 'task-description')
     const response = await claim.spend(() => getAnthropicClient().messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 800,
       system: systemPrompt,
-      messages: [{ role: 'user', content: userPrompt }],
+      messages: [{ role: 'user', content: withData(userPrompt, jobData) }],
     }))
 
     const text = response.content

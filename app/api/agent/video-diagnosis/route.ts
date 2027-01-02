@@ -9,6 +9,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
 import { validateAgentOutput, VideoDiagnosisSchema, buildStructuredOutputInstruction } from '@/lib/ai/structured-output'
 import { getAnthropicClient } from '@/lib/ai/provider-pool'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 
 // Supported image media types for Claude Vision
 const SUPPORTED_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] as const
@@ -44,7 +45,8 @@ export async function POST(req: NextRequest) {
 
     const formData = await req.formData()
     const file = formData.get('file') as File | null
-    const additionalContext = (formData.get('context') as string) || ''
+    const context = formData.get('context')
+    const contextData = typeof context === 'string' ? asData('dodatni kontekst naročnika', context) : ''
 
     if (!file) {
       return fail('Datoteka je obvezna.', 400, 'VALIDATION_ERROR')
@@ -73,11 +75,10 @@ export async function POST(req: NextRequest) {
 Analiziraš fotografije okvar, poškodb in gradbenih problemov.
 Na podlagi slike pripravi začetno oceno za mojstra in naročnika.
 Vedno odgovarjaš v slovenščini.
-Bodi konservativen — ne diagnoziraj brez zadostnih informacij.${structuredInstruction}`
+Bodi konservativen — ne diagnoziraj brez zadostnih informacij.
+${DATA_NOTICE}${structuredInstruction}`
 
-    const userPrompt = additionalContext
-      ? `Dodatni kontekst od naročnika: ${additionalContext}\n\nAnaliziraj priloženo sliko.`
-      : 'Analiziraj priloženo sliko problema.'
+    const userPrompt = withData('Analiziraj priloženo sliko problema.', contextData)
 
     const claim = isAIQuotaGuardOn() ? await claimAgentCall(security.context.userId, 'video_diagnosis') : noClaim()
     const response = await claim.spend(() => getAnthropicClient().messages.create({

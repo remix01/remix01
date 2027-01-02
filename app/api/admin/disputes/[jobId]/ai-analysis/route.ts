@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { chat } from '@/lib/ai/providers'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { claimEndpointCall } from '@/lib/rate-limit/limiters'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 
 interface RouteContext { params: Promise<{ jobId: string }> }
 
@@ -30,10 +31,17 @@ export async function GET(_: Request, context: RouteContext) {
     const transcript = messages.map((m: any) => `${m.sender?.name || 'Unknown'}: ${m.body}`).join('\n').slice(0, 6000)
     const payment = (job as any).payment
 
-    const prompt = `Analiziraj spor in odgovori v slovenščini.\n\nProjekt: ${(job as any).title}\nStatus: ${(job as any).status}\nPlačilo: €${Number(payment?.amount || 0).toFixed(2)}\nProvizija: €${Number(payment?.platform_fee || 0).toFixed(2)}\nRazlog spora: ${payment?.dispute_reason || 'ni naveden'}\n\nPogovor:\n${transcript}\n\nVrni točno v formatu:\nPOVZETEK:\n...\n\nPREVERBA PRAVIL:\n...\n\nPREDLOG REŠITVE:\n...`
+    const facts = {
+      status: (job as any).status,
+      placilo_eur: Number(payment?.amount || 0).toFixed(2),
+      provizija_eur: Number(payment?.platform_fee || 0).toFixed(2),
+      projekt: (job as any).title,
+      razlog_spora: payment?.dispute_reason || 'ni naveden',
+    }
+    const prompt = `Analiziraj spor in odgovori v slovenščini.\n\nVrni točno v formatu:\nPOVZETEK:\n...\n\nPREVERBA PRAVIL:\n...\n\nPREDLOG REŠITVE:\n...`
 
     const claim = await claimEndpointCall(userId, 'admin-dispute-analysis')
-    const ai = await claim.spend(() => chat([{ role: 'user', content: prompt }], { temperature: 0.2, maxTokens: 700 }))
+    const ai = await claim.spend(() => chat([{ role: 'user', content: withData(prompt, asData('spor', facts), asData('pogovor', transcript, 6000)) }], { systemPrompt: DATA_NOTICE, temperature: 0.2, maxTokens: 700 }))
 
     return NextResponse.json({ analysis: ai.content })
   } catch (error: any) {

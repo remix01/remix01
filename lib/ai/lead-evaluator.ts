@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 
 export type LeadEvaluation = 'APPROVE' | 'REJECT' | 'SKIP'
 
@@ -23,13 +24,7 @@ export async function evaluateLeadWithAI(
   lead: LeadInput,
   logPrefix: string
 ): Promise<LeadEvaluation> {
-  const prompt = `Evaluate this business lead for quality approval:
-
-Business Name: ${lead.business_name}
-Location: ${lead.location_city}
-Description: ${lead.description || 'No description'}
-Rating: ${lead.avg_rating ?? 'N/A'}/5 (${lead.total_reviews ?? 0} reviews)
-Source: ${lead.source ?? 'unknown'}
+  const prompt = `Evaluate the business lead in the data above for quality approval.
 
 Quality criteria:
 1. Business name must be present and meaningful (not generic like "Test" or "Service")
@@ -38,6 +33,13 @@ Quality criteria:
 4. Import sources are generally pre-screened; manual entries need stricter review
 
 Respond with ONLY "APPROVE" or "REJECT" and nothing else.`
+  const leadData = asData('business lead', {
+    business_name: lead.business_name,
+    location: lead.location_city,
+    rating: `${lead.avg_rating ?? 'N/A'}/5 (${lead.total_reviews ?? 0} reviews)`,
+    source: lead.source ?? 'unknown',
+    description: lead.description || 'No description',
+  })
 
   let timerId: ReturnType<typeof setTimeout> | undefined
   try {
@@ -45,7 +47,8 @@ Respond with ONLY "APPROVE" or "REJECT" and nothing else.`
       client.messages.create({
         model: 'claude-haiku-4-5-20251001',
         max_tokens: 10,
-        messages: [{ role: 'user', content: prompt }],
+        system: DATA_NOTICE,
+        messages: [{ role: 'user', content: withData(prompt, leadData) }],
       }),
       new Promise<never>((_, reject) => {
         timerId = setTimeout(
