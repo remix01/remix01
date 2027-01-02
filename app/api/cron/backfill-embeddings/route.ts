@@ -8,10 +8,15 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { env, hasEmbeddings } from '@/lib/env'
+import { isAdvancedAIOn } from '@/lib/ai/advanced-flags'
 import { backfillEmbeddings, type EmbeddingTarget } from '@/lib/ai/rag'
 import { withCronGuard, cronWindow } from '@/lib/cron/cronGuard'
 
 async function _handler(request: NextRequest) {
+  if (!isAdvancedAIOn('AI_RAG_ENABLED')) {
+    return NextResponse.json({ success: true, skipped: true, reason: 'AI_RAG_ENABLED is not true', timestamp: new Date().toISOString() })
+  }
+
   const startTime = Date.now()
   const results: Record<
     string,

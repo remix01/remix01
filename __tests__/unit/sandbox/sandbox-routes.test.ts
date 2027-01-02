@@ -24,7 +24,9 @@ describe('sandbox routes', () => {
   beforeEach(() => {
     validateAIRequestMock.mockReset()
     executeSandboxCodeMock.mockReset()
+    process.env.AI_SANDBOX_ENABLED = 'true'
   })
+  afterAll(() => { delete process.env.AI_SANDBOX_ENABLED })
 
   it('execute route rejects when auth fails', async () => {
     const { POST } = await import('@/app/api/sandbox/execute/route')

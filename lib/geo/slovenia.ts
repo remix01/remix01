@@ -151,34 +151,84 @@ export function normalizeCity(value: string | null | undefined): string {
     .trim()
 }
 
-const BY_NAME = new Map<string, Coordinates>()
-const BY_POSTAL = new Map<number, Coordinates>()
+interface Town {
+  name: string
+  point: Coordinates
+}
+
+const BY_NAME = new Map<string, Town>()
+const BY_POSTAL = new Map<number, Town>()
 for (const [name, postal, lat, lng] of TOWNS) {
-  BY_NAME.set(normalizeCity(name), { lat, lng })
-  BY_POSTAL.set(postal, { lat, lng })
+  const town = { name, point: { lat, lng } }
+  BY_NAME.set(normalizeCity(name), town)
+  BY_POSTAL.set(postal, town)
+}
+
+// Foreign postal codes look like ours: "1000 Bruselj, Belgija" is not Ljubljana
+const FOREIGN_COUNTRY = new RegExp(
+  `\\b(${[
+    'hrvaska|croatia|avstrija|austria|italija|italy|madzarska|hungary|nemcija|germany|svica|switzerland|liechtenstein',
+    'ceska|ceska republika|cesko|czechia|czech republic|slovaska|slovakia|poljska|poland|romunija|romania|bolgarija|bulgaria',
+    'srbija|serbia|bosna|bosna in hercegovina|bih|bosnia and herzegovina|crna gora|montenegro|severna makedonija|north macedonia|kosovo|albanija|albania|grcija|greece',
+    'belgija|belgium|nizozemska|netherlands|luksemburg|luxembourg|francija|france|spanija|spain|portugalska|portugal|danska|denmark|svedska|sweden|norveska|norway|finska|finland',
+    'irska|ireland|velika britanija|united kingdom|ukrajina|ukraine|turcija|turkey',
+  ].join('|')})$`
+)
+
+const FOREIGN_CODE = [
+  'hr|at|it|hu|de|ch|li|cz|sk|pl|ro|bg|rs|ba|me|mk|xk|al|gr|be|nl|lu|fr|es|pt|dk|se|no|fi|ie|gb|uk|ua|tr',
+  'hrv|aut|ita|hun|deu|cze|svk|srb',
+].join('|')
+const ONLY_CODE = new RegExp(`^(${FOREIGN_CODE})$`)
+// Without a comma only capitals count ("Jesenice CZ"); "CZ-26601" is a postal code abroad
+const CODE_IN_TEXT = new RegExp(`\\s(${FOREIGN_CODE.toUpperCase()})\\s*$|\\b(${FOREIGN_CODE.toUpperCase()})-\\s?\\d{4,5}\\b`)
+
+/** "Dunajska cesta 5, 1000 Ljubljana", "Ljubljana - Šiška" → their parts */
+const partsOf = (value: string) => value.split(/[,;/()]|\s[-–]\s/)
+
+/** The country may stand in any part: "Jesenice, Češka", "Češka, Jesenice", "Jesenice, CZ". */
+export const namesForeignCountry = (value: string) =>
+  [value, ...partsOf(value)].some((part) => {
+    const text = normalizeCity(part)
+    return FOREIGN_COUNTRY.test(text) || ONLY_CODE.test(text) || CODE_IN_TEXT.test(part)
+  })
+
+function townByPostal(postal: number): Town | undefined {
+  // Delivery offices of the big cities: 1101–1133 Ljubljana, 2101–2116 Maribor, ...
+  const main = postal > 1000 && postal < 1200 ? 1000 : postal > 2000 && postal < 2200 ? 2000 : postal
+  return BY_POSTAL.get(postal) ?? BY_POSTAL.get(main)
+}
+
+function townByName(value: string): Town | undefined {
+  // Last part first because an address ends with the town
+  for (const part of [value, ...partsOf(value).reverse()]) {
+    const found = BY_NAME.get(normalizeCity(part))
+    if (found) return found
+  }
+}
+
+function findTown(value: string | null | undefined): Town | undefined {
+  if (!value || namesForeignCountry(value)) return undefined
+
+  // A postal code stands before the town and decides between towns of the same name.
+  // Elsewhere four digits may be a house number, so there the name goes first.
+  const leading = Number(value.match(/(?:^|[,;/(])\s*(?:si-?\s?)?([1-9]\d{3})\b/i)?.[1])
+  const anywhere = Number(value.match(/\b[1-9]\d{3}\b/)?.[0])
+  return townByPostal(leading) ?? townByName(value) ?? townByPostal(anywhere)
 }
 
 /** Coordinates of a Slovenian town, or null when the text is not recognised. */
 export function locateCity(value: string | null | undefined): Coordinates | null {
-  if (!value) return null
+  return findTown(value)?.point ?? null
+}
 
-  const postal = Number(value.match(/\b[1-9]\d{3}\b/)?.[0])
-  if (postal) {
-    const exact = BY_POSTAL.get(postal)
-    if (exact) return exact
-    // Delivery offices of the big cities: 1101–1133 Ljubljana, 2101–2116 Maribor, ...
-    if (postal > 1000 && postal < 1200) return BY_POSTAL.get(1000) ?? null
-    if (postal > 2000 && postal < 2200) return BY_POSTAL.get(2000) ?? null
-  }
-
-  // "Dunajska cesta 5, 1000 Ljubljana" and "Ljubljana - Šiška": try the parts,
-  // last one first because an address ends with the town
-  const parts = [value, ...value.split(/[,;/()]|\s[-–]\s/).reverse()]
-  for (const part of parts) {
-    const found = BY_NAME.get(normalizeCity(part))
-    if (found) return found
-  }
-  return null
+/**
+ * The town when the text names it, with its proper spelling. Null for a village known only by
+ * its postal code ("4208 Voklo"), whose own name must not be replaced by that of the post office.
+ */
+export function knownTown(value: string | null | undefined): Town | null {
+  const town = findTown(value)
+  return town && townByName(value!) === town ? town : null
 }
 
 export function toCoordinates(lat: unknown, lng: unknown): Coordinates | null {

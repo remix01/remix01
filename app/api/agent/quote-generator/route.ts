@@ -6,12 +6,14 @@ import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { estimateCost } from '@/lib/model-router'
 import { getAgentDefinition } from '@/lib/agents/ai-definitions'
+import { DATA_NOTICE, asData, withData } from '@/lib/ai/untrusted'
 import { buildRAGContext, formatRAGContextForPrompt } from '@/lib/ai/rag'
 import type { AIAgentType } from '@/lib/agents/ai-router'
 import { loadAiUsageProfile, normalizeDailyUsageWindow, evaluateAgentTierAccess, claimDailyMessage } from '@/lib/agents/route-access-policy'
 import { logAgentUsage, recordAgentCost } from '@/lib/agents/usage-logging'
 import { checkAIRateLimit } from '@/lib/rate-limit/limiters'
 import { validateAgentOutput, QuoteGeneratorSchema, buildStructuredOutputInstruction } from '@/lib/ai/structured-output'
+import { getRequestForCraftsman } from '@/lib/ai/request-access'
 
 export async function POST(req: NextRequest) {
   try {
@@ -39,20 +41,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Ni dostopa.', upgrade_required: true }, { status: 403 })
     }
 
+    // Before the quota, the search, the model and the draft
+    const pov = await getRequestForCraftsman(supabase, user.id, povprasevanje_id)
+    if (!pov) return NextResponse.json({ error: 'Povpraševanje ni najdeno.' }, { status: 404 })
+
     const dailyLimit = access.dailyLimit
     const profile = await loadAiUsageProfile(user.id)
     const effectiveUsed = await normalizeDailyUsageWindow(user.id, profile)
     if (effectiveUsed >= dailyLimit) {
       return NextResponse.json({ error: `Dnevni limit dosežen (${dailyLimit}).`, limit_reached: true }, { status: 429 })
     }
-
-    // Load povpraševanje
-    const { data: pov } = await supabaseAdmin
-      .from('povprasevanja')
-      .select('id, title, description, location_city, urgency, budget_min, budget_max, preferred_date_from, preferred_date_to')
-      .eq('id', povprasevanje_id)
-      .maybeSingle()
-    if (!pov) return NextResponse.json({ error: 'Povpraševanje ni najdeno.' }, { status: 404 })
 
     const agentDef = await getAgentDefinition('quote_generator')
     const context = {
@@ -71,6 +69,7 @@ export async function POST(req: NextRequest) {
     let embeddingPaid = false
     try {
       const ragContext = await buildRAGContext(pov.title || pov.description || '', {
+        userId: user.id,
         includeTasks: true,
         // Offers on the request are the competitors' prices: never for a craftsman
         includeOffers: false,
@@ -84,7 +83,7 @@ export async function POST(req: NextRequest) {
     }
 
     const structuredInstruction = buildStructuredOutputInstruction('quote_generator')
-    const systemPrompt = agentDef.system_prompt + `\n\n---\nKONTEKST:\n${JSON.stringify(context, null, 2)}${ragSection}${structuredInstruction}`
+    const systemPrompt = `${agentDef.system_prompt}\n\n${DATA_NOTICE}${structuredInstruction}`
 
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
     const startTime = Date.now()
@@ -92,7 +91,7 @@ export async function POST(req: NextRequest) {
       model: 'claude-sonnet-4-6',
       max_tokens: 900,
       system: systemPrompt,
-      messages: [{ role: 'user', content: 'Generiraj osnutek ponudbe za to povpraševanje.' }],
+      messages: [{ role: 'user', content: withData('Generiraj osnutek ponudbe za to povpraševanje.', ragSection, asData('povpraševanje in mojster', context, 12000)) }],
     })
     // The place is given back only if nothing was paid.
     const response = await (embeddingPaid ? ask() : claim.spend(ask))

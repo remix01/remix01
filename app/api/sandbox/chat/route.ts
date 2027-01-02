@@ -4,6 +4,7 @@ import { anthropic } from '@ai-sdk/anthropic'
 import { openai } from '@ai-sdk/openai'
 import { streamText, type LanguageModel } from 'ai'
 import { NextRequest, NextResponse } from 'next/server'
+import { featureDisabled, isAdvancedAIOn } from '@/lib/ai/advanced-flags'
 import { validateAIRequest } from '@/lib/ai/ai-security-middleware'
 import { aiLimitResponse } from '@/lib/rate-limit/ai-quota'
 import { withinDailyAILimit } from '@/lib/rate-limit/limiters'
@@ -20,6 +21,7 @@ const modelMap = {
 export async function POST(req: NextRequest) {
   const security = await validateAIRequest(req)
   if ('error' in security) return security.error
+  if (!isAdvancedAIOn('AI_SANDBOX_ENABLED')) return featureDisabled()
 
   const { messages, model = 'gpt-4o' } = await req.json()
   if (!Array.isArray(messages)) {

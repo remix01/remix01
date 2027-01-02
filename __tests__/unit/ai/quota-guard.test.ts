@@ -48,7 +48,7 @@ jest.mock('@/lib/supabase-admin', () => ({
 // The orchestrator makes its own client
 jest.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: (t: string) => jest.requireMock('@/lib/supabase-admin').supabaseAdmin.from(t) }) }))
 jest.mock('@/lib/admin-auth', () => ({ ...jest.requireActual('@/lib/admin-auth'), requireAdmin: async () => ({ userId: 'admin', role: 'super_admin' }) }))
-jest.mock('@/lib/supabase/server', () => ({ createAdminClient: () => jest.requireMock('@/lib/supabase-admin').supabaseAdmin, createClient: async () => ({ auth: { getUser: async () => ({ data: { user: mockUser }, error: null }) } }) }))
+jest.mock('@/lib/supabase/server', () => ({ createAdminClient: () => jest.requireMock('@/lib/supabase-admin').supabaseAdmin, createClient: async () => ({ auth: { getUser: async () => ({ data: { user: mockUser }, error: null }) }, from: (t: string) => mockDb.client.from(t) }) }))
 jest.mock('@anthropic-ai/sdk', () => {
   const real = jest.requireActual('@anthropic-ai/sdk')
   return { __esModule: true, default: class { static APIError = real.default.APIError; messages = { create: mockCreate } } }
@@ -100,6 +100,7 @@ beforeEach(() => {
   jest.spyOn(console, 'warn').mockImplementation(() => {})
   jest.spyOn(console, 'log').mockImplementation(() => {})
   process.env.AI_QUOTA_GUARD_ENABLED = 'true'
+  process.env.AI_SANDBOX_ENABLED = 'true'
   process.env.ANTHROPIC_API_KEY = 'x'
   mockKeys.clear()
   mockRedisUp = mockDbUp = true
@@ -117,7 +118,7 @@ beforeEach(() => {
   mockRag.mockReset().mockResolvedValue({})
   mockRpc.mockReset().mockResolvedValue({ data: true, error: null })
 })
-afterEach(() => { delete process.env.AI_QUOTA_GUARD_ENABLED; jest.restoreAllMocks() })
+afterEach(() => { for (const flag of ['AI_QUOTA_GUARD_ENABLED', 'AI_SEMANTIC_CACHE_ENABLED', 'AI_SANDBOX_ENABLED', 'AI_RAG_ENABLED']) delete process.env[flag]; jest.restoreAllMocks() })
 
 it('lets one of five parallel messages have the last place of the day', async () => {
   expect(await statuses(Array.from({ length: 5 }, chat))).toEqual([200, 429, 429, 429, 429])
@@ -145,6 +146,7 @@ it('does the same for the quota that is counted in ai_usage_logs', async () => {
 })
 
 it('a similar saved answer keeps its place, because finding it paid for an embedding', async () => {
+  process.env.AI_SEMANTIC_CACHE_ENABLED = 'true'
   mockSaved.mockResolvedValue({ hit: true, response: 'shranjen odgovor' })
   const ask = () => post(aiChat, { message: 'isto vprašanje', useRAG: false, useTools: false })
   expect((await ask()).status).toBe(200)
@@ -183,6 +185,7 @@ it.each([
   ['nothing was paid', false, 0],
   ['an embedding was paid', true, 1],
 ])('a question that the model refuses, when %s, uses its place: %s', async (_name, paid, used) => {
+  process.env.AI_RAG_ENABLED = 'true'
   const spend = (onSpend?: () => void) => { if (paid) onSpend?.() }
   mockRag.mockImplementationOnce(async (_query, options) => { spend(options.onSpend); throw new Error('no context') })
   mockCreate.mockRejectedValueOnce(providerSays(400))
@@ -264,7 +267,7 @@ it.each([['offer-comparison', offerComparison], ['materials', materials], ['quot
     process.env.FEATURE_AI_MATERIALS_AGENT = '1'
     Object.assign(mockDb.tables, {
       obrtnik_profiles: [{ id: 'ana', subscription_tier: 'pro' }],
-      povprasevanja: [{ id: request, narocnik_id: 'ana', title: 'Cev' }],
+      povprasevanja: [{ id: request, narocnik_id: 'ana', obrtnik_id: 'ana', title: 'Cev' }],
       ponudbe: ['a', 'b'].map((id) => ({ id, povprasevanje_id: request, status: 'poslana' })),
     })
     const send = () => post(route, { povprasevanje_id: request, povprasevanjeId: request, work_description: 'Cev' })

@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import type { createClient } from '@/lib/supabase/server'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -31,4 +32,28 @@ export async function getRequestAccess(userId: string, requestId?: string | null
     .maybeSingle()
 
   return offer ? 'craftsman' : null
+}
+
+/**
+ * The povpraševanje a craftsman may prepare an offer for, or null: it is open to
+ * all craftsmen, or assigned to this one. Reads with the user's own session, so
+ * the RLS policies decide and a foreign id never reaches the service role.
+ * "Missing" and "not yours" look the same, so ids cannot be probed.
+ */
+export async function getRequestForCraftsman(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  requestId: unknown
+) {
+  if (typeof requestId !== 'string' || !UUID.test(requestId)) return null
+
+  const { data: request, error } = await supabase
+    .from('povprasevanja')
+    .select('id, obrtnik_id, status, title, description, location_city, urgency, budget_min, budget_max')
+    .eq('id', requestId)
+    .maybeSingle()
+
+  if (error || !request) return null
+  // RLS also lets customers see their own request and admins all of them
+  return request.status === 'odprto' || request.obrtnik_id === userId ? request : null
 }
