@@ -5,7 +5,9 @@ const createJestConfig = nextJest({ dir: './' })
 /** @type {import('jest').Config} */
 const config = {
   testEnvironment: 'node',
-  setupFiles: ['<rootDir>/__tests__/marketplace/setup.ts'],
+  // Must stay first: closes the network and refuses production keys
+  setupFiles: ['<rootDir>/__tests__/safety/setup.cjs', '<rootDir>/__tests__/marketplace/setup.ts'],
+  setupFilesAfterEnv: ['<rootDir>/__tests__/safety/after-setup.cjs'],
   testMatch: ['**/__tests__/marketplace/**/*.test.ts'],
   moduleNameMapper: {
     '^server-only$': '<rootDir>/__tests__/helpers/server-only.mock.js',
