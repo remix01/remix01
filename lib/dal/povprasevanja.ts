@@ -55,6 +55,7 @@ export async function getPovprasevanje(id: string): Promise<Povprasevanje | null
     console.error('[v0] Error fetching povprasevanje:', error)
     return null
   }
+  if (!data) return null
 
   // Add ponudbe count
   const result = {

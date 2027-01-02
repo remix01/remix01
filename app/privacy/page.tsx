@@ -64,7 +64,7 @@ export default function PrivacyPage() {
               Politika zasebnosti
             </h1>
             <p className="mt-4 text-muted-foreground">
-              Zadnja posodobitev: 31. december 2026
+              Zadnja posodobitev: 1. januar 2027
             </p>
 
             <div className="mt-12 space-y-10 text-muted-foreground">
@@ -111,9 +111,16 @@ export default function PrivacyPage() {
                   ["Uporabniški račun, sporočila, plačila", "izvajanje pogodbe, člen 6(1)(b) GDPR"],
                   ["Računi in davčne evidence", "zakonska obveznost, člen 6(1)(c) GDPR"],
                   ["Varnost, preprečevanje zlorab, odprava napak", "zakoniti interes, člen 6(1)(f) GDPR"],
+                  ["Funkcije umetne inteligence (AI), ki jih zaženete sami, na primer AI-pomočnik, opis dela ali analiza slike", "ukrepi na vašo zahtevo in izvajanje pogodbe, člen 6(1)(b) GDPR"],
+                  ["Samodejno iskanje podobnih vsebin z AI, presoja poslovnih kontaktov mojstrov z AI, pomoč skrbnikom pri analizi sporov", "zakoniti interes, člen 6(1)(f) GDPR"],
                   ["Analitika in snemanje uporabe strani", "privolitev, člen 6(1)(a) GDPR"],
                   ["Trženjska sporočila", "privolitev, člen 6(1)(a) GDPR"],
                 ]} />
+                <p>
+                  Naš zakoniti interes pri uporabi AI je, da lažje najdemo ustrezne vsebine, preverimo kakovost poslovnih
+                  kontaktov in hitreje obravnavamo spore. Obdelavi na podlagi zakonitega interesa lahko kadar koli
+                  ugovarjate: pišite na {MAIL}.
+                </p>
                 <p>Za oddajo povpraševanja privolitve ne potrebujemo. Ta politika je dostopna v nogi domače strani.</p>
               </Section>
 
@@ -139,19 +146,25 @@ export default function PrivacyPage() {
                   ["Supabase", "baza podatkov, prijava, datoteke", "vsi podatki iz točke 2"],
                   ["Vercel", "gostovanje, statistika obiska in hitrosti", "tehnični podatki, podatki v prenosu"],
                   ["Resend", "pošiljanje e-pošte", "e-poštni naslov, vsebina sporočila"],
-                  ["Anthropic", "AI-pomočnik in druge funkcije AI", "besedilo, ki ga vpišete, in podatki povpraševanja"],
-                  ["OpenAI", "iskanje podobnih vsebin in rezervni ponudnik za funkcije AI", "besedilo, ki ga vpišete, besedilo povpraševanj, ponudb in sporočil"],
+                  ["Anthropic", "AI-pomočnik, druge funkcije AI, presoja poslovnih kontaktov, analiza sporov", "besedilo in slike, ki jih pošljete funkcijam AI, podatki povpraševanj in ponudb, naziv, kraj, opis in ocena mojstra, pri sporu tudi imena in sporočila strank"],
+                  ["OpenAI", "iskanje podobnih vsebin in rezervni ponudnik za funkcije AI", "besedilo, ki ga vpišete, besedilo povpraševanj, ponudb in sporočil, opis mojstra, pri analizi spora tudi imena strank"],
                   ["Upstash", "čakalna vrsta opravil, omejevanje zlorab", "podatki, potrebni za opravilo, tudi e-poštni naslov"],
-                  ["Stripe", "plačila in naročnine", "podatki o plačilu"],
+                  ["Stripe", "plačila, naročnine in, ko bodo na voljo, izplačila mojstrom", "podatki o plačilu, e-poštni naslov in oznaka uporabnika; podatke za izplačila mojster vnese neposredno pri Stripu"],
                   ["Sentry", "odkrivanje napak, snemanje dela sej", "tehnični podatki, potek uporabe strani"],
                   ["PostHog", "analitika uporabe", "obiskane strani, dejanja na strani"],
                   ["Google", "Analytics, prijava z Google računom, zemljevidi", "podatki o obisku, podatki računa ob prijavi, vpisani kraj"],
-                  ["Google (Gemini)", "rezervni ponudnik za funkcije AI", "besedilo in slike, ki jih pošljete funkcijam AI, in podatki povpraševanja"],
+                  ["Google (Gemini)", "rezervni ponudnik za iskanje podobnih vsebin in za analize, ki jih zaženejo skrbniki LiftGO", "besedilo, ki ga vpišete, besedilo povpraševanj, ponudb in sporočil, opis mojstra, pri analizi spora tudi imena strank"],
+                  ["Slack", "interna obvestila skrbnikom LiftGO", "oznaka naloge ali uporabnika, ime naročnika in mojstra ob sprejemu ponudbe, opis napake ali zlorabe"],
                 ]} />
                 <p>
-                  Nekateri ponudniki podatke obdelujejo zunaj Evropskega gospodarskega prostora. V tem primeru
-                  uporabljamo ustrezne zaščitne ukrepe, na primer sklep o ustreznosti ali standardne pogodbene
-                  klavzule.
+                  Stripe podatke za preverjanje identitete, preprečevanje prevar in izpolnjevanje svojih zakonskih
+                  obveznosti obdeluje kot samostojni upravljavec, po svoji politiki zasebnosti.
+                </p>
+                <p>
+                  Nekateri ponudniki lahko podatke obdelujejo zunaj Evropskega gospodarskega prostora, tudi v ZDA. Pri
+                  ponudniku Anthropic so podlaga za prenos standardne pogodbene klavzule Evropske komisije, ki so del
+                  njegovih pogodbenih pogojev. Za podlago prenosa pri drugem ponudniku in za kopijo zaščitnih ukrepov
+                  pišite na {MAIL}.
                 </p>
                 <p>Podatkov ne prodajamo.</p>
               </Section>
@@ -162,13 +175,15 @@ export default function PrivacyPage() {
                   ["Povpraševanje gosta s ponudbo, ki ni bila izvedena", "180 dni po preklicu"],
                   ["Povpraševanje s plačano storitvijo", "3 leta po zaključku storitve"],
                   ["Računi in davčne evidence", "10 let"],
-                  ["Seja AI-pomočnika", "poteče po 24 urah, nato jo izbriše dnevno opravilo"],
+                  ["Seja AI-pomočnika (Concierge)", "poteče po 24 urah, nato jo izbriše dnevno opravilo"],
+                  ["Pogovori prijavljenih uporabnikov z drugimi pomočniki AI", "do izbrisa računa ali vaše zahteve za izbris"],
+                  ["Dnevnik uporabe AI, ki lahko vsebuje del vprašanja", "90 dni, nato ga izbriše tedensko opravilo"],
                   ["Podatki računa", "do izbrisa računa, nato v skladu z zgornjimi roki"],
                   ["Podatki mojstra", "do prenehanja sodelovanja in še 5 let"],
                 ]} />
                 <p>
-                  Odprto povpraševanje hranimo, dokler ni preklicano ali zaključeno. Skupaj s povpraševanjem izbrišemo
-                  tudi njegove priloge in zapise o poslani e-pošti.
+                  Odprto povpraševanje hranimo, dokler ni preklicano ali zaključeno. Po izteku roka
+                  povpraševanja izbrišemo ročno ali prej na vašo zahtevo, skupaj s prilogami in zapisi o poslani e-pošti.
                 </p>
               </Section>
 
@@ -216,7 +231,7 @@ export default function PrivacyPage() {
 
               <Section title="11. Spremembe">
                 <p>
-                  Vsaka različica ima datum in oznako. O bistvenih spremembah vas obvestimo na strani ali po e-pošti.
+                  Vsaka različica ima datum. Novo različico objavimo na tej strani.
                 </p>
               </Section>
             </div>

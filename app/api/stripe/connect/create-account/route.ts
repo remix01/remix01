@@ -1,15 +1,12 @@
 import { NextResponse } from 'next/server'
-import { z } from 'zod'
 import { stripe } from '@/lib/stripe'
+import { isConnectOnboardingEnabled, ONBOARDING_DISABLED } from '@/lib/stripe/connect'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { CANONICAL_TABLES, CANONICAL_PROVIDER_RELATIONSHIP } from '@/lib/db/schema-contract'
+import { assertCanAccessProviderDashboard, OnboardingGuardError } from '@/lib/onboarding/guards'
 
-const requestSchema = z.object({
-  email: z.string().email(),
-})
-
-export async function POST(request: Request) {
+export async function POST() {
   try {
     const supabase = await createClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
@@ -19,6 +16,18 @@ export async function POST(request: Request) {
         { error: 'Unauthorized' },
         { status: 401 }
       )
+    }
+
+    if (!isConnectOnboardingEnabled()) return NextResponse.json(ONBOARDING_DISABLED, { status: 503 })
+
+    // The same rule as for the link, so that no account is left without one
+    try {
+      await assertCanAccessProviderDashboard(user.id, { allowStates: ['payout_incomplete'] })
+    } catch (error) {
+      if (error instanceof OnboardingGuardError) {
+        return NextResponse.json({ error: error.message, state: error.state, redirectTo: error.redirectTo }, { status: 403 })
+      }
+      throw error
     }
 
     const { data: profile, error: profileError } = await supabaseAdmin
@@ -61,34 +70,48 @@ export async function POST(request: Request) {
       })
     }
 
-    const body = await request.json()
-    const validatedData = requestSchema.parse(body)
-
     // Create Stripe Express account
     const account = await stripe.accounts.create({
       type: 'express',
       country: 'SI',
-      email: validatedData.email,
+      email: user.email,
       capabilities: {
         transfers: { requested: true },
       },
-      business_type: 'individual',
+      // No business_type: the craftsman chooses it at Stripe, a d.o.o. is not an individual
       metadata: {
         userId: user.id,
         platform: 'LiftGO'
       }
+    }, {
+      // Two clicks give one account. The second gets a 409 while Stripe works on the first,
+      // which takes longer than the default two retries.
+      idempotencyKey: `connect-account-${user.id}`,
+      maxNetworkRetries: 5,
     })
 
-    // Save account ID to database
-    const { error: updateError } = await supabaseAdmin
+    // Never replaces an account that another request has saved meanwhile
+    const { data: saved, error: updateError } = await supabaseAdmin
       .from(CANONICAL_TABLES.provider)
       .update({
         stripe_account_id: account.id,
         stripe_onboarding_complete: false
       })
       .eq(CANONICAL_PROVIDER_RELATIONSHIP.key, user.id)
+      .is('stripe_account_id', null)
+      .select('id')
 
     if (updateError) throw new Error(updateError.message)
+
+    if (!saved?.length) {
+      const { data: current, error: currentError } = await supabaseAdmin
+        .from(CANONICAL_TABLES.provider)
+        .select('stripe_account_id')
+        .eq(CANONICAL_PROVIDER_RELATIONSHIP.key, user.id)
+        .single()
+      if (currentError || !current?.stripe_account_id) throw new Error('Stripe account was not saved')
+      return NextResponse.json({ accountId: current.stripe_account_id, alreadyExists: true })
+    }
 
     return NextResponse.json({
       accountId: account.id,
@@ -98,13 +121,6 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error('[create-account] Error:', error)
     
-    if (error instanceof z.ZodError) {
-      return NextResponse.json(
-        { error: 'Invalid request data', details: error.errors },
-        { status: 400 }
-      )
-    }
-
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }
