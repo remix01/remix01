@@ -157,7 +157,7 @@ export async function askOpenAI(request: Record<string, unknown>, signal?: Abort
 // ─── Routing ─────────────────────────────────────────────────────────────────
 
 /** The account does not work at all: no reason to try it again soon. */
-const isAccountProblem = (error: unknown) =>
+export const isAccountProblem = (error: unknown) =>
   (error instanceof Anthropic.APIError && error.status === 400 && /credit balance|usage limit/i.test(error.message)) ||
   ((error instanceof Anthropic.APIError || error instanceof UnbilledError) && (error.status === 401 || error.status === 403))
 

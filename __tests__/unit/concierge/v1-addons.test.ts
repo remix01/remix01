@@ -39,6 +39,7 @@ import { GET as getEvidence } from '@/app/api/concierge/evidence/[requestId]/rou
 import { POST } from '@/app/api/v1/concierge/route'
 import { assertAgentAllowed, QuotaExceededError } from '@/lib/ai/orchestrator'
 import { FALLBACK_REPLY } from '@/lib/concierge/reply'
+import { callLLM } from '@/lib/llm/pool'
 import { isPaused, reportOutcome } from '@/lib/llm/router'
 
 const FLAGS = ['CONCIERGE_TRACE_ENABLED', 'CONCIERGE_EVIDENCE_ENABLED', 'LLM_POOL_ENABLED', 'LLM_ROUTER_ENABLED', 'TEST_POOL_HAS_CLAUDE', 'TEST_CIRCUIT_OPEN']
@@ -237,6 +238,20 @@ describe('LLM pool', () => {
       expect(chat).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ provider: 'anthropic', maxRetries: 0 }))
     } finally {
       reportOutcome('anthropic', true)
+      reportOutcome('openai', true)
+    }
+  })
+
+  it.each([[401, 0], [503, 1]])('OpenAI error %i counts %i times as spent', async (status, times) => {
+    process.env.LLM_ROUTER_ENABLED = 'true'
+    jest.spyOn(global, 'fetch').mockImplementation(async () => new Response('{}', { status }))
+    const spent = { inputTokens: 0, outputTokens: 0, costUsd: 0 }
+    try {
+      await expect(callLLM([{ role: 'user', content: 'x' }], { maxCostUsd: 1, spent, exclude: ['anthropic'] })).rejects.toThrow('All LLM providers failed')
+      expect(spent.costUsd > 0 ? 1 : 0).toBe(times)
+      // A refused key pauses at once, a server error only after three
+      expect(isPaused('openai')).toBe(status === 401)
+    } finally {
       reportOutcome('openai', true)
     }
   })

@@ -2,7 +2,8 @@ import { CLAUDE_COSTS, claudeParams, GEMINI_MODEL, OPENAI_MODEL } from '@/lib/ai
 import { isAIAvailable } from '@/lib/ai/ai-guard'
 import { costUsd } from '@/lib/ai/budget'
 import { calculateCost, chat, type ChatMessage } from '@/lib/ai/providers'
-import { askOpenAI, fallbackModel, isProviderFault, isRouterOn, reportOutcome } from '@/lib/llm/router'
+import { askOpenAI, fallbackModel, isAccountProblem, isProviderFault, isRouterOn, reportOutcome } from '@/lib/llm/router'
+import { isUnbilled } from '@/lib/rate-limit/ai-quota'
 import { hasAnthropicAI, hasGemini, hasOpenAI } from '@/lib/env'
 import { estimateCost, selectModel } from '@/lib/model-router'
 
@@ -102,7 +103,7 @@ const routedOpenAI: Pick<Provider, 'call' | 'maxCost'> = {
       reasoning_effort: 'none',
     }, signal).catch((error) => {
       // A wrong request says nothing about OpenAI.
-      if (isProviderFault(error)) reportOutcome('openai', false)
+      if (isProviderFault(error)) reportOutcome('openai', false, isAccountProblem(error))
       throw error
     })
     const content = answer.content.map((block) => (block.type === 'text' ? block.text : '')).join('')
@@ -227,7 +228,8 @@ export async function callLLM(
       return result
     } catch (err) {
       // A call that was cut off may still be billed, so its full cost is counted.
-      if (!answered) spent.costUsd += maxCost
+      // One that the provider surely did not bill costs nothing.
+      if (!answered && !isUnbilled(err)) spent.costUsd += maxCost
       options.signal?.throwIfAborted()
       const reason = err instanceof Error ? err.message : 'unknown'
       failures.push({ provider: name, reason })
