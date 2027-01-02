@@ -53,7 +53,7 @@ beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {})
   failingTable = null
   failure = { message: 'baza ni dosegljiva' }
-  signUp.mockResolvedValue({ data: { user: { id: 'm1', identities: [{}] } }, error: null })
+  signUp.mockImplementation(async ({ options }) => ({ data: { user: { id: 'm1', identities: [{}], user_metadata: options.data } }, error: null }))
   db = fakeSupabase({
     categories: [
       { id: 'c-elektrika', slug: 'elektrika', name: 'Elektrika', is_active: true },

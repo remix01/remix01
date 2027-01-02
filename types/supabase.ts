@@ -4613,31 +4613,37 @@ export type Database = {
           completed_at: string | null
           created_at: string
           id: string
+          points_awarded: number
           referred_id: string
           referrer_id: string
+          reward_granted: boolean
           status: string
         }
         Insert: {
           completed_at?: string | null
           created_at?: string
           id?: string
+          points_awarded?: number
           referred_id: string
           referrer_id: string
+          reward_granted?: boolean
           status?: string
         }
         Update: {
           completed_at?: string | null
           created_at?: string
           id?: string
+          points_awarded?: number
           referred_id?: string
           referrer_id?: string
+          reward_granted?: boolean
           status?: string
         }
         Relationships: [
           {
             foreignKeyName: "referrals_referred_id_fkey"
             columns: ["referred_id"]
-            isOneToOne: false
+            isOneToOne: true
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },

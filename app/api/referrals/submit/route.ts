@@ -1,126 +1,74 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase-admin'
 import { createClient } from '@/lib/supabase/server'
 import { sendEmail } from '@/lib/email/sender'
-import { apiSuccess, badRequest, unauthorized, internalError } from '@/lib/api-response'
+import { escapeHtml } from '@/lib/email/security'
+import { apiSuccess, badRequest, conflict, forbidden, internalError, unauthorized } from '@/lib/api-response'
+import { REFERRAL_POINTS, submitReferral, type ReferralRefusal } from '@/lib/referral/submitReferral'
 
 const referralSchema = z.object({
-  referrerId: z.string().uuid('Invalid referrer ID'),
-  newCraftworkerId: z.string().uuid('Invalid craftworker ID')
+  referralCode: z.string().trim().min(1).max(40),
+  // Older form of the request. Accepted only for the signed-in craftsman, never for somebody else.
+  newCraftworkerId: z.string().uuid('Invalid craftworker ID').optional(),
 })
 
+const REFUSALS: Record<ReferralRefusal, () => ReturnType<typeof badRequest>> = {
+  not_craftsman: () => forbidden('Priporočilo lahko odda samo mojster.'),
+  too_late: () => badRequest('Priporočilo je mogoče oddati v 30 dneh po registraciji.'),
+  invalid_code: () => badRequest('Koda priporočila ni veljavna.'),
+  already_referred: () => conflict('Priporočilo je že zabeleženo.'),
+}
+
+/** The new craftsman enters the code of the craftsman who referred them. */
 export async function POST(request: NextRequest) {
   try {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return unauthorized()
+    if (!user.email_confirmed_at) return forbidden('Najprej potrdite e-poštni naslov.')
 
-    if (!user) {
-      return unauthorized()
+    const parsed = referralSchema.safeParse(await request.json().catch(() => null))
+    if (!parsed.success) return badRequest('Koda priporočila ni veljavna.')
+    const { referralCode, newCraftworkerId } = parsed.data
+    if (newCraftworkerId && newCraftworkerId !== user.id) {
+      return forbidden('Priporočilo lahko oddate samo zase.')
     }
 
-    const body = await request.json()
-    const { referrerId, newCraftworkerId } = referralSchema.parse(body)
+    const outcome = await submitReferral(user.id, referralCode)
+    if (!outcome.ok) return REFUSALS[outcome.reason]()
 
-    // Fetch referrer profile from canonical obrtnik_profiles
-    const { data: referrerData, error: referrerError } = await supabaseAdmin
-      .from('obrtnik_profiles')
-      .select('id, referral_code, loyalty_points')
-      .eq('id', referrerId)
-      .single()
+    // Only now is the referral saved. A failed e-mail does not undo it.
+    await notifyReferrer(outcome.referrerId, outcome.referrerPoints).catch((error) => {
+      console.error('[referral-submit] Email error:', error)
+    })
 
-    if (referrerError || !referrerData) {
-      throw new Error('Referrer not found')
-    }
+    // The referrer's total is theirs to see, so the answer holds only the points of this referral
+    return apiSuccess({ loyaltyPoints: REFERRAL_POINTS })
+  } catch (error) {
+    console.error('[referral-submit] Error:', error)
+    return internalError('Failed to process referral.')
+  }
+}
 
-    // Fetch new craftworker profile from canonical tables
-    const { data: newProfile, error: newProfileError } = await supabaseAdmin
-      .from('obrtnik_profiles')
-      .select('id, referred_by, created_at')
-      .eq('id', newCraftworkerId)
-      .single()
+async function notifyReferrer(referrerId: string, points: number) {
+  const { data: referrer } = await supabaseAdmin
+    .from('profiles')
+    .select('email, full_name')
+    .eq('id', referrerId)
+    .maybeSingle()
+  if (!referrer?.email) return
 
-    if (newProfileError || !newProfile) {
-      throw new Error('New craftworker profile not found')
-    }
-
-    // Check if craftworker was registered within last 30 days
-    const thirtyDaysAgo = new Date()
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30)
-
-    if (new Date(newProfile.created_at) < thirtyDaysAgo) {
-      throw new Error('Craftworker must be registered within the last 30 days')
-    }
-
-    // Check if already referred
-    if (newProfile.referred_by) {
-      throw new Error('This craftworker has already been referred')
-    }
-
-    // Update new craftworker with referral code (canonical obrtnik_profiles)
-    const { error: updateError } = await supabaseAdmin
-      .from('obrtnik_profiles')
-      .update({ referred_by: referrerData.referral_code })
-      .eq('id', newProfile.id)
-
-    if (updateError) throw new Error(updateError.message)
-
-    // Add 100 loyalty points to referrer
-    const { data: updatedReferrer, error: referrerUpdateError } = await supabaseAdmin
-      .from('obrtnik_profiles')
-      .update({
-        loyalty_points: (referrerData.loyalty_points || 0) + 100
-      })
-      .eq('id', referrerData.id)
-      .select('loyalty_points')
-      .single()
-
-    if (referrerUpdateError) throw new Error(referrerUpdateError.message)
-
-    // Fetch referrer contact info from profiles
-    const { data: referrerProfile } = await supabaseAdmin
-      .from('profiles')
-      .select('email, full_name')
-      .eq('id', referrerId)
-      .maybeSingle()
-
-    // Send email notification to referrer
-    try {
-      if (referrerProfile?.email) {
-        await sendEmail(referrerProfile.email, {
-          subject: 'Hvala za priporočilo!',
-          html: `
+  await sendEmail(referrer.email, {
+    subject: 'Hvala za priporočilo!',
+    html: `
             <h2>Hvala za priporočilo!</h2>
-            <p>Pozdravljeni ${referrerProfile.full_name || ''},</p>
-            <p>Prejeli ste <strong>100 zvestobnih točk</strong> za uspešno priporočilo novega mojstra na LiftGO platformo.</p>
-            <p>Vaše zvestobne točke: <strong>${(updatedReferrer?.loyalty_points || 0)}</strong></p>
+            <p>Pozdravljeni ${escapeHtml(referrer.full_name ?? '')},</p>
+            <p>Prejeli ste <strong>${REFERRAL_POINTS} zvestobnih točk</strong> za uspešno priporočilo novega mojstra na LiftGO platformo.</p>
+            <p>Vaše zvestobne točke: <strong>${points}</strong></p>
             <p>To pomeni dodatni popust na vašo provizijo! 100 točk = 0.5% popust.</p>
             <p>Hvala, da ste del LiftGO skupnosti!</p>
             <p>Ekipa LiftGO</p>
-          `
-        })
-      }
-    } catch (emailError) {
-      console.error('[referral-submit] Email error:', emailError)
-      // Don't fail the request if email fails
-    }
-
-    return apiSuccess(
-      { loyaltyPoints: updatedReferrer?.loyalty_points || 0 }
-    )
-
-  } catch (error) {
-    console.error('[referral-submit] Error:', error)
-
-    if (error instanceof z.ZodError) {
-      const errorMessage = error.errors.map(e => `${e.path.join('.')}: ${e.message}`).join('; ')
-      return badRequest(errorMessage)
-    }
-
-    if (error instanceof Error) {
-      return badRequest(error.message)
-    }
-
-    return internalError('Failed to process referral.')
-  }
+          `,
+  })
 }

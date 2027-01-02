@@ -78,12 +78,14 @@ export async function processReferralCode(
     return false
   }
 
-  // Check if referral already exists
+  if (referrer.id === referredUserId) return false
+
+  // One person can be referred only once, whoever the referrer is
   const { data: existing } = await supabase
     .from('referrals')
     .select('id')
-    .eq('referrer_id', referrer.id)
     .eq('referred_id', referredUserId)
+    .limit(1)
     .maybeSingle()
   
   if (existing) {
